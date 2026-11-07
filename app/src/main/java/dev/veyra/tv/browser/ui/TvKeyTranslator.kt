@@ -55,4 +55,26 @@ object TvKeyTranslator {
                 keyCode == KeyEvent.KEYCODE_BUTTON_A ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_C
     }
+
+    fun isActionPageDown(keyCode: Int): Boolean {
+        return keyCode == KeyEvent.KEYCODE_PAGE_DOWN ||
+                keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN
+    }
+
+    fun isActionPageUp(keyCode: Int): Boolean {
+        return keyCode == KeyEvent.KEYCODE_PAGE_UP ||
+                keyCode == KeyEvent.KEYCODE_CHANNEL_UP
+    }
+
+    fun isActionPointerToggle(keyCode: Int): Boolean {
+        return keyCode == KeyEvent.KEYCODE_PROG_RED ||
+                keyCode == KeyEvent.KEYCODE_PROG_GREEN ||
+                keyCode == KeyEvent.KEYCODE_PROG_YELLOW ||
+                keyCode == KeyEvent.KEYCODE_PROG_BLUE ||
+                keyCode == KeyEvent.KEYCODE_GUIDE ||
+                keyCode == KeyEvent.KEYCODE_INFO ||
+                keyCode == KeyEvent.KEYCODE_CAPTIONS ||
+                keyCode == KeyEvent.KEYCODE_WINDOW ||
+                keyCode == KeyEvent.KEYCODE_HELP
+    }
 }

@@ -7,6 +7,9 @@ import android.graphics.PixelFormat
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.KeyEvent
@@ -47,6 +50,34 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webChromeClient: VeyraWebChromeClient
     private lateinit var webViewClient: VeyraWebViewClient
     private lateinit var pointerController: VirtualPointerController
+    private val handler = Handler(Looper.getMainLooper())
+    private var isNavToolbarVisible: Boolean = true
+    private var tvContentNavDepth: Int = 0
+    private var consumedActionDownKey: Int = KeyEvent.KEYCODE_UNKNOWN
+
+    fun showNavToolbar() {
+        isNavToolbarVisible = true
+        binding.navToolbar.visibility = View.VISIBLE
+        binding.navToolbar.bringToFront()
+        binding.navToolbar.animate().cancel()
+        binding.navToolbar.animate()
+            .translationY(0f)
+            .alpha(1f)
+            .setDuration(180L)
+            .start()
+    }
+
+    fun hideNavToolbar() {
+        isNavToolbarVisible = false
+        tvContentNavDepth = 0
+        binding.navToolbar.animate().cancel()
+        val hideDistance = if (binding.navToolbar.height > 0) binding.navToolbar.height.toFloat() else (56f * resources.displayMetrics.density)
+        binding.navToolbar.animate()
+            .translationY(-hideDistance)
+            .alpha(0f)
+            .setDuration(180L)
+            .start()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,9 +108,26 @@ class MainActivity : AppCompatActivity() {
             cursorView = binding.tvCursorView,
             webViewProvider = { controller.webView },
             container = binding.rootContainer,
-            toolbarProvider = { binding.navToolbar }
+            toolbarProvider = { binding.navToolbar },
+            homeScrollProvider = { binding.homeContainer },
+            horizontalShelvesProvider = {
+                listOf(
+                    binding.scrollShelfStreaming,
+                    binding.scrollShelfRecent,
+                    binding.scrollShelfBookmarks
+                )
+            }
         )
         pointerController.initialize()
+        pointerController.onCursorNearTopToolbar = { nearTop ->
+            if (binding.browserContainer.visibility == View.VISIBLE && pointerController.isPointerModeActive) {
+                if (nearTop && !isNavToolbarVisible) {
+                    showNavToolbar()
+                } else if (!nearTop && isNavToolbarVisible && !binding.navToolbar.hasFocus()) {
+                    hideNavToolbar()
+                }
+            }
+        }
         updatePointerStatusUI(pointerController.isPointerModeActive)
     }
 
@@ -137,10 +185,12 @@ class MainActivity : AppCompatActivity() {
 
         webViewClient = VeyraWebViewClient(
             onPageStartedCallback = { url ->
+                tvContentNavDepth = 0
                 binding.tvCurrentUrl.text = url
                 updateBookmarkButtonState(url)
             },
             onPageFinishedCallback = { url ->
+                tvContentNavDepth = 0
                 binding.tvCurrentUrl.text = url
                 updateToolbarNavigationState()
                 controller.applyZoom()
@@ -156,7 +206,8 @@ class MainActivity : AppCompatActivity() {
                     showHomeScreen()
                     Toast.makeText(this, "Page stopped responding due to system memory or decoder limits.", Toast.LENGTH_LONG).show()
                 }
-            }
+            },
+            isDesktopModeSupplier = { controller.isDesktopMode }
         )
 
         controller.initializeWebView(webViewClient, webChromeClient)
@@ -202,9 +253,12 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) {}
         })
 
-        // Search capsule focus glow
+        // Search capsule focus glow & auto-scroll home container to top
         binding.inputUrlOrSearch.setOnFocusChangeListener { _, hasFocus ->
             binding.searchBarLayout.isActivated = hasFocus
+            if (hasFocus) {
+                binding.homeContainer.smoothScrollTo(0, 0)
+            }
         }
 
         // Clear Search text action
@@ -251,7 +305,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Streaming Shelf Apps
-        binding.tileYoutube.setOnClickListener { loadWebPage("https://www.youtube.com") }
+        binding.tileYoutube.setOnClickListener { loadWebPage("https://www.youtube.com/tv") }
         binding.tilePrime.setOnClickListener { loadWebPage("https://www.primevideo.com") }
         binding.tileHotstar.setOnClickListener { loadWebPage("https://www.hotstar.com") }
         binding.tileNetflix.setOnClickListener { loadWebPage("https://www.netflix.com") }
@@ -300,25 +354,25 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Attach focus motion to Hero Card, Control Grid, and Header elements
-        TvMotionHelper.attachTvFocusAnimation(binding.btnHeroResume, scaleFactor = 1.05f)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnHeroNewTab, scaleFactor = 1.05f)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTileShield, scaleFactor = 1.04f)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTilePointer, scaleFactor = 1.04f)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTileDns, scaleFactor = 1.04f)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTileSignInCode, scaleFactor = 1.04f)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTopShield, scaleFactor = 1.08f)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTopTheme, scaleFactor = 1.08f)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnGo, scaleFactor = 1.08f)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnClearSearch, scaleFactor = 1.08f)
-        TvMotionHelper.attachTvFocusAnimation(binding.searchBarLayout, scaleFactor = 1.02f)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnHeroResume, scaleFactor = 1.05f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnHeroNewTab, scaleFactor = 1.05f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTileShield, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTilePointer, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTileDns, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTileSignInCode, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTopShield, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTopTheme, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnGo, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnClearSearch, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.searchBarLayout, scaleFactor = 1.02f, parentVerticalScroll = binding.homeContainer)
 
         updateShieldStatusUI(ContentBlocker.isEnabled)
         updateNextDnsStatusUI()
         updatePointerStatusUI(pointerController.isPointerModeActive)
         refreshBookmarksShelf()
         if (!pointerController.isPointerModeActive) {
-            binding.inputUrlOrSearch.post {
-                binding.inputUrlOrSearch.requestFocus()
+            binding.tileYoutube.post {
+                binding.tileYoutube.requestFocus()
             }
         }
     }
@@ -493,19 +547,40 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isTvAppUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("youtube.com/tv") ||
+                lower.contains("/tv#") ||
+                lower.contains("netflix.com/tv") ||
+                lower.contains("primevideo.com/mytv") ||
+                lower.contains("hotstar.com/in/subscribe/sign-in") ||
+                lower.contains("disneyplus.com/begin")
+    }
+
     fun loadWebPage(url: String) {
         val resolved = UrlHandler.resolveInput(url)
         binding.homeContainer.visibility = View.GONE
         binding.browserContainer.visibility = View.VISIBLE
         binding.tvCurrentUrl.text = resolved
         updateBookmarkButtonState(resolved)
+        tvContentNavDepth = 0
+
+        // For 10-foot TV interfaces, default to Remote Focus Mode so TV remotes navigate natively
+        if (isTvAppUrl(resolved)) {
+            pointerController.setPointerMode(false)
+            updatePointerStatusUI(false)
+        }
 
         controller.onResume()
         controller.loadUrl(resolved)
-        controller.webView?.requestFocus()
+
+        // Keep header address bar visible and focused on open so user sees browser address bar
+        showNavToolbar()
+        binding.tvCurrentUrl.requestFocus()
     }
 
     fun showHomeScreen() {
+        tvContentNavDepth = 0
         binding.browserContainer.visibility = View.GONE
         binding.fullscreenContainer.visibility = View.GONE
         binding.homeContainer.visibility = View.VISIBLE
@@ -514,8 +589,9 @@ class MainActivity : AppCompatActivity() {
         updatePointerStatusUI(pointerController.isPointerModeActive)
         refreshBookmarksShelf()
         if (!pointerController.isPointerModeActive) {
-            binding.inputUrlOrSearch.requestFocus()
+            binding.tileYoutube.requestFocus()
         }
+        showNavToolbar()
     }
 
     private var zoomOverlayRunnable: Runnable? = null
@@ -598,10 +674,93 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (event.action == KeyEvent.ACTION_DOWN) {
+            // Quick Remote Toggle: Hold OK/Enter (~600ms) to toggle Virtual Pointer Mode
+            if (binding.browserContainer.visibility == View.VISIBLE && event.repeatCount == 12 &&
+                (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                val active = pointerController.togglePointerMode()
+                updatePointerStatusUI(active)
+                val message = if (active) {
+                    "TV Virtual Pointer: ON (Move with D-pad, OK to click anywhere)"
+                } else {
+                    "TV Virtual Pointer: OFF (Remote Focus Mode)"
+                }
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                if (!active) {
+                    controller.webView?.requestFocus()
+                }
+                return true
+            }
+
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (binding.browserContainer.visibility == View.VISIBLE && binding.navToolbar.hasFocus()) {
-                        controller.webView?.requestFocus()
+                    // Down Arrow: Hide header address bar and transfer focus to web content
+                    if (binding.browserContainer.visibility == View.VISIBLE) {
+                        if (isNavToolbarVisible) {
+                            hideNavToolbar()
+                            controller.webView?.requestFocus()
+                            tvContentNavDepth = 0
+                            consumedActionDownKey = KeyEvent.KEYCODE_DPAD_DOWN
+                            return true
+                        } else {
+                            val wv = controller.webView
+                            val currentUrl = wv?.url ?: ""
+                            if (isTvAppUrl(currentUrl)) {
+                                if (tvContentNavDepth < 50) {
+                                    tvContentNavDepth++
+                                }
+                            }
+                        }
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    // Top Arrow: Show header address bar when at the very top of content
+                    if (binding.browserContainer.visibility == View.VISIBLE && !isNavToolbarVisible) {
+                        val wv = controller.webView
+                        val currentUrl = wv?.url ?: ""
+                        val isTvApp = isTvAppUrl(currentUrl)
+
+                        if (isTvApp) {
+                            if (tvContentNavDepth > 0) {
+                                // User is navigating back up through videos; do not show toolbar
+                                tvContentNavDepth--
+                                // Let UP pass to webView so YouTube TV moves selection up
+                            } else if (event.repeatCount == 0) {
+                                // Already at top row/ceiling of TV app and user pressed UP: show address header bar
+                                showNavToolbar()
+                                binding.tvCurrentUrl.requestFocus()
+                                consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
+                                return true
+                            }
+                        } else {
+                            // Standard desktop web page scroll check
+                            if (wv == null || !wv.canScrollVertically(-1)) {
+                                showNavToolbar()
+                                binding.tvCurrentUrl.requestFocus()
+                                consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
+                                return true
+                            }
+                        }
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (binding.browserContainer.visibility == View.VISIBLE && !isNavToolbarVisible) {
+                        val currentUrl = controller.webView?.url ?: ""
+                        if (isTvAppUrl(currentUrl)) {
+                            tvContentNavDepth = 0
+                        }
+                    }
+                }
+                KeyEvent.KEYCODE_MENU -> {
+                    // Menu Key: Toggle address header bar
+                    if (binding.browserContainer.visibility == View.VISIBLE) {
+                        if (isNavToolbarVisible) {
+                            hideNavToolbar()
+                            controller.webView?.requestFocus()
+                        } else {
+                            showNavToolbar()
+                            binding.tvCurrentUrl.requestFocus()
+                        }
+                        consumedActionDownKey = KeyEvent.KEYCODE_MENU
                         return true
                     }
                 }
@@ -611,7 +770,9 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     if (binding.browserContainer.visibility == View.VISIBLE) {
-                        if (binding.navToolbar.hasFocus()) {
+                        tvContentNavDepth = 0
+                        if (isNavToolbarVisible && binding.navToolbar.hasFocus()) {
+                            hideNavToolbar()
                             controller.webView?.requestFocus()
                             return true
                         }
@@ -626,19 +787,19 @@ class MainActivity : AppCompatActivity() {
                 }
                 KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
                     if (binding.browserContainer.visibility == View.VISIBLE) {
-                        controller.webView?.pageDown(false)
+                        controller.pageWebDown()
+                        return true
+                    } else if (binding.homeContainer.visibility == View.VISIBLE) {
+                        binding.homeContainer.pageScroll(View.FOCUS_DOWN)
                         return true
                     }
                 }
                 KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
                     if (binding.browserContainer.visibility == View.VISIBLE) {
-                        controller.webView?.pageUp(false)
+                        controller.pageWebUp()
                         return true
-                    }
-                }
-                KeyEvent.KEYCODE_MENU -> {
-                    if (binding.browserContainer.visibility == View.VISIBLE) {
-                        binding.btnNavHome.requestFocus()
+                    } else if (binding.homeContainer.visibility == View.VISIBLE) {
+                        binding.homeContainer.pageScroll(View.FOCUS_UP)
                         return true
                     }
                 }
@@ -659,12 +820,35 @@ class MainActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_MEDIA_REWIND -> {
                     if (!webChromeClient.isFullscreen && performZoomOut()) return true
                 }
+                else -> {
+                    // Dedicated Remote Control Quick Pointer Toggle Keys
+                    if (binding.browserContainer.visibility == View.VISIBLE && TvKeyTranslator.isActionPointerToggle(event.keyCode)) {
+                        val active = pointerController.togglePointerMode()
+                        updatePointerStatusUI(active)
+                        val message = if (active) {
+                            "TV Virtual Pointer: ON (Move with D-pad, OK to click anywhere)"
+                        } else {
+                            "TV Virtual Pointer: OFF (Remote Focus Mode)"
+                        }
+                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                        if (!active) {
+                            controller.webView?.requestFocus()
+                        }
+                        return true
+                    }
+                }
             }
         }
 
-        if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (binding.browserContainer.visibility == View.VISIBLE || webChromeClient.isFullscreen) {
+        if (event.action == KeyEvent.ACTION_UP) {
+            if (consumedActionDownKey != KeyEvent.KEYCODE_UNKNOWN && event.keyCode == consumedActionDownKey) {
+                consumedActionDownKey = KeyEvent.KEYCODE_UNKNOWN
                 return true
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (binding.browserContainer.visibility == View.VISIBLE || webChromeClient.isFullscreen) {
+                    return true
+                }
             }
         }
         return super.dispatchKeyEvent(event)
@@ -744,13 +928,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshBookmarksShelf() {
         val bookmarks = BrowserPreferences.getBookmarks(this)
+        val recentTiles = listOf(
+            binding.tileRecentWiki,
+            binding.tileRecentHN,
+            binding.tileRecentGithub,
+            binding.tileRecentCricbuzz,
+            binding.tileRecentBbc,
+            binding.tileRecentEspn
+        )
+
+        binding.inputUrlOrSearch.nextFocusDownId = R.id.btnHeroResume
+        binding.btnGo.nextFocusDownId = R.id.btnHeroResume
+        binding.btnClearSearch.nextFocusDownId = R.id.btnHeroResume
+
         if (bookmarks.isEmpty()) {
             binding.tvHomeBookmarksCount.text = getString(R.string.home_bookmarks)
             binding.sectionBookmarksHeader.visibility = View.GONE
             binding.scrollShelfBookmarks.visibility = View.GONE
             binding.containerBookmarks.removeAllViews()
-            binding.inputUrlOrSearch.nextFocusDownId = R.id.btnHeroResume
-            binding.btnGo.nextFocusDownId = R.id.btnHeroResume
+            recentTiles.forEach { it.nextFocusDownId = View.NO_ID }
             return
         }
 
@@ -759,7 +955,8 @@ class MainActivity : AppCompatActivity() {
         binding.scrollShelfBookmarks.visibility = View.VISIBLE
         binding.containerBookmarks.removeAllViews()
 
-        for ((index, bm) in bookmarks.withIndex()) {
+        val bookmarkViews = mutableListOf<View>()
+        for (bm in bookmarks) {
             val itemView = layoutInflater.inflate(R.layout.item_bookmark_tile, binding.containerBookmarks, false)
             val tvHost = itemView.findViewById<TextView>(R.id.tvBookmarkHost)
             val tvTitle = itemView.findViewById<TextView>(R.id.tvBookmarkTitle)
@@ -778,14 +975,39 @@ class MainActivity : AppCompatActivity() {
             }
 
             itemView.id = View.generateViewId()
-            if (index == 0) {
-                binding.inputUrlOrSearch.nextFocusDownId = itemView.id
-                binding.btnGo.nextFocusDownId = itemView.id
-            }
-
-            TvMotionHelper.attachTvFocusAnimation(itemView, scaleFactor = 1.05f)
+            bookmarkViews.add(itemView)
             binding.containerBookmarks.addView(itemView)
         }
+
+        // Configure deterministic bidirectional focus chaining for bookmarks
+        for ((index, itemView) in bookmarkViews.withIndex()) {
+            itemView.nextFocusLeftId = if (index > 0) bookmarkViews[index - 1].id else View.NO_ID
+            itemView.nextFocusRightId = if (index < bookmarkViews.size - 1) bookmarkViews[index + 1].id else View.NO_ID
+            itemView.nextFocusDownId = View.NO_ID
+            itemView.nextFocusUpId = when (index) {
+                0 -> R.id.tileRecentWiki
+                1 -> R.id.tileRecentHN
+                2 -> R.id.tileRecentGithub
+                3 -> R.id.tileRecentCricbuzz
+                4 -> R.id.tileRecentBbc
+                else -> R.id.tileRecentEspn
+            }
+
+            TvMotionHelper.attachTvFocusAnimation(
+                itemView,
+                scaleFactor = 1.05f,
+                parentHorizontalScroll = binding.scrollShelfBookmarks,
+                parentVerticalScroll = binding.homeContainer
+            )
+        }
+
+        // Connect Recent shelf tiles DOWN to bookmarks row
+        binding.tileRecentWiki.nextFocusDownId = bookmarkViews[0].id
+        binding.tileRecentHN.nextFocusDownId = if (bookmarkViews.size > 1) bookmarkViews[1].id else bookmarkViews[0].id
+        binding.tileRecentGithub.nextFocusDownId = if (bookmarkViews.size > 2) bookmarkViews[2].id else bookmarkViews.last().id
+        binding.tileRecentCricbuzz.nextFocusDownId = if (bookmarkViews.size > 3) bookmarkViews[3].id else bookmarkViews.last().id
+        binding.tileRecentBbc.nextFocusDownId = if (bookmarkViews.size > 4) bookmarkViews[4].id else bookmarkViews.last().id
+        binding.tileRecentEspn.nextFocusDownId = bookmarkViews.last().id
     }
 
     private fun toggleShield() {

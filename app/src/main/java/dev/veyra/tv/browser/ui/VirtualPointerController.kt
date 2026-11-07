@@ -5,6 +5,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -12,7 +13,9 @@ import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.webkit.WebView
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
+import android.widget.ScrollView
 import dev.veyra.tv.browser.R
 
 /**
@@ -29,10 +32,16 @@ class VirtualPointerController(
     private val cursorView: ImageView,
     private val webViewProvider: () -> WebView?,
     private val container: ViewGroup,
-    private val toolbarProvider: () -> ViewGroup?
+    private val toolbarProvider: () -> ViewGroup?,
+    private val homeScrollProvider: () -> ScrollView? = { null },
+    private val horizontalShelvesProvider: () -> List<HorizontalScrollView> = { emptyList() }
 ) {
     var isPointerModeActive: Boolean = false
         private set
+
+    var onCursorNearTopToolbar: ((Boolean) -> Unit)? = null
+
+    fun isCursorNearToolbar(): Boolean = isPointerModeActive && (cursorY + tipOffsetPx <= 56f * density)
 
     private var cursorX: Float = 0f
     private var cursorY: Float = 0f
@@ -70,8 +79,8 @@ class VirtualPointerController(
         cursorView.pivotX = tipOffsetPx
         cursorView.pivotY = tipOffsetPx
 
-        // Pointer mode is enabled by default on app launch
-        setPointerMode(true)
+        // Remote Focus Mode is active by default on app launch so TV remotes navigate naturally
+        setPointerMode(false)
     }
 
     fun togglePointerMode(): Boolean {
@@ -142,12 +151,18 @@ class VirtualPointerController(
                     cursorY = (cursorY - step).coerceIn(0f, maxY)
                     animateCursorMotion(cursorX, cursorY, tiltAngle = 0f)
 
-                    // Scroll assist at page top
-                    if (cursorY <= 24f * density) {
+                    // Edge scroll assist at page top
+                    if (cursorY <= 28f * density) {
                         val targetWebView = webViewProvider()
-                        if (targetWebView != null && targetWebView.canScrollVertically(-1)) {
-                            val scrollAmount = (step * 3.5f).toInt().coerceAtLeast(35)
-                            targetWebView.scrollBy(0, -scrollAmount)
+                        if (targetWebView != null && targetWebView.isShown) {
+                            val scrollAmount = (step * 3.5f).toInt().coerceAtLeast(40)
+                            scrollWebView(0, -scrollAmount, targetWebView)
+                        } else {
+                            val homeScroll = homeScrollProvider()
+                            if (homeScroll != null && homeScroll.isShown && homeScroll.canScrollVertically(-1)) {
+                                val scrollAmount = (step * 3.5f).toInt().coerceAtLeast(35)
+                                homeScroll.smoothScrollBy(0, -scrollAmount)
+                            }
                         }
                     }
                     scheduleHoverCheck()
@@ -157,12 +172,18 @@ class VirtualPointerController(
                     cursorY = (cursorY + step).coerceIn(0f, maxY)
                     animateCursorMotion(cursorX, cursorY, tiltAngle = 0f)
 
-                    // Scroll assist at page bottom
-                    if (cursorY >= maxY - (24f * density)) {
+                    // Edge scroll assist at page bottom
+                    if (cursorY >= maxY - (28f * density)) {
                         val targetWebView = webViewProvider()
-                        if (targetWebView != null && targetWebView.canScrollVertically(1)) {
-                            val scrollAmount = (step * 3.5f).toInt().coerceAtLeast(35)
-                            targetWebView.scrollBy(0, scrollAmount)
+                        if (targetWebView != null && targetWebView.isShown) {
+                            val scrollAmount = (step * 3.5f).toInt().coerceAtLeast(40)
+                            scrollWebView(0, scrollAmount, targetWebView)
+                        } else {
+                            val homeScroll = homeScrollProvider()
+                            if (homeScroll != null && homeScroll.isShown && homeScroll.canScrollVertically(1)) {
+                                val scrollAmount = (step * 3.5f).toInt().coerceAtLeast(35)
+                                homeScroll.smoothScrollBy(0, scrollAmount)
+                            }
                         }
                     }
                     scheduleHoverCheck()
@@ -171,29 +192,63 @@ class VirtualPointerController(
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
                     cursorX = (cursorX - step).coerceIn(0f, maxX)
                     animateCursorMotion(cursorX, cursorY, tiltAngle = -7f)
+                    val targetWebView = webViewProvider()
+                    if (targetWebView != null && targetWebView.isShown) {
+                        if (cursorX <= 28f * density) {
+                            val scrollAmount = (step * 3.5f).toInt().coerceAtLeast(40)
+                            scrollWebView(-scrollAmount, 0, targetWebView)
+                        }
+                    } else {
+                        checkAndScrollHorizontalShelf(isRight = false, step = step)
+                    }
                     scheduleHoverCheck()
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     cursorX = (cursorX + step).coerceIn(0f, maxX)
                     animateCursorMotion(cursorX, cursorY, tiltAngle = 7f)
+                    val targetWebView = webViewProvider()
+                    if (targetWebView != null && targetWebView.isShown) {
+                        if (cursorX >= maxX - (28f * density)) {
+                            val scrollAmount = (step * 3.5f).toInt().coerceAtLeast(40)
+                            scrollWebView(scrollAmount, 0, targetWebView)
+                        }
+                    } else {
+                        checkAndScrollHorizontalShelf(isRight = true, step = step)
+                    }
                     scheduleHoverCheck()
                     return true
                 }
                 KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
                     val targetWebView = webViewProvider()
-                    if (targetWebView != null && targetWebView.canScrollVertically(1)) {
-                        targetWebView.pageDown(false)
+                    if (targetWebView != null && targetWebView.isShown) {
+                        val scrollAmount = (targetWebView.height * 0.75f).toInt().coerceAtLeast(300)
+                        scrollWebView(0, scrollAmount, targetWebView)
                         scheduleHoverCheck()
                         return true
+                    } else {
+                        val homeScroll = homeScrollProvider()
+                        if (homeScroll != null && homeScroll.isShown && homeScroll.canScrollVertically(1)) {
+                            homeScroll.pageScroll(View.FOCUS_DOWN)
+                            scheduleHoverCheck()
+                            return true
+                        }
                     }
                 }
                 KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
                     val targetWebView = webViewProvider()
-                    if (targetWebView != null && targetWebView.canScrollVertically(-1)) {
-                        targetWebView.pageUp(false)
+                    if (targetWebView != null && targetWebView.isShown) {
+                        val scrollAmount = (targetWebView.height * 0.75f).toInt().coerceAtLeast(300)
+                        scrollWebView(0, -scrollAmount, targetWebView)
                         scheduleHoverCheck()
                         return true
+                    } else {
+                        val homeScroll = homeScrollProvider()
+                        if (homeScroll != null && homeScroll.isShown && homeScroll.canScrollVertically(-1)) {
+                            homeScroll.pageScroll(View.FOCUS_UP)
+                            scheduleHoverCheck()
+                            return true
+                        }
                     }
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
@@ -237,11 +292,148 @@ class VirtualPointerController(
             handler.removeCallbacks(resetRotationRunnable)
             handler.postDelayed(resetRotationRunnable, 140L)
         }
+
+        val targetTipY = targetY + tipOffsetPx
+        onCursorNearTopToolbar?.invoke(targetTipY <= 56f * density)
+
+        // Dispatch continuous hover movement to WebView so video cards, previews, and hover styles respond
+        val targetWebView = webViewProvider()
+        if (targetWebView != null && targetWebView.isShown) {
+            val loc = IntArray(2)
+            targetWebView.getLocationOnScreen(loc)
+            val lx = (targetX + tipOffsetPx - loc[0]).coerceIn(0f, targetWebView.width.toFloat())
+            val ly = (targetY + tipOffsetPx - loc[1]).coerceIn(0f, targetWebView.height.toFloat())
+            dispatchHoverToWebView(targetWebView, lx, ly)
+        }
+    }
+
+    private fun dispatchHoverToWebView(webView: WebView, localX: Float, localY: Float) {
+        try {
+            val now = SystemClock.uptimeMillis()
+            val props = arrayOf(MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = MotionEvent.TOOL_TYPE_MOUSE
+            })
+            val coords = arrayOf(MotionEvent.PointerCoords().apply {
+                x = localX
+                y = localY
+            })
+            val hoverEvent = MotionEvent.obtain(
+                now, now,
+                MotionEvent.ACTION_HOVER_MOVE,
+                1, props, coords,
+                0, 0, 1.0f, 1.0f,
+                0, 0,
+                InputDevice.SOURCE_MOUSE,
+                0
+            )
+            webView.dispatchGenericMotionEvent(hoverEvent)
+            hoverEvent.recycle()
+        } catch (_: Exception) {}
     }
 
     private fun scheduleRotationReset() {
         handler.removeCallbacks(resetRotationRunnable)
         handler.postDelayed(resetRotationRunnable, 60L)
+    }
+
+    /**
+     * Smoothly scrolls the active WebView horizontally and/or vertically using a tri-layer strategy:
+     * 1. Native View scrollBy(dx, dy)
+     * 2. Synthetic MotionEvent.ACTION_SCROLL (mouse wheel) at the cursor apex point
+     * 3. Fallback JavaScript DOM scroll for SPAs and custom scrollable containers
+     */
+    private fun scrollWebView(dx: Int, dy: Int, webView: WebView) {
+        if (dx == 0 && dy == 0) return
+
+        // 1. Native View scroll
+        webView.scrollBy(dx, dy)
+
+        // 2. Synthesize mouse wheel ACTION_SCROLL event at cursor tip
+        try {
+            val now = SystemClock.uptimeMillis()
+            val webLoc = IntArray(2)
+            webView.getLocationOnScreen(webLoc)
+            val localX = (cursorX + tipOffsetPx - webLoc[0]).coerceIn(0f, webView.width.toFloat())
+            val localY = (cursorY + tipOffsetPx - webLoc[1]).coerceIn(0f, webView.height.toFloat())
+
+            val props = arrayOf(MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = MotionEvent.TOOL_TYPE_MOUSE
+            })
+            val coords = arrayOf(MotionEvent.PointerCoords().apply {
+                x = localX
+                y = localY
+                setAxisValue(MotionEvent.AXIS_VSCROLL, if (dy > 0) -1f else if (dy < 0) 1f else 0f)
+                setAxisValue(MotionEvent.AXIS_HSCROLL, if (dx > 0) 1f else if (dx < 0) -1f else 0f)
+            })
+
+            val scrollEvent = MotionEvent.obtain(
+                now, now,
+                MotionEvent.ACTION_SCROLL,
+                1, props, coords,
+                0, 0, 1.0f, 1.0f,
+                0, 0,
+                InputDevice.SOURCE_MOUSE,
+                0
+            )
+            webView.dispatchGenericMotionEvent(scrollEvent)
+            scrollEvent.recycle()
+        } catch (_: Exception) {}
+
+        // 3. Fallback JavaScript DOM scroll for SPAs and custom scrollable containers
+        val js = "(function() { " +
+                "try { " +
+                "  window.scrollBy({ left: $dx, top: $dy, behavior: 'instant' }); " +
+                "  var target = document.activeElement; " +
+                "  while (target && target !== document.body && target !== document.documentElement) { " +
+                "    if ((target.scrollHeight > target.clientHeight && $dy !== 0) || " +
+                "        (target.scrollWidth > target.clientWidth && $dx !== 0)) { " +
+                "      target.scrollTop += $dy; " +
+                "      target.scrollLeft += $dx; " +
+                "      break; " +
+                "    } " +
+                "    target = target.parentElement; " +
+                "  } " +
+                "  var doc = document.scrollingElement || document.documentElement || document.body; " +
+                "  if (doc) { " +
+                "    doc.scrollTop += $dy; " +
+                "    doc.scrollLeft += $dx; " +
+                "  } " +
+                "} catch (e) {} " +
+                "})();"
+        webView.evaluateJavascript(js, null)
+    }
+
+    private fun checkAndScrollHorizontalShelf(isRight: Boolean, step: Float) {
+        val shelves = horizontalShelvesProvider()
+        if (shelves.isEmpty()) return
+        val targetX = cursorX + tipOffsetPx
+        val targetY = cursorY + tipOffsetPx
+
+        for (shelf in shelves) {
+            if (!shelf.isShown) continue
+            val loc = IntArray(2)
+            shelf.getLocationOnScreen(loc)
+            val shelfTop = loc[1].toFloat()
+            val shelfBottom = shelfTop + shelf.height
+            if (targetY in shelfTop..shelfBottom) {
+                val scrollAmount = (step * 3.5f).toInt().coerceAtLeast(35)
+                val shelfLeft = loc[0].toFloat()
+                val shelfRight = shelfLeft + shelf.width
+                val edgeThreshold = 60f * density
+                if (isRight && targetX >= shelfRight - edgeThreshold) {
+                    if (shelf.canScrollHorizontally(1)) {
+                        shelf.smoothScrollBy(scrollAmount, 0)
+                    }
+                } else if (!isRight && targetX <= shelfLeft + edgeThreshold) {
+                    if (shelf.canScrollHorizontally(-1)) {
+                        shelf.smoothScrollBy(-scrollAmount, 0)
+                    }
+                }
+                break
+            }
+        }
     }
 
     /**
@@ -272,7 +464,7 @@ class VirtualPointerController(
 
         // 1. Check if clicking inside native top toolbar
         val toolbar = toolbarProvider()
-        if (toolbar != null && toolbar.visibility == View.VISIBLE) {
+        if (toolbar != null && toolbar.isShown) {
             val toolbarLoc = IntArray(2)
             toolbar.getLocationOnScreen(toolbarLoc)
             val toolbarLeft = toolbarLoc[0].toFloat()
@@ -283,7 +475,7 @@ class VirtualPointerController(
             if (targetY in toolbarTop..toolbarBottom && targetX in toolbarLeft..toolbarRight) {
                 for (i in 0 until toolbar.childCount) {
                     val child = toolbar.getChildAt(i)
-                    if (child.visibility == View.VISIBLE && (child.isClickable || child.isFocusable)) {
+                    if (child.isShown && (child.isClickable || child.isFocusable)) {
                         val childLoc = IntArray(2)
                         child.getLocationOnScreen(childLoc)
                         val r = RectF(
@@ -304,30 +496,92 @@ class VirtualPointerController(
 
         // 2. Check if clicking inside active WebView
         val targetWebView = webViewProvider()
-        if (targetWebView != null && targetWebView.visibility == View.VISIBLE) {
+        if (targetWebView != null && targetWebView.isShown) {
             val webLoc = IntArray(2)
             targetWebView.getLocationOnScreen(webLoc)
             val localX = targetX - webLoc[0]
             val localY = targetY - webLoc[1]
 
             if (localX >= 0 && localY >= 0 && localX <= targetWebView.width && localY <= targetWebView.height) {
-                val downEvent = MotionEvent.obtain(
-                    downTime, downTime,
-                    MotionEvent.ACTION_DOWN,
-                    localX, localY, 0
-                )
-                targetWebView.dispatchTouchEvent(downEvent)
-                downEvent.recycle()
-
-                handler.postDelayed({
-                    val upEvent = MotionEvent.obtain(
-                        downTime, SystemClock.uptimeMillis(),
-                        MotionEvent.ACTION_UP,
-                        localX, localY, 0
+                // A. Dispatch native mouse click events (recognized by desktop and media players)
+                try {
+                    val props = arrayOf(MotionEvent.PointerProperties().apply {
+                        id = 0
+                        toolType = MotionEvent.TOOL_TYPE_MOUSE
+                    })
+                    val coords = arrayOf(MotionEvent.PointerCoords().apply {
+                        x = localX
+                        y = localY
+                        pressure = 1.0f
+                        size = 1.0f
+                    })
+                    val downEvent = MotionEvent.obtain(
+                        downTime, downTime,
+                        MotionEvent.ACTION_DOWN,
+                        1, props, coords,
+                        0, MotionEvent.BUTTON_PRIMARY, 1.0f, 1.0f,
+                        0, 0,
+                        InputDevice.SOURCE_MOUSE,
+                        0
                     )
-                    targetWebView.dispatchTouchEvent(upEvent)
-                    upEvent.recycle()
-                }, 50L)
+                    targetWebView.dispatchGenericMotionEvent(downEvent)
+                    targetWebView.dispatchTouchEvent(downEvent)
+                    downEvent.recycle()
+
+                    handler.postDelayed({
+                        val upEvent = MotionEvent.obtain(
+                            downTime, SystemClock.uptimeMillis(),
+                            MotionEvent.ACTION_UP,
+                            1, props, coords,
+                            0, 0, 1.0f, 1.0f,
+                            0, 0,
+                            InputDevice.SOURCE_MOUSE,
+                            0
+                        )
+                        targetWebView.dispatchGenericMotionEvent(upEvent)
+                        targetWebView.dispatchTouchEvent(upEvent)
+                        upEvent.recycle()
+                    }, 50L)
+                } catch (_: Exception) {}
+
+                // B. Direct DOM event dispatch (executes click, mousedown, mouseup, and TV Enter key)
+                val cssX = localX / density
+                val cssY = localY / density
+                val js = """
+                    (function() {
+                        try {
+                            var el = document.elementFromPoint($cssX, $cssY);
+                            if (el) {
+                                var clickable = el.closest('a, button, [role="button"], [onclick], [tabindex], ytd-thumbnail, ytd-rich-item-renderer, .yt-simple-endpoint, .selectable, ytm-compact-video-renderer, input, textarea, select, .ytp-play-button') || el;
+                                
+                                var mouseEvents = ['mousedown', 'mouseup', 'click'];
+                                for (var i = 0; i < mouseEvents.length; i++) {
+                                    clickable.dispatchEvent(new MouseEvent(mouseEvents[i], {
+                                        bubbles: true,
+                                        cancelable: true,
+                                        view: window,
+                                        clientX: $cssX,
+                                        clientY: $cssY,
+                                        button: 0,
+                                        buttons: 1
+                                    }));
+                                }
+                                
+                                if (typeof clickable.click === 'function') clickable.click();
+                                if (typeof clickable.focus === 'function') clickable.focus();
+
+                                // For YouTube TV (Cobalt) leanback cards: dispatch Enter keydown & keyup
+                                if (window.location && window.location.href && window.location.href.indexOf('youtube.com/tv') !== -1) {
+                                    var kDown = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+                                    clickable.dispatchEvent(kDown);
+                                    var kUp = new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+                                    clickable.dispatchEvent(kUp);
+                                }
+                            }
+                        } catch(e) {}
+                    })();
+                """.trimIndent()
+                targetWebView.evaluateJavascript(js, null)
                 return
             }
         }
@@ -341,7 +595,7 @@ class VirtualPointerController(
     }
 
     private fun findClickableViewAt(view: View, x: Float, y: Float): View? {
-        if (view.visibility != View.VISIBLE || view.alpha < 0.05f || view == cursorView) return null
+        if (!view.isShown || view.alpha < 0.05f || view == cursorView) return null
         val loc = IntArray(2)
         view.getLocationOnScreen(loc)
         val vx = loc[0].toFloat()
@@ -378,7 +632,7 @@ class VirtualPointerController(
 
         // 1. Check native toolbar
         val toolbar = toolbarProvider()
-        if (toolbar != null && toolbar.visibility == View.VISIBLE) {
+        if (toolbar != null && toolbar.isShown) {
             val loc = IntArray(2)
             toolbar.getLocationOnScreen(loc)
             val toolbarTop = loc[1].toFloat()
@@ -386,7 +640,7 @@ class VirtualPointerController(
             if (targetY in toolbarTop..toolbarBottom) {
                 for (i in 0 until toolbar.childCount) {
                     val child = toolbar.getChildAt(i)
-                    if (child.visibility == View.VISIBLE && (child.isClickable || child.isFocusable)) {
+                    if (child.isShown && (child.isClickable || child.isFocusable)) {
                         val childLoc = IntArray(2)
                         child.getLocationOnScreen(childLoc)
                         if (targetX in childLoc[0].toFloat()..(childLoc[0] + child.width).toFloat()) {
@@ -402,7 +656,7 @@ class VirtualPointerController(
 
         // 2. Check active WebView content
         val targetWebView = webViewProvider()
-        if (targetWebView != null && targetWebView.visibility == View.VISIBLE) {
+        if (targetWebView != null && targetWebView.isShown) {
             if (isCheckingHover) return
             isCheckingHover = true
             val loc = IntArray(2)

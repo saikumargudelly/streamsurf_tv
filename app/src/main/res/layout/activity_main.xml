@@ -15,6 +15,8 @@
         android:scrollbars="none"
         android:clipChildren="false"
         android:clipToPadding="false"
+        android:focusable="false"
+        android:descendantFocusability="afterDescendants"
         android:visibility="visible">
 
         <LinearLayout
@@ -639,6 +641,8 @@
                 android:layout_marginTop="10dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
+                android:focusable="false"
+                android:descendantFocusability="afterDescendants"
                 android:overScrollMode="never"
                 android:scrollbars="none">
 
@@ -907,6 +911,8 @@
                 android:layout_marginTop="10dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
+                android:focusable="false"
+                android:descendantFocusability="afterDescendants"
                 android:overScrollMode="never"
                 android:scrollbars="none">
 
@@ -1193,6 +1199,8 @@
                 android:layout_marginTop="10dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
+                android:focusable="false"
+                android:descendantFocusability="afterDescendants"
                 android:overScrollMode="never"
                 android:scrollbars="none"
                 android:visibility="gone">
@@ -1210,20 +1218,43 @@
     </ScrollView>
 
 
-    <!-- 2. BROWSER CONTAINER (Active WebView + Top Toolbar) -->
-    <LinearLayout
+    <!-- 2. BROWSER CONTAINER (Active Full-Screen 16:9 WebView + Overlay Top Toolbar) -->
+    <FrameLayout
         android:id="@+id/browserContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
         android:visibility="gone">
 
-        <!-- Top Navigation Toolbar with Full Remote D-pad focus chain -->
+        <!-- Single Active WebView Container (Hosts dynamically managed WebView full 1920x1080) -->
+        <FrameLayout
+            android:id="@+id/webViewContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:descendantFocusability="afterDescendants"
+            android:background="@color/bg_dark" />
+
+        <!-- Progress Bar (Floats above WebView at the very top) -->
+        <ProgressBar
+            android:id="@+id/pageProgressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_gravity="top"
+            android:elevation="14dp"
+            android:max="100"
+            android:progressTint="@color/accent_primary"
+            android:visibility="gone" />
+
+        <!-- Top Navigation Toolbar with Full Remote D-pad focus chain (Floating Overlay) -->
         <LinearLayout
             android:id="@+id/navToolbar"
             android:layout_width="match_parent"
             android:layout_height="52dp"
-            android:background="@color/bg_dark"
+            android:layout_gravity="top"
+            android:elevation="12dp"
+            android:background="@drawable/bg_toolbar_overlay"
             android:gravity="center_vertical"
             android:clipChildren="false"
             android:clipToPadding="false"
@@ -1441,28 +1472,7 @@
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_nav_qr" />
         </LinearLayout>
-
-        <!-- Progress Bar -->
-        <ProgressBar
-            android:id="@+id/pageProgressBar"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="3dp"
-            android:max="100"
-            android:progressTint="@color/accent_primary"
-            android:visibility="gone" />
-
-        <!-- Single Active WebView Container (Hosts dynamically managed WebView) -->
-        <FrameLayout
-            android:id="@+id/webViewContainer"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:focusable="false"
-            android:focusableInTouchMode="false"
-            android:descendantFocusability="afterDescendants"
-            android:background="@color/bg_dark" />
-    </LinearLayout>
+    </FrameLayout>
 
     <!-- 3. FULLSCREEN VIDEO CONTAINER (Custom View Host for HTML5 Video) -->
     <FrameLayout

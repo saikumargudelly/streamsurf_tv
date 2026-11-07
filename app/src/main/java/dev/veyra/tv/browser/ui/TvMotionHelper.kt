@@ -81,38 +81,58 @@ object TvMotionHelper {
 
     /**
      * Smoothly centers the focused card within its horizontal row container.
+     * Uses layout parameters invariant to ongoing GPU scale or elevation transforms.
      */
     fun smoothScrollToHorizontalCenter(scroll: HorizontalScrollView, target: View) {
-        val rect = Rect()
-        target.getDrawingRect(rect)
-        scroll.offsetDescendantRectToMyCoords(target, rect)
-
-        val targetLeft = rect.left
-        val targetWidth = target.width
         val containerWidth = scroll.width
-
-        if (containerWidth > 0 && targetWidth > 0) {
-            val scrollTo = scroll.scrollX + targetLeft - (containerWidth / 2) + (targetWidth / 2)
-            scroll.smoothScrollTo(scrollTo.coerceAtLeast(0), 0)
+        val targetWidth = target.width
+        if (containerWidth <= 0 || targetWidth <= 0) {
+            target.post { smoothScrollToHorizontalCenter(scroll, target) }
+            return
         }
+
+        val content = scroll.getChildAt(0) ?: return
+        var targetLeftInContent = 0
+        var current: View? = target
+        while (current != null && current != content && current != scroll) {
+            targetLeftInContent += current.left
+            current = current.parent as? View
+        }
+
+        val targetCenter = targetLeftInContent + (targetWidth / 2)
+        val scrollTo = targetCenter - (containerWidth / 2)
+        val maxScroll = (content.width - containerWidth).coerceAtLeast(0)
+        val targetScrollX = scrollTo.coerceIn(0, maxScroll)
+
+        scroll.smoothScrollTo(targetScrollX, 0)
     }
 
     /**
      * Smoothly brings the focused shelf/card into comfortable vertical viewing range.
+     * Uses layout parameters invariant to ongoing GPU scale or elevation transforms.
      */
     fun smoothScrollToVerticalCenter(scroll: ScrollView, target: View) {
-        val rect = Rect()
-        target.getDrawingRect(rect)
-        scroll.offsetDescendantRectToMyCoords(target, rect)
-
-        val targetTop = rect.top
-        val targetHeight = target.height
         val containerHeight = scroll.height
-
-        if (containerHeight > 0 && targetHeight > 0) {
-            val scrollTo = scroll.scrollY + targetTop - (containerHeight / 2) + (targetHeight / 2)
-            scroll.smoothScrollTo(0, scrollTo.coerceAtLeast(0))
+        val targetHeight = target.height
+        if (containerHeight <= 0 || targetHeight <= 0) {
+            target.post { smoothScrollToVerticalCenter(scroll, target) }
+            return
         }
+
+        val content = scroll.getChildAt(0) ?: return
+        var targetTopInContent = 0
+        var current: View? = target
+        while (current != null && current != content && current != scroll) {
+            targetTopInContent += current.top
+            current = current.parent as? View
+        }
+
+        val targetCenter = targetTopInContent + (targetHeight / 2)
+        val scrollTo = targetCenter - (containerHeight / 2)
+        val maxScroll = (content.height - containerHeight).coerceAtLeast(0)
+        val targetScrollY = scrollTo.coerceIn(0, maxScroll)
+
+        scroll.smoothScrollTo(0, targetScrollY)
     }
 
     /**

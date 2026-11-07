@@ -30,6 +30,7 @@ object SecurityPolicy {
     const val DESKTOP_INJECTION_SCRIPT = """
         (function() {
             try {
+                if (window.location && window.location.href && window.location.href.indexOf('youtube.com/tv') !== -1) return;
                 if (window.__veyra_desktop_injected) return;
                 window.__veyra_desktop_injected = true;
 

@@ -2,7 +2,11 @@ package dev.veyra.tv.browser.engine
 
 import android.content.Context
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.FrameLayout
 import dev.veyra.tv.browser.security.SecurityPolicy
@@ -42,6 +46,12 @@ class VeyraWebViewController(
             SecurityPolicy.applySecurityDefaults(wv, isDesktopMode)
             wv.isFocusable = true
             wv.isFocusableInTouchMode = true
+            wv.addJavascriptInterface(object {
+                @JavascriptInterface
+                fun log(msg: String) {
+                    android.util.Log.d("VeyraBridgeJS", msg)
+                }
+            }, "VeyraBridge")
             container.addView(wv)
             webView = wv
         }
@@ -95,6 +105,10 @@ class VeyraWebViewController(
         dev.veyra.tv.browser.storage.BrowserPreferences.setZoomLevel(context, currentZoomPercent)
         webView?.let { wv ->
             wv.settings.textZoom = currentZoomPercent
+            // Preserve 1080p canvas alignment for YouTube TV Leanback
+            if (currentUrl?.contains("youtube.com/tv") == true || wv.url?.contains("youtube.com/tv") == true) {
+                return
+            }
             val zoomRatio = currentZoomPercent / 100.0
             wv.evaluateJavascript(
                 "(function() { if (document.body) { document.body.style.zoom = '$zoomRatio'; } })();",
@@ -103,11 +117,105 @@ class VeyraWebViewController(
         }
     }
 
+    /**
+     * Smoothly scrolls the active WebView horizontally and/or vertically using a tri-layer strategy:
+     * 1. Native View scrollBy(dx, dy)
+     * 2. Synthetic MotionEvent.ACTION_SCROLL (mouse wheel) at cursor or center
+     * 3. DOM scrollBy on window, scrollingElement, and activeElement for SPAs
+     */
+    fun scrollWebBy(dx: Int, dy: Int, cursorX: Float = -1f, cursorY: Float = -1f) {
+        val wv = webView ?: return
+        if (dx == 0 && dy == 0) return
+
+        // 1. Native Android view scroll
+        wv.scrollBy(dx, dy)
+
+        // 2. Synthesize mouse wheel ACTION_SCROLL event
+        try {
+            val now = SystemClock.uptimeMillis()
+            val locX = if (cursorX >= 0) cursorX else (wv.width / 2f)
+            val locY = if (cursorY >= 0) cursorY else (wv.height / 2f)
+
+            val props = arrayOf(MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = MotionEvent.TOOL_TYPE_MOUSE
+            })
+            val coords = arrayOf(MotionEvent.PointerCoords().apply {
+                x = locX
+                y = locY
+                setAxisValue(MotionEvent.AXIS_VSCROLL, if (dy > 0) -1f else if (dy < 0) 1f else 0f)
+                setAxisValue(MotionEvent.AXIS_HSCROLL, if (dx > 0) 1f else if (dx < 0) -1f else 0f)
+            })
+
+            val scrollEvent = MotionEvent.obtain(
+                now, now,
+                MotionEvent.ACTION_SCROLL,
+                1, props, coords,
+                0, 0, 1.0f, 1.0f,
+                0, 0,
+                InputDevice.SOURCE_MOUSE,
+                0
+            )
+            wv.dispatchGenericMotionEvent(scrollEvent)
+            scrollEvent.recycle()
+        } catch (_: Exception) {}
+
+        // 3. Fallback JavaScript DOM scroll for SPAs and custom scrollable containers
+        val js = "(function() { " +
+                "try { " +
+                "  window.scrollBy({ left: $dx, top: $dy, behavior: 'instant' }); " +
+                "  var target = document.activeElement; " +
+                "  while (target && target !== document.body && target !== document.documentElement) { " +
+                "    if ((target.scrollHeight > target.clientHeight && $dy !== 0) || " +
+                "        (target.scrollWidth > target.clientWidth && $dx !== 0)) { " +
+                "      target.scrollTop += $dy; " +
+                "      target.scrollLeft += $dx; " +
+                "      break; " +
+                "    } " +
+                "    target = target.parentElement; " +
+                "  } " +
+                "  var doc = document.scrollingElement || document.documentElement || document.body; " +
+                "  if (doc) { " +
+                "    doc.scrollTop += $dy; " +
+                "    doc.scrollLeft += $dx; " +
+                "  } " +
+                "} catch (e) {} " +
+                "})();"
+        wv.evaluateJavascript(js, null)
+    }
+
+    /**
+     * Performs a page-down scroll across native view and DOM.
+     */
+    fun pageWebDown() {
+        val wv = webView ?: return
+        wv.pageDown(false)
+        val pageAmount = (wv.height * 0.75f).toInt().coerceAtLeast(300)
+        scrollWebBy(0, pageAmount)
+    }
+
+    /**
+     * Performs a page-up scroll across native view and DOM.
+     */
+    fun pageWebUp() {
+        val wv = webView ?: return
+        wv.pageUp(false)
+        val pageAmount = (wv.height * 0.75f).toInt().coerceAtLeast(300)
+        scrollWebBy(0, -pageAmount)
+    }
+
 
     fun loadUrl(url: String) {
         currentUrl = url
         cachedClient?.setCurrentMainUrl(url)
-        webView?.loadUrl(url)
+        webView?.let { wv ->
+            if (url.contains("youtube.com/tv")) {
+                wv.settings.userAgentString = SecurityPolicy.TV_LEANBACK_USER_AGENT
+            } else {
+                wv.settings.userAgentString = if (isDesktopMode) SecurityPolicy.DESKTOP_USER_AGENT else null
+            }
+            wv.loadUrl(url)
+        }
     }
 
     fun reload() {

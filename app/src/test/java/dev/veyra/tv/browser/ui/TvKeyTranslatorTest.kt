@@ -33,6 +33,38 @@ class TvKeyTranslatorTest {
     }
 
     @Test
+    fun testIsActionPageDown() {
+        assertTrue(TvKeyTranslator.isActionPageDown(KeyEvent.KEYCODE_PAGE_DOWN))
+        assertTrue(TvKeyTranslator.isActionPageDown(KeyEvent.KEYCODE_CHANNEL_DOWN))
+        assertFalse(TvKeyTranslator.isActionPageDown(KeyEvent.KEYCODE_PAGE_UP))
+        assertFalse(TvKeyTranslator.isActionPageDown(KeyEvent.KEYCODE_DPAD_DOWN))
+    }
+
+    @Test
+    fun testIsActionPageUp() {
+        assertTrue(TvKeyTranslator.isActionPageUp(KeyEvent.KEYCODE_PAGE_UP))
+        assertTrue(TvKeyTranslator.isActionPageUp(KeyEvent.KEYCODE_CHANNEL_UP))
+        assertFalse(TvKeyTranslator.isActionPageUp(KeyEvent.KEYCODE_PAGE_DOWN))
+        assertFalse(TvKeyTranslator.isActionPageUp(KeyEvent.KEYCODE_DPAD_UP))
+    }
+
+    @Test
+    fun testIsActionPointerToggle() {
+        assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_PROG_RED))
+        assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_PROG_GREEN))
+        assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_PROG_YELLOW))
+        assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_PROG_BLUE))
+        assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_GUIDE))
+        assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_INFO))
+        assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_CAPTIONS))
+        assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_WINDOW))
+        assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_HELP))
+
+        assertFalse(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_DPAD_CENTER))
+        assertFalse(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_BACK))
+    }
+
+    @Test
     fun testTranslateButtonBToBack() {
         assertEquals(KeyEvent.KEYCODE_BACK, TvKeyTranslator.translateKeyCode(KeyEvent.KEYCODE_BUTTON_B))
     }
