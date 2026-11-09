@@ -68,6 +68,11 @@ object NextDnsController {
                 .addDirect() // fallback to direct if proxy fails
                 .build()
 
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                Log.w(TAG, "WebViewFeature.PROXY_OVERRIDE is not supported on this device")
+                return false
+            }
+
             ProxyController.getInstance().setProxyOverride(
                 proxyConfig,
                 { r -> r.run() },

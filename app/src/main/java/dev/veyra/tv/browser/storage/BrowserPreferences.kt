@@ -20,6 +20,10 @@ object BrowserPreferences {
     private const val KEY_BOOKMARKS = "pref_bookmarks_json"
     private const val KEY_NEXTDNS_ENABLED = "pref_nextdns_enabled"
     private const val KEY_NEXTDNS_INPUT = "pref_nextdns_input"
+    private const val KEY_LAST_VISITED_URL = "pref_last_visited_url"
+    private const val KEY_LAST_VISITED_TITLE = "pref_last_visited_title"
+    const val DEFAULT_LAST_URL = "https://www.youtube.com/tv"
+    const val DEFAULT_LAST_TITLE = "YouTube TV"
     const val DEFAULT_ZOOM_LEVEL = 115
 
     private fun getPrefs(context: Context): SharedPreferences {
@@ -106,6 +110,24 @@ object BrowserPreferences {
         getPrefs(context).edit().putString(KEY_NEXTDNS_INPUT, input.trim()).apply()
     }
 
+    // --- Last Visited Page Management ---
+
+    fun getLastVisitedUrl(context: Context): String {
+        return getPrefs(context).getString(KEY_LAST_VISITED_URL, DEFAULT_LAST_URL) ?: DEFAULT_LAST_URL
+    }
+
+    fun getLastVisitedTitle(context: Context): String {
+        return getPrefs(context).getString(KEY_LAST_VISITED_TITLE, DEFAULT_LAST_TITLE) ?: DEFAULT_LAST_TITLE
+    }
+
+    fun setLastVisited(context: Context, url: String, title: String) {
+        if (url.isBlank() || url == "about:blank") return
+        getPrefs(context).edit()
+            .putString(KEY_LAST_VISITED_URL, url)
+            .putString(KEY_LAST_VISITED_TITLE, title)
+            .apply()
+    }
+
     // --- Bookmarks Management ---
 
     fun getBookmarks(context: Context): List<Bookmark> {
@@ -120,7 +142,13 @@ object BrowserPreferences {
                 val obj = jsonArray.getJSONObject(i)
                 val bm = Bookmark.fromJson(obj)
                 if (bm.url.isNotBlank()) {
-                    list.add(bm)
+                    // Repair corrupted bookmark if title is Hotstar but URL was mistakenly captured as YouTube
+                    val fixedBm = if (bm.title.contains("Hotstar", ignoreCase = true) && bm.url.contains("youtube.com", ignoreCase = true)) {
+                        bm.copy(url = "https://www.hotstar.com")
+                    } else {
+                        bm
+                    }
+                    list.add(fixedBm)
                 }
             }
         } catch (_: Exception) {}
@@ -174,11 +202,6 @@ object BrowserPreferences {
     }
 
     private fun extractHostOrTitle(url: String): String {
-        return try {
-            val uri = android.net.Uri.parse(url)
-            uri.host?.removePrefix("www.") ?: url
-        } catch (_: Exception) {
-            url
-        }
+        return dev.veyra.tv.browser.navigation.UrlHandler.extractDisplayHost(url)
     }
 }

@@ -1,6 +1,7 @@
 package dev.veyra.tv.browser.engine
 
 import android.content.Context
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
@@ -25,7 +26,8 @@ class VeyraWebViewController(
     var isDesktopMode: Boolean = dev.veyra.tv.browser.storage.BrowserPreferences.isDesktopMode(context)
         private set
 
-    private var currentUrl: String? = null
+    var currentUrl: String? = null
+        private set
     private var cachedClient: VeyraWebViewClient? = null
     private var cachedChromeClient: VeyraWebChromeClient? = null
 
@@ -50,6 +52,26 @@ class VeyraWebViewController(
                 @JavascriptInterface
                 fun log(msg: String) {
                     android.util.Log.d("VeyraBridgeJS", msg)
+                }
+
+                @JavascriptInterface
+                fun volumeUp() {
+                    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    audioManager?.adjustStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.ADJUST_RAISE,
+                        AudioManager.FLAG_SHOW_UI
+                    )
+                }
+
+                @JavascriptInterface
+                fun volumeDown() {
+                    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    audioManager?.adjustStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.ADJUST_LOWER,
+                        AudioManager.FLAG_SHOW_UI
+                    )
                 }
             }, "VeyraBridge")
             container.addView(wv)
@@ -209,6 +231,7 @@ class VeyraWebViewController(
         currentUrl = url
         cachedClient?.setCurrentMainUrl(url)
         webView?.let { wv ->
+            try { wv.stopLoading() } catch (_: Exception) {}
             if (url.contains("youtube.com/tv")) {
                 wv.settings.userAgentString = SecurityPolicy.TV_LEANBACK_USER_AGENT
             } else {
@@ -317,6 +340,7 @@ class VeyraWebViewController(
         webView?.let { wv ->
             container.removeView(wv)
             if (!isDeadProcess) {
+                SecurityPolicy.flushCookies()
                 wv.stopLoading()
                 wv.loadUrl("about:blank")
                 wv.clearHistory()

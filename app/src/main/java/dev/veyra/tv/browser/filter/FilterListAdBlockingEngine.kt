@@ -50,19 +50,17 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
             val lowerUrl = url.lowercase()
             val lowerHost = host.lowercase()
 
-            // Explicit ad delivery subdomains and paths are never protected
-            if (lowerHost.contains("videoads") ||
-                lowerHost.contains("hesads") ||
-                lowerHost.contains("doubleclick") ||
-                lowerHost.contains("googleads") ||
-                lowerHost.contains("pagead") ||
-                lowerUrl.contains("/ads/vast") ||
-                lowerUrl.contains("/ads/vmap") ||
-                lowerUrl.contains("/pagead/")) {
+            // 1. googlevideo.com and YouTube video streams are unconditionally protected
+            if (lowerHost.endsWith("googlevideo.com") || lowerHost == "googlevideo.com" || lowerUrl.contains("googlevideo.com")) {
+                return true
+            }
+
+            // 2. Explicit ad delivery subdomains, hard-blocked hosts, and ad endpoints are NEVER protected as media
+            if (ContentBlocker.isHardBlocked(lowerHost, lowerUrl)) {
                 return false
             }
 
-            // HTTP Range request header indicates media segment chunk streaming
+            // 3. HTTP Range request header indicates media segment chunk streaming
             val isRangeRequest = request?.requestHeaders?.let { headers ->
                 headers.keys.any { it.equals("Range", ignoreCase = true) }
             } ?: false
@@ -83,9 +81,8 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
                     lowerUrl.contains("/hls/") ||
                     lowerUrl.contains("widevine") ||
                     lowerUrl.contains("license") ||
-                    lowerUrl.contains("googlevideo.com") ||
                     lowerUrl.contains("nflxvideo.net") ||
-                    lowerHost.contains("akamaized.net") ||
+                    (lowerHost.contains("akamaized.net") && !lowerHost.contains("hesads")) ||
                     lowerHost.contains("boltdns.net")
         }
     }
@@ -101,10 +98,33 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
     private val urlSubstrings = CopyOnWriteArrayList<String>()
 
     private val isInitialized = AtomicBoolean(false)
+    private val requestsBlockedCounter = java.util.concurrent.atomic.AtomicInteger(0)
+
+    fun getRequestsBlockedCount(): Int = requestsBlockedCounter.get()
+
+    fun getBlockedDomains(): Set<String> = java.util.Collections.unmodifiableSet(blockedDomains)
+
+    private fun recordBlockedRequest(
+        url: String,
+        method: String? = "GET",
+        requestOrigin: String? = null
+    ): WebResourceResponse {
+        val total = requestsBlockedCounter.incrementAndGet()
+        try {
+            android.util.Log.i("VeyraCounters", "requests_blocked: $total ($url)")
+        } catch (_: Throwable) {}
+        return ContentBlocker.createSynthesizedBlockedResponse(url, method, requestOrigin)
+    }
 
     init {
-        // Pre-populate with ContentBlocker built-ins so engine is active immediately
-        blockedDomains.addAll(ContentBlocker.getBlockedDomainsSnapshot())
+        // In JVM unit tests or local test environments without Android Context, load rules directly from file
+        try {
+            val testAssetFile = java.io.File("app/src/main/assets/filters/easylist_core.txt").takeIf { it.exists() }
+                ?: java.io.File("src/main/assets/filters/easylist_core.txt").takeIf { it.exists() }
+            testAssetFile?.inputStream()?.use { stream ->
+                loadRules(stream)
+            }
+        } catch (_: Throwable) {}
     }
 
     override fun initialize(context: Context) {
@@ -113,13 +133,27 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         allowlist.addAll(BrowserPreferences.getAllowlistedHosts(context))
 
         if (isInitialized.compareAndSet(false, true)) {
-            Thread({
-                try {
-                    loadRulesFromAssets(context)
-                } catch (t: Throwable) {
-                    logError("Failed to load filter rules from assets: ${t.message}", t)
+            try {
+                loadRulesFromAssets(context)
+            } catch (t: Throwable) {
+                logError("Failed to load filter rules from assets: ${t.message}", t)
+            }
+        }
+    }
+
+    fun loadRules(inputStream: java.io.InputStream) {
+        BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->
+            var line: String?
+            var ruleCount = 0
+            while (reader.readLine().also { line = it } != null) {
+                val trimmed = line?.trim() ?: continue
+                if (trimmed.isEmpty() || trimmed.startsWith("!") || trimmed.startsWith("[")) {
+                    continue
                 }
-            }, "FilterListEngine-Init").start()
+                parseRule(trimmed)
+                ruleCount++
+            }
+            logInfo("Loaded and parsed $ruleCount filter rules from stream")
         }
     }
 
@@ -127,19 +161,7 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         val assetManager = context.assets
         try {
             assetManager.open(ASSET_FILTER_PATH).use { inputStream ->
-                BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->
-                    var line: String?
-                    var ruleCount = 0
-                    while (reader.readLine().also { line = it } != null) {
-                        val trimmed = line?.trim() ?: continue
-                        if (trimmed.isEmpty() || trimmed.startsWith("!") || trimmed.startsWith("[")) {
-                            continue
-                        }
-                        parseRule(trimmed)
-                        ruleCount++
-                    }
-                    logInfo("Loaded and parsed $ruleCount filter rules from $ASSET_FILTER_PATH")
-                }
+                loadRules(inputStream)
             }
         } catch (t: Throwable) {
             logWarn("Could not open $ASSET_FILTER_PATH, keeping default rule set: ${t.message}")
@@ -181,9 +203,20 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         // 2. Exception Rule (@@||domain^ or @@rule)
         if (rule.startsWith("@@")) {
             val unblockRule = rule.substring(2)
+            val dollarIdx = unblockRule.indexOf('$')
+            val optionsStr = if (dollarIdx != -1) unblockRule.substring(dollarIdx + 1).lowercase() else ""
+            val options = optionsStr.split(',').map { it.trim() }.toSet()
+
+            // If the rule is for top-level document or badfilter, it MUST NOT exempt subresources!
+            if (options.contains("document") || options.contains("doc") || options.contains("badfilter")) {
+                return
+            }
+
             if (unblockRule.startsWith("||")) {
-                val endIdx = unblockRule.indexOf('^').let { if (it == -1) unblockRule.indexOf('$') else it }
-                val domain = (if (endIdx != -1) unblockRule.substring(2, endIdx) else unblockRule.substring(2)).trim().lowercase()
+                val endIdx = unblockRule.indexOf('^').let {
+                    if (it == -1) (if (dollarIdx != -1) dollarIdx else -1) else it
+                }
+                val domain = (if (endIdx != -1) unblockRule.substring(2, endIdx) else (if (dollarIdx != -1) unblockRule.substring(2, dollarIdx) else unblockRule.substring(2))).trim().lowercase()
                 if (domain.isNotEmpty()) {
                     exceptionDomains.add(domain)
                 }
@@ -193,7 +226,7 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
 
         // 3. Domain blocking rule (||domain.com^ options)
         if (rule.startsWith("||")) {
-            val isThirdParty = rule.contains("\$third-party")
+            val isThirdParty = rule.contains("${'$'}third-party")
             val endIdx = rule.indexOf('^').let { if (it == -1) rule.indexOf('$') else it }
             val domain = (if (endIdx != -1) rule.substring(2, endIdx) else rule.substring(2)).trim().lowercase()
             if (domain.isNotEmpty()) {
@@ -222,36 +255,53 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
 
         val requestUrl = request.url?.toString() ?: return null
         val requestHost = request.url?.host?.lowercase() ?: ""
+        val requestMethod = request.method ?: "GET"
         val mainUrl = documentUrl ?: ""
+
+        val requestOrigin = request.requestHeaders?.get("Origin")
+            ?: request.requestHeaders?.get("origin")
+            ?: documentUrl?.let { docUrl ->
+                ContentBlocker.extractHostFromUrl(docUrl)?.let { "https://$it" }
+            }
 
         // 1. Google IMA SDK (ima3.js): return compliant dummy SDK surrogate for uninterrupted OTT playback
         if (requestUrl.contains("imasdk.googleapis.com") || requestUrl.contains("/ima3.js")) {
-            return ContentBlocker.createDummyImaResponse()
+            return ContentBlocker.createDummyImaResponse(requestOrigin)
         }
 
-        // 2. Allowlisted hosts bypass all filtering
+        // 2. Noop script surrogates (gpt.js, adsbygoogle.js, analytics.js)
+        if (ContentBlocker.isNoopSurrogateCandidate(requestUrl, requestHost)) {
+            return ContentBlocker.createNoopJsResponse(requestOrigin)
+        }
+
+        // 3. User allowlisted hosts bypass filtering
         if (requestHost.isNotBlank() && isAllowlisted(requestHost)) {
             return null
         }
 
-        // 3. Exception rules bypass filtering
+        // 4. Hard-block list strictly overrides all exceptions and regular rules
+        if (ContentBlocker.isHardBlocked(requestHost, requestUrl)) {
+            return recordBlockedRequest(requestUrl, requestMethod, requestOrigin)
+        }
+
+        // 5. Exception rules (excluding $document) bypass filtering
         if (isExceptionDomain(requestHost)) {
             return null
         }
 
-        // 4. Protect essential streaming and media resources (including byte-range chunk requests)
+        // 6. Match against blocked domains
+        if (isDomainBlocked(requestHost, mainUrl)) {
+            return recordBlockedRequest(requestUrl, requestMethod, requestOrigin)
+        }
+
+        // 7. Match against URL filter substrings
+        if (matchesUrlRules(requestUrl)) {
+            return recordBlockedRequest(requestUrl, requestMethod, requestOrigin)
+        }
+
+        // 8. Protect essential streaming and media resources (including googlevideo.com and byte-range chunk requests)
         if (isOttStreamingResource(requestUrl, requestHost, mainUrl, request)) {
             return null
-        }
-
-        // 5. Match against blocked domains
-        if (isDomainBlocked(requestHost, mainUrl)) {
-            return ContentBlocker.createBlockedResponse()
-        }
-
-        // 6. Match against URL filter substrings
-        if (matchesUrlRules(requestUrl)) {
-            return ContentBlocker.createBlockedResponse()
         }
 
         return null
@@ -263,13 +313,26 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
     ): WebResourceResponse? {
         if (!isEnabled || url.isNullOrBlank()) return null
 
+        val requestOrigin = documentUrl?.let { docUrl ->
+            ContentBlocker.extractHostFromUrl(docUrl)?.let { "https://$it" }
+        }
+
         if (url.contains("imasdk.googleapis.com") || url.contains("/ima3.js")) {
-            return ContentBlocker.createDummyImaResponse()
+            return ContentBlocker.createDummyImaResponse(requestOrigin)
         }
 
         val host = ContentBlocker.extractHostFromUrl(url) ?: ""
+
+        if (ContentBlocker.isNoopSurrogateCandidate(url, host)) {
+            return ContentBlocker.createNoopJsResponse(requestOrigin)
+        }
+
         if (host.isNotBlank() && isAllowlisted(host)) {
             return null
+        }
+
+        if (ContentBlocker.isHardBlocked(host, url)) {
+            return recordBlockedRequest(url, "GET", requestOrigin)
         }
 
         if (isExceptionDomain(host)) {
@@ -277,18 +340,18 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         }
 
         val mainUrl = documentUrl ?: url
-        if (isOttStreamingResource(url, host, mainUrl)) {
-            return null
+        if (isDomainBlocked(host, mainUrl) || matchesUrlRules(url)) {
+            return recordBlockedRequest(url, "GET", requestOrigin)
         }
 
-        if (isDomainBlocked(host, mainUrl) || matchesUrlRules(url)) {
-            return ContentBlocker.createBlockedResponse()
+        if (isOttStreamingResource(url, host, mainUrl)) {
+            return null
         }
 
         return null
     }
 
-    private fun isExceptionDomain(host: String): Boolean {
+    internal fun isExceptionDomain(host: String): Boolean {
         if (host.isBlank() || exceptionDomains.isEmpty()) return false
         val normalized = ContentBlocker.normalizeHost(host) ?: return false
         return ContentBlocker.isHostInSet(normalized, exceptionDomains)
@@ -376,21 +439,34 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
 
     override fun getCosmeticCss(documentUrl: String): String {
         val host = ContentBlocker.extractHostFromUrl(documentUrl)?.lowercase() ?: ""
-        val additionalSelectors = mutableListOf<String>()
+        val selectors = mutableListOf<String>()
 
         if (cosmeticSelectors.isNotEmpty()) {
-            additionalSelectors.addAll(cosmeticSelectors)
+            selectors.addAll(cosmeticSelectors)
         }
 
         if (host.isNotEmpty()) {
-            domainCosmeticSelectors[host]?.let { additionalSelectors.addAll(it) }
+            domainCosmeticSelectors[host]?.let { selectors.addAll(it) }
+            var dotIdx = host.indexOf('.')
+            while (dotIdx != -1 && dotIdx < host.length - 1) {
+                val parentDomain = host.substring(dotIdx + 1)
+                domainCosmeticSelectors[parentDomain]?.let { selectors.addAll(it) }
+                dotIdx = host.indexOf('.', dotIdx + 1)
+            }
         }
 
-        val extraCss = if (additionalSelectors.isNotEmpty()) {
-            additionalSelectors.joinToString(", ") + " { display: none !important; visibility: hidden !important; }"
-        } else ""
+        if (selectors.isEmpty()) return ""
 
-        return "${ContentBlocker.COSMETIC_BLOCKING_CSS}\n$extraCss"
+        return selectors.joinToString(", ") + """ {
+            display: none !important;
+            visibility: hidden !important;
+            pointer-events: none !important;
+            width: 0 !important;
+            height: 0 !important;
+            max-height: 0 !important;
+            max-width: 0 !important;
+            opacity: 0 !important;
+        }"""
     }
 
     override fun applyCosmeticRules(view: WebView?, url: String?) {

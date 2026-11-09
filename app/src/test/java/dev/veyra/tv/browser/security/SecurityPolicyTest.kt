@@ -56,14 +56,54 @@ class SecurityPolicyTest {
         assertTrue(script.contains("google.ima"))
         assertTrue(script.contains("AdsManager"))
         assertTrue(script.contains("allAdsCompleted"))
-        // Hotstar ad cue & intervention pruner
+        // Declarative scriptlet config tokens
         assertTrue(script.contains("intervention_data"))
         assertTrue(script.contains("ad_breaks"))
-        // HTML5 video ad skipper scoped strictly to YouTube top-level window
         assertTrue(script.contains("ytp-ad-skip-button"))
         assertTrue(script.contains("ad-showing"))
-        assertTrue(script.contains("isYouTube && window === window.top"))
+        assertTrue(script.contains("window === window.top"))
         // Idempotency guard preventing duplicate timers and event listeners
         assertTrue(script.contains("__veyra_desktop_injected"))
+        // Brave-style generic declarative architecture (no static site-specific conditionals or hardcoded prune methods)
+        assertFalse(script.contains("var isYouTube ="))
+        assertFalse(script.contains("var isHotstar ="))
+        assertFalse(script.contains("var isAmazon ="))
+        assertFalse(script.contains("function pruneYouTube"))
+        assertFalse(script.contains("function pruneHotstar"))
+        assertFalse(script.contains("function pruneAmazon"))
+
+        // Declarative prune depth safety
+        assertTrue(script.contains("(depth || 0) > 5"))
+        assertTrue(script.contains("genericPruneObject"))
+        assertTrue(script.contains("genericFilterArray"))
+
+        // Anti-adblock surrogate defuser stubs
+        assertTrue(script.contains("justDetectAdblock"))
+        assertTrue(script.contains("detectAnyAdblocker"))
+        assertTrue(script.contains("detectBraveShields"))
+        assertTrue(script.contains("showADBOverlay"))
+        assertTrue(script.contains("showGuardOverlay"))
+    }
+
+    @Test
+    fun testDesktopInjectionScriptContainsTvAudioGuardAndVolumeProtection() {
+        val script = SecurityPolicy.DESKTOP_INJECTION_SCRIPT
+        // ArrowDown / ArrowUp volume hijack prevention
+        assertTrue(script.contains("ArrowDown"))
+        assertTrue(script.contains("ArrowUp"))
+        assertTrue(script.contains("stopImmediatePropagation"))
+        // Media element audio volume locking to unity gain (1.0)
+        assertTrue(script.contains("HTMLMediaElement.prototype"))
+        assertTrue(script.contains("volume"))
+        // Volume / unmute button click support for virtual cursor
+        assertTrue(script.contains("data-testid=\"volume\""))
+        // Volume storage sanitizer
+        assertTrue(script.contains("Storage.prototype.getItem"))
+        assertTrue(script.contains("Storage.prototype.setItem"))
+        // Player In-DOM volume stepper for virtual cursor
+        assertTrue(script.contains("__veyra_vol_controls"))
+        assertTrue(script.contains("attachPlayerVolumeControls"))
+        assertTrue(script.contains("VeyraBridge.volumeUp"))
+        assertTrue(script.contains("VeyraBridge.volumeDown"))
     }
 }

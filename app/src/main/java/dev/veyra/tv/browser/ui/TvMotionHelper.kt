@@ -11,7 +11,7 @@ import androidx.core.view.ViewCompat
 /**
  * Production-grade Android TV Motion & Focus Animation Engine.
  * Implements SmartTube / Leanback-style GPU-accelerated motion:
- * - 60fps/120fps hardware-accelerated card scaling (1.0x -> 1.08x) with elevation
+ * - 60fps/120fps hardware-accelerated card scaling (1.0x -> 1.06x) with elevation
  * - Zero-relayout GPU transforms via RenderNode (scaleX, scaleY, translationZ)
  * - Intelligent viewport centering on focus (auto-scrolls active rows/cards into TV sweet spot)
  * - Instant animation cancellation on rapid D-pad remote scrolling to eliminate input lag
@@ -28,7 +28,7 @@ object TvMotionHelper {
      */
     fun attachTvFocusAnimation(
         view: View,
-        scaleFactor: Float = 1.05f,
+        scaleFactor: Float = 1.06f,
         elevationDp: Float = 6f,
         parentHorizontalScroll: HorizontalScrollView? = null,
         parentVerticalScroll: ScrollView? = null

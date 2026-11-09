@@ -1,34 +1,25 @@
-<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="30dp"
-    android:height="30dp"
-    android:viewportWidth="30"
-    android:viewportHeight="30">
-
-    <!-- Active Hover Outer Aura Ring around the Apex Point (2.5, 2.5) -->
+    android:width="44dp" android:height="44dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Active Hover Iris Aura Ring around Apex (5, 3) -->
     <path
-        android:strokeColor="@color/accent_primary"
+        android:strokeColor="@color/focus_ring"
         android:strokeWidth="1.5"
         android:strokeAlpha="0.8"
-        android:fillColor="#332DE0A5"
-        android:pathData="M2.5,-1.5 A4,4 0 1,1 -1.5,2.5 A4,4 0 1,1 2.5,-1.5" />
+        android:fillColor="@color/focus_glow"
+        android:pathData="M5,1 A3,3 0 1,1 2,4 A3,3 0 1,1 5,1" />
 
-    <!-- High-contrast crisp black outline -->
+    <!-- High-contrast crisp dark outline and Iris body -->
     <path
-        android:fillColor="#04070A"
-        android:strokeColor="#04070A"
-        android:strokeWidth="2.0"
-        android:strokeLineJoin="round"
-        android:strokeLineCap="round"
-        android:pathData="M2,2 L2,24 L8,18 L13,27 L16.5,25 L11.5,16.5 L19,16.5 Z" />
+        android:pathData="M5 3l14 7l-6 2l-2 6Z"
+        android:fillColor="@color/cursor_body"
+        android:strokeColor="@color/cursor_outline"
+        android:strokeWidth="2"
+        android:strokeLineJoin="round" />
 
-    <!-- Vibrant Mint Body -->
+    <!-- Pure white apex highlight -->
     <path
-        android:fillColor="@color/accent_primary"
-        android:pathData="M2.5,2.5 L2.5,22.5 L7.8,17.2 L12.5,25.5 L15,24 L10.5,16 L17.5,16 Z" />
-
-    <!-- Inner Coral/White Focus Dot at Apex -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M2.5,2.5 L2.5,8 L5,5 L8,5 Z" />
+        android:pathData="M5 3l2.2 1.1"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
 </vector>

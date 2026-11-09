@@ -50,12 +50,10 @@ class VeyraApplication : Application() {
             Log.e(TAG, "Error initializing NextDnsController: ${t.message}", t)
         }
 
-        // 4. Safe web contents debugging toggle
+        // 5. Safe web contents debugging toggle
         try {
             val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                WebView.setWebContentsDebuggingEnabled(isDebuggable)
-            }
+            WebView.setWebContentsDebuggingEnabled(isDebuggable)
         } catch (t: Throwable) {
             Log.w(TAG, "Could not set web contents debugging: ${t.message}")
         }

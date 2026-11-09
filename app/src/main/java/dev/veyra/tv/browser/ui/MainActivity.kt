@@ -1,9 +1,11 @@
 package dev.veyra.tv.browser.ui
 
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.PixelFormat
+import android.media.AudioManager
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
@@ -276,9 +278,13 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "StreamSurf TV Obsidian Theme active", Toast.LENGTH_SHORT).show()
         }
 
-        // Hero Continue Card: Resume & Open new tab
+        // Hero Continue Card: Dynamic Resume & Open new tab
+        updateHeroCard()
+        binding.cardHeroContinue.setOnClickListener {
+            loadWebPage(BrowserPreferences.getLastVisitedUrl(this))
+        }
         binding.btnHeroResume.setOnClickListener {
-            loadWebPage("https://www.youtube.com/tv")
+            loadWebPage(BrowserPreferences.getLastVisitedUrl(this))
         }
         binding.btnHeroNewTab.setOnClickListener {
             binding.inputUrlOrSearch.requestFocus()
@@ -360,10 +366,10 @@ class MainActivity : AppCompatActivity() {
         TvMotionHelper.attachTvFocusAnimation(binding.btnTilePointer, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
         TvMotionHelper.attachTvFocusAnimation(binding.btnTileDns, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
         TvMotionHelper.attachTvFocusAnimation(binding.btnTileSignInCode, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTopShield, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTopTheme, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnGo, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnClearSearch, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTopShield, scaleFactor = 1.06f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTopTheme, scaleFactor = 1.06f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnGo, scaleFactor = 1.06f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnClearSearch, scaleFactor = 1.06f, parentVerticalScroll = binding.homeContainer)
         TvMotionHelper.attachTvFocusAnimation(binding.searchBarLayout, scaleFactor = 1.02f, parentVerticalScroll = binding.homeContainer)
 
         updateShieldStatusUI(ContentBlocker.isEnabled)
@@ -441,6 +447,14 @@ class MainActivity : AppCompatActivity() {
             showZoomOverlay(resetZoom)
         }
 
+        // Master TV Volume Controls for Pointer and Remote
+        binding.btnNavVolumeDown.setOnClickListener {
+            adjustMasterVolume(AudioManager.ADJUST_LOWER)
+        }
+        binding.btnNavVolumeUp.setOnClickListener {
+            adjustMasterVolume(AudioManager.ADJUST_RAISE)
+        }
+
         // In-App Ad & Tracker Blocker Shield Toggle
         binding.btnNavShield.setOnClickListener {
             val enabled = !ContentBlocker.isEnabled
@@ -486,6 +500,8 @@ class MainActivity : AppCompatActivity() {
             binding.btnNavZoomOut,
             binding.tvNavZoomLevel,
             binding.btnNavZoomIn,
+            binding.btnNavVolumeDown,
+            binding.btnNavVolumeUp,
             binding.btnNavShield,
             binding.btnNavNextDns,
             binding.btnNavQrLogin,
@@ -565,6 +581,18 @@ class MainActivity : AppCompatActivity() {
         updateBookmarkButtonState(resolved)
         tvContentNavDepth = 0
 
+        val hostTitle = when {
+            resolved.contains("hotstar", ignoreCase = true) -> "Hotstar"
+            resolved.contains("youtube.com/tv", ignoreCase = true) -> "YouTube TV"
+            resolved.contains("youtube", ignoreCase = true) -> "YouTube"
+            resolved.contains("primevideo", ignoreCase = true) || resolved.contains("amazon", ignoreCase = true) -> "Prime Video"
+            resolved.contains("netflix", ignoreCase = true) -> "Netflix"
+            resolved.contains("disney", ignoreCase = true) -> "Disney+"
+            else -> UrlHandler.extractHost(resolved)
+        }
+        BrowserPreferences.setLastVisited(this, resolved, hostTitle)
+        updateHeroCard()
+
         // For 10-foot TV interfaces, default to Remote Focus Mode so TV remotes navigate natively
         if (isTvAppUrl(resolved)) {
             pointerController.setPointerMode(false)
@@ -587,11 +615,30 @@ class MainActivity : AppCompatActivity() {
         controller.onPause()
         updateShieldStatusUI(ContentBlocker.isEnabled)
         updatePointerStatusUI(pointerController.isPointerModeActive)
+        updateHeroCard()
         refreshBookmarksShelf()
         if (!pointerController.isPointerModeActive) {
             binding.tileYoutube.requestFocus()
         }
         showNavToolbar()
+    }
+
+    private fun updateHeroCard() {
+        val lastUrl = BrowserPreferences.getLastVisitedUrl(this)
+        val lastTitle = BrowserPreferences.getLastVisitedTitle(this)
+        binding.tvHeroTitle.text = lastTitle
+        binding.tvHeroSubtitle.text = "Last visited • Press OK to resume"
+
+        val lower = lastUrl.lowercase()
+        val iconRes = when {
+            lower.contains("hotstar") || lower.contains("jiohotstar") -> R.drawable.ic_ott_hotstar
+            lower.contains("primevideo") || lower.contains("amazon.") -> R.drawable.ic_ott_prime
+            lower.contains("netflix") -> R.drawable.ic_ott_netflix
+            lower.contains("disney") -> R.drawable.ic_ott_disney
+            lower.contains("youtube") -> R.drawable.ic_ott_youtube
+            else -> R.drawable.ic_ref_globe
+        }
+        binding.imgHeroThumbnail.setImageResource(iconRes)
     }
 
     private var zoomOverlayRunnable: Runnable? = null
@@ -635,6 +682,15 @@ class MainActivity : AppCompatActivity() {
             return true
         }
         return false
+    }
+
+    private fun adjustMasterVolume(direction: Int) {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        audioManager?.adjustStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            direction,
+            AudioManager.FLAG_SHOW_UI
+        )
     }
 
     private fun updateToolbarNavigationState() {
@@ -713,8 +769,8 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> {
-                    // Top Arrow: Show header address bar when at the very top of content
-                    if (binding.browserContainer.visibility == View.VISIBLE && !isNavToolbarVisible) {
+                    // Top Arrow: Show header address bar when at the very top of content (and not in fullscreen)
+                    if (binding.browserContainer.visibility == View.VISIBLE && !isNavToolbarVisible && !webChromeClient.isFullscreen) {
                         val wv = controller.webView
                         val currentUrl = wv?.url ?: ""
                         val isTvApp = isTvAppUrl(currentUrl)
@@ -866,6 +922,11 @@ class MainActivity : AppCompatActivity() {
         controller.onPause()
     }
 
+    override fun onStop() {
+        super.onStop()
+        SecurityPolicy.flushCookies()
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         when {
@@ -903,17 +964,21 @@ class MainActivity : AppCompatActivity() {
             binding.btnNavBookmark.setColorFilter(getColor(R.color.star_gold))
         } else {
             binding.btnNavBookmark.setImageResource(R.drawable.ic_nav_bookmark)
-            binding.btnNavBookmark.setColorFilter(getColor(R.color.text_secondary))
+            binding.btnNavBookmark.setColorFilter(getColor(R.color.icon_default))
         }
     }
 
     private fun toggleBookmarkCurrentPage() {
-        val url = controller.webView?.url ?: ""
+        if (binding.homeContainer.visibility == View.VISIBLE) {
+            Toast.makeText(this, "Open a website first to bookmark it", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val url = controller.currentUrl ?: controller.webView?.url ?: ""
         if (url.isBlank() || url == "about:blank") {
             Toast.makeText(this, "No active web page to bookmark", Toast.LENGTH_SHORT).show()
             return
         }
-        val title = controller.webView?.title?.takeIf { it.isNotBlank() } ?: url
+        val title = controller.webView?.title?.takeIf { it.isNotBlank() } ?: UrlHandler.extractHost(url)
         if (BrowserPreferences.isBookmarked(this, url)) {
             BrowserPreferences.removeBookmark(this, url)
             updateBookmarkButtonState(url)
@@ -1024,13 +1089,13 @@ class MainActivity : AppCompatActivity() {
         binding.btnTilePointer.isSelected = active
         binding.tvTilePointerStatus.text = if (active) "ON" else "OFF"
         if (active) {
-            binding.tvTilePointerStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_primary))
-            binding.imgTilePointerIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.accent_primary)
-            binding.btnNavPointer.imageTintList = ContextCompat.getColorStateList(this, R.color.accent_primary)
+            binding.tvTilePointerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_on))
+            binding.imgTilePointerIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
+            binding.btnNavPointer.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
         } else {
-            binding.tvTilePointerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
-            binding.imgTilePointerIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.accent_primary)
-            binding.btnNavPointer.imageTintList = ContextCompat.getColorStateList(this, R.color.text_primary)
+            binding.tvTilePointerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_off))
+            binding.imgTilePointerIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
+            binding.btnNavPointer.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
         }
     }
 
@@ -1040,16 +1105,16 @@ class MainActivity : AppCompatActivity() {
         binding.btnTileShield.isSelected = enabled
         if (enabled) {
             binding.tvTileShieldStatus.text = "ON"
-            binding.tvTileShieldStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_primary))
-            binding.imgTileShieldIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.accent_primary)
-            binding.btnTopShield.imageTintList = ContextCompat.getColorStateList(this, R.color.accent_primary)
-            binding.btnNavShield.imageTintList = ContextCompat.getColorStateList(this, R.color.accent_primary)
+            binding.tvTileShieldStatus.setTextColor(ContextCompat.getColor(this, R.color.status_on))
+            binding.imgTileShieldIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
+            binding.btnTopShield.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
+            binding.btnNavShield.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
         } else {
             binding.tvTileShieldStatus.text = "OFF"
-            binding.tvTileShieldStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
-            binding.imgTileShieldIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.text_muted)
-            binding.btnTopShield.imageTintList = ContextCompat.getColorStateList(this, R.color.text_secondary)
-            binding.btnNavShield.imageTintList = ContextCompat.getColorStateList(this, R.color.text_primary)
+            binding.tvTileShieldStatus.setTextColor(ContextCompat.getColor(this, R.color.status_off))
+            binding.imgTileShieldIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
+            binding.btnTopShield.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
+            binding.btnNavShield.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
         }
     }
 
@@ -1063,19 +1128,19 @@ class MainActivity : AppCompatActivity() {
 
         if (enabled && profileId.isNotEmpty()) {
             binding.tvTileDnsStatus.text = profileId
-            binding.tvTileDnsStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_primary))
-            binding.imgTileDnsIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.accent_primary)
-            binding.btnNavNextDns.imageTintList = ContextCompat.getColorStateList(this, R.color.accent_primary)
+            binding.tvTileDnsStatus.setTextColor(ContextCompat.getColor(this, R.color.status_on))
+            binding.imgTileDnsIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
+            binding.btnNavNextDns.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
         } else if (enabled) {
             binding.tvTileDnsStatus.text = "ON"
-            binding.tvTileDnsStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_primary))
-            binding.imgTileDnsIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.accent_primary)
-            binding.btnNavNextDns.imageTintList = ContextCompat.getColorStateList(this, R.color.accent_primary)
+            binding.tvTileDnsStatus.setTextColor(ContextCompat.getColor(this, R.color.status_on))
+            binding.imgTileDnsIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
+            binding.btnNavNextDns.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
         } else {
             binding.tvTileDnsStatus.text = "OFF"
-            binding.tvTileDnsStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
-            binding.imgTileDnsIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.text_muted)
-            binding.btnNavNextDns.imageTintList = ContextCompat.getColorStateList(this, R.color.text_primary)
+            binding.tvTileDnsStatus.setTextColor(ContextCompat.getColor(this, R.color.status_off))
+            binding.imgTileDnsIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
+            binding.btnNavNextDns.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
         }
     }
 

@@ -97,6 +97,7 @@ class VeyraWebViewClient(
             view?.settings?.userAgentString = if (isDesktopModeSupplier()) SecurityPolicy.DESKTOP_USER_AGENT else null
         }
         injectDesktopEnvironment(view, url)
+        ContentBlocker.applyCosmeticRules(view, url)
         url?.let { onPageStartedCallback(it) }
     }
 
@@ -109,16 +110,16 @@ class VeyraWebViewClient(
                 val url = request.url?.toString() ?: ""
                 val requestHost = request.url?.host?.lowercase() ?: ""
 
-                // For legitimate streaming subresources (DRM licenses, media manifests .m3u8/.mpd, video segments .mp4/.m4s/.ts),
-                // pass through cleanly
-                if (dev.veyra.tv.browser.filter.FilterListAdBlockingEngine.isMediaOrStreamingResource(url, requestHost)) {
-                    return super.shouldInterceptRequest(view, request)
-                }
-
-                // Intercept network ads, tracking requests, and video ad tags using filter engine
+                // Intercept network ads, surrogates, and tracking requests using filter engine
                 val blockedResponse = ContentBlocker.shouldIntercept(view, request, currentMainUrl)
                 if (blockedResponse != null) {
                     return blockedResponse
+                }
+
+                // For legitimate streaming subresources (DRM licenses, media manifests .m3u8/.mpd, video segments .mp4/.m4s/.ts),
+                // pass through cleanly
+                if (dev.veyra.tv.browser.filter.FilterListAdBlockingEngine.isMediaOrStreamingResource(url, requestHost, request)) {
+                    return super.shouldInterceptRequest(view, request)
                 }
             }
         } catch (_: Throwable) {
@@ -132,13 +133,13 @@ class VeyraWebViewClient(
         try {
             if (url != null) {
                 val host = ContentBlocker.extractHostFromUrl(url) ?: ""
-                if (dev.veyra.tv.browser.filter.FilterListAdBlockingEngine.isMediaOrStreamingResource(url, host)) {
-                    return super.shouldInterceptRequest(view, url)
-                }
-
                 val blockedResponse = ContentBlocker.shouldInterceptUrl(url, currentMainUrl)
                 if (blockedResponse != null) {
                     return blockedResponse
+                }
+
+                if (dev.veyra.tv.browser.filter.FilterListAdBlockingEngine.isMediaOrStreamingResource(url, host)) {
+                    return super.shouldInterceptRequest(view, url)
                 }
             }
         } catch (_: Throwable) {
@@ -173,7 +174,6 @@ class VeyraWebViewClient(
         super.onPageFinished(view, url)
         android.util.Log.d("VeyraNav", "onPageFinished: $url")
         ContentBlocker.applyCosmeticRules(view, url)
-        view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
         url?.let { onPageFinishedCallback(it) }
     }
 
@@ -196,11 +196,11 @@ class VeyraWebViewClient(
     }
 
     /**
-     * Fallback injector for devices where WebViewCompat DOCUMENT_START_SCRIPT
-     * is unsupported, ensuring client hints, Widevine fallback, and popup controls.
+     * Injects scriptlet runtime and environment protections at page start if document-start
+     * script injection is not supported by the platform WebView, ensuring Widevine fallback,
+     * client hints, and declarative ad pruners are active.
      */
     private fun injectDesktopEnvironment(view: WebView?, currentUrl: String?) {
-        if (currentUrl?.contains("youtube.com/tv") == true) return
         if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
             view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
         }
@@ -243,11 +243,7 @@ class VeyraWebViewClient(
     }
 
     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-        val didCrash = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            detail?.didCrash() ?: false
-        } else {
-            false
-        }
+        val didCrash = detail?.didCrash() ?: false
         onRendererCrashCallback(didCrash)
         return true
     }

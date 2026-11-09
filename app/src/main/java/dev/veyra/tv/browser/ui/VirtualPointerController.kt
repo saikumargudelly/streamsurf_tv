@@ -41,7 +41,7 @@ class VirtualPointerController(
 
     var onCursorNearTopToolbar: ((Boolean) -> Unit)? = null
 
-    fun isCursorNearToolbar(): Boolean = isPointerModeActive && (cursorY + tipOffsetPx <= 56f * density)
+    fun isCursorNearToolbar(): Boolean = isPointerModeActive && (cursorY + tipOffsetY <= 56f * density)
 
     private var cursorX: Float = 0f
     private var cursorY: Float = 0f
@@ -49,9 +49,11 @@ class VirtualPointerController(
     private val density: Float
         get() = cursorView.resources.displayMetrics.density
 
-    // Hotspot is locked directly to the apex point of ic_tv_pointer.xml (2.5dp from top-left)
-    private val tipOffsetPx: Float
-        get() = 2.5f * density
+    // Hotspot is locked directly to the apex point of ic_tv_pointer.xml (5/24*44dp X, 3/24*44dp Y)
+    private val tipOffsetX: Float
+        get() = (5f / 24f * 44f) * density
+    private val tipOffsetY: Float
+        get() = (3f / 24f * 44f) * density
 
     private val handler = Handler(Looper.getMainLooper())
     private var isHoveringClickable: Boolean = false
@@ -76,8 +78,8 @@ class VirtualPointerController(
         cursorView.setImageResource(R.drawable.ic_tv_pointer)
 
         // Anchor scale and rotation pivot directly at the arrow apex tip
-        cursorView.pivotX = tipOffsetPx
-        cursorView.pivotY = tipOffsetPx
+        cursorView.pivotX = tipOffsetX
+        cursorView.pivotY = tipOffsetY
 
         // Remote Focus Mode is active by default on app launch so TV remotes navigate naturally
         setPointerMode(false)
@@ -96,8 +98,8 @@ class VirtualPointerController(
                 container.post {
                     val w = container.width.toFloat()
                     val h = container.height.toFloat()
-                    cursorX = if (w > 0) (w / 2f) - tipOffsetPx else 960f
-                    cursorY = if (h > 0) (h / 2f) - tipOffsetPx else 540f
+                    cursorX = if (w > 0) (w / 2f) - tipOffsetX else 960f
+                    cursorY = if (h > 0) (h / 2f) - tipOffsetY else 540f
                     cursorView.x = cursorX
                     cursorView.y = cursorY
                     cursorView.alpha = 0f
@@ -165,7 +167,7 @@ class VirtualPointerController(
                             }
                         }
                     }
-                    scheduleHoverCheck()
+                    if (event.repeatCount == 0) scheduleHoverCheck() else handler.removeCallbacks(hoverDebounceRunnable)
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -186,7 +188,7 @@ class VirtualPointerController(
                             }
                         }
                     }
-                    scheduleHoverCheck()
+                    if (event.repeatCount == 0) scheduleHoverCheck() else handler.removeCallbacks(hoverDebounceRunnable)
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -201,7 +203,7 @@ class VirtualPointerController(
                     } else {
                         checkAndScrollHorizontalShelf(isRight = false, step = step)
                     }
-                    scheduleHoverCheck()
+                    if (event.repeatCount == 0) scheduleHoverCheck() else handler.removeCallbacks(hoverDebounceRunnable)
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
@@ -216,7 +218,7 @@ class VirtualPointerController(
                     } else {
                         checkAndScrollHorizontalShelf(isRight = true, step = step)
                     }
-                    scheduleHoverCheck()
+                    if (event.repeatCount == 0) scheduleHoverCheck() else handler.removeCallbacks(hoverDebounceRunnable)
                     return true
                 }
                 KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
@@ -263,6 +265,7 @@ class VirtualPointerController(
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                     scheduleRotationReset()
+                    scheduleHoverCheck(delayMs = 60L)
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
@@ -293,7 +296,7 @@ class VirtualPointerController(
             handler.postDelayed(resetRotationRunnable, 140L)
         }
 
-        val targetTipY = targetY + tipOffsetPx
+        val targetTipY = targetY + tipOffsetY
         onCursorNearTopToolbar?.invoke(targetTipY <= 56f * density)
 
         // Dispatch continuous hover movement to WebView so video cards, previews, and hover styles respond
@@ -301,8 +304,8 @@ class VirtualPointerController(
         if (targetWebView != null && targetWebView.isShown) {
             val loc = IntArray(2)
             targetWebView.getLocationOnScreen(loc)
-            val lx = (targetX + tipOffsetPx - loc[0]).coerceIn(0f, targetWebView.width.toFloat())
-            val ly = (targetY + tipOffsetPx - loc[1]).coerceIn(0f, targetWebView.height.toFloat())
+            val lx = (targetX + tipOffsetX - loc[0]).coerceIn(0f, targetWebView.width.toFloat())
+            val ly = (targetY + tipOffsetY - loc[1]).coerceIn(0f, targetWebView.height.toFloat())
             dispatchHoverToWebView(targetWebView, lx, ly)
         }
     }
@@ -338,10 +341,9 @@ class VirtualPointerController(
     }
 
     /**
-     * Smoothly scrolls the active WebView horizontally and/or vertically using a tri-layer strategy:
-     * 1. Native View scrollBy(dx, dy)
-     * 2. Synthetic MotionEvent.ACTION_SCROLL (mouse wheel) at the cursor apex point
-     * 3. Fallback JavaScript DOM scroll for SPAs and custom scrollable containers
+     * Smoothly scrolls the active WebView horizontally and/or vertically using native
+     * compositor-driven mouse wheel MotionEvents at the cursor apex point.
+     * Prevents UI thread blocking and avoids V8 JavaScript execution during high-frequency scrolling.
      */
     private fun scrollWebView(dx: Int, dy: Int, webView: WebView) {
         if (dx == 0 && dy == 0) return
@@ -349,13 +351,13 @@ class VirtualPointerController(
         // 1. Native View scroll
         webView.scrollBy(dx, dy)
 
-        // 2. Synthesize mouse wheel ACTION_SCROLL event at cursor tip
+        // 2. Synthesize mouse wheel ACTION_SCROLL event at cursor tip for Chromium compositor thread
         try {
             val now = SystemClock.uptimeMillis()
             val webLoc = IntArray(2)
             webView.getLocationOnScreen(webLoc)
-            val localX = (cursorX + tipOffsetPx - webLoc[0]).coerceIn(0f, webView.width.toFloat())
-            val localY = (cursorY + tipOffsetPx - webLoc[1]).coerceIn(0f, webView.height.toFloat())
+            val localX = (cursorX + tipOffsetX - webLoc[0]).coerceIn(0f, webView.width.toFloat())
+            val localY = (cursorY + tipOffsetY - webLoc[1]).coerceIn(0f, webView.height.toFloat())
 
             val props = arrayOf(MotionEvent.PointerProperties().apply {
                 id = 0
@@ -380,36 +382,13 @@ class VirtualPointerController(
             webView.dispatchGenericMotionEvent(scrollEvent)
             scrollEvent.recycle()
         } catch (_: Exception) {}
-
-        // 3. Fallback JavaScript DOM scroll for SPAs and custom scrollable containers
-        val js = "(function() { " +
-                "try { " +
-                "  window.scrollBy({ left: $dx, top: $dy, behavior: 'instant' }); " +
-                "  var target = document.activeElement; " +
-                "  while (target && target !== document.body && target !== document.documentElement) { " +
-                "    if ((target.scrollHeight > target.clientHeight && $dy !== 0) || " +
-                "        (target.scrollWidth > target.clientWidth && $dx !== 0)) { " +
-                "      target.scrollTop += $dy; " +
-                "      target.scrollLeft += $dx; " +
-                "      break; " +
-                "    } " +
-                "    target = target.parentElement; " +
-                "  } " +
-                "  var doc = document.scrollingElement || document.documentElement || document.body; " +
-                "  if (doc) { " +
-                "    doc.scrollTop += $dy; " +
-                "    doc.scrollLeft += $dx; " +
-                "  } " +
-                "} catch (e) {} " +
-                "})();"
-        webView.evaluateJavascript(js, null)
     }
 
     private fun checkAndScrollHorizontalShelf(isRight: Boolean, step: Float) {
         val shelves = horizontalShelvesProvider()
         if (shelves.isEmpty()) return
-        val targetX = cursorX + tipOffsetPx
-        val targetY = cursorY + tipOffsetPx
+        val targetX = cursorX + tipOffsetX
+        val targetY = cursorY + tipOffsetY
 
         for (shelf in shelves) {
             if (!shelf.isShown) continue
@@ -444,8 +423,8 @@ class VirtualPointerController(
      */
     private fun performClickAtCursor() {
         val downTime = SystemClock.uptimeMillis()
-        val targetX = cursorX + tipOffsetPx
-        val targetY = cursorY + tipOffsetPx
+        val targetX = cursorX + tipOffsetX
+        val targetY = cursorY + tipOffsetY
 
         // Tactile spring press feedback anchored at tip
         cursorView.animate()
@@ -617,9 +596,9 @@ class VirtualPointerController(
         return null
     }
 
-    private fun scheduleHoverCheck() {
+    private fun scheduleHoverCheck(delayMs: Long = 120L) {
         handler.removeCallbacks(hoverDebounceRunnable)
-        handler.postDelayed(hoverDebounceRunnable, 75L)
+        handler.postDelayed(hoverDebounceRunnable, delayMs)
     }
 
     /**
@@ -627,8 +606,8 @@ class VirtualPointerController(
      * Anchored pivot ensures hover scaling never causes cursor tip drift.
      */
     private fun checkHoverTargetInternal() {
-        val targetX = cursorX + tipOffsetPx
-        val targetY = cursorY + tipOffsetPx
+        val targetX = cursorX + tipOffsetX
+        val targetY = cursorY + tipOffsetY
 
         // 1. Check native toolbar
         val toolbar = toolbarProvider()

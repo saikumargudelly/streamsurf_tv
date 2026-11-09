@@ -1,33 +1,51 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Veyra TV "Graphite Iris" palette. Token names unchanged: drop-in replacement. -->
 <resources>
-    <!-- Backgrounds: Deep black and dark obsidian -->
-    <color name="bg_dark">#080C0E</color>
-    <color name="bg_surface">#10161D</color>
-    <color name="bg_surface_elevated">#17202A</color>
-    <color name="bg_surface_glass">#E610161D</color>
-    <color name="bg_pill">#141C24</color>
-    <color name="bg_pill_focused">#1F2B38</color>
+    <!-- Canvas & surfaces -->
+    <color name="bg_dark">#0A0B10</color>
+    <color name="bg_surface">#12141B</color>
+    <color name="bg_surface_elevated">#1B1E28</color>
+    <color name="bg_pill">#161922</color>
 
-    <!-- Signatures: Mint Turquoise & Coral from Reference Design -->
-    <color name="accent_primary">#2DE0A5</color>
-    <color name="accent_secondary">#1EC28D</color>
-    <color name="accent_glow">#332DE0A5</color>
-    <color name="accent_green">#2DE0A5</color>
-    <color name="accent_green_glow">#332DE0A5</color>
-    <color name="accent_coral">#FF6B6B</color>
-    <color name="accent_coral_glow">#33FF6B6B</color>
-    <color name="badge_tv_bg">#141C24</color>
+    <!-- Brand accent: Iris -->
+    <color name="accent_primary">#8F94FF</color>
+    <color name="accent_secondary">#6B70F2</color>
+    <color name="accent_on">#0A0B10</color>
 
-    <!-- TV Focus Ring: Crisp Mint & Coral for 10-foot TV viewing -->
-    <color name="focus_ring">#2DE0A5</color>
-    <color name="focus_ring_coral">#FF6B6B</color>
-    <color name="star_gold">#F59E0B</color>
+    <!-- Media-hero focus (YouTube tile): warm rose, desaturated -->
+    <color name="accent_coral">#F0707A</color>
 
-    <!-- Neutral Typography Hierarchy -->
-    <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#8E9CA8</color>
-    <color name="text_muted">#5A6875</color>
-    <color name="divider">#1A242E</color>
-    <color name="divider_light">#24323F</color>
+    <!-- Semantic -->
+    <color name="status_on">#3FD69A</color>
+    <color name="status_off">#6C7383</color>
+    <color name="star_gold">#E6B96A</color>
+
+    <!-- Text -->
+    <color name="text_primary">#F4F5F9</color>
+    <color name="text_secondary">#9AA1B2</color>
+    <color name="text_muted">#667084</color>
+
+    <!-- Strokes -->
+    <color name="divider">#20242F</color>
+    <color name="divider_light">#2D3240</color>
+    <color name="focus_ring">#B4B7FF</color>
+    <color name="focus_glow">#338F94FF</color>
+
+    <!-- Toolbar -->
+    <color name="toolbar_start">#F20A0B10</color>
+    <color name="toolbar_end">#E6101219</color>
+    <color name="toolbar_border">#1FFFFFFF</color>
+
+    <!-- Cursor -->
+    <color name="cursor_body">#8F94FF</color>
+    <color name="cursor_outline">#05060A</color>
+
+    <!-- Icon tints -->
+    <color name="icon_default">#C3C8D6</color>
+    <color name="icon_active">#8F94FF</color>
+
+    <!-- Compatibility aliases -->
+    <color name="accent_green">#3FD69A</color>
+    <color name="badge_tv_bg">#161922</color>
     <color name="danger">#EF4444</color>
 </resources>

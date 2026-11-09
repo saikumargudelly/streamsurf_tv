@@ -64,14 +64,28 @@ object UrlHandler {
     }
 
     /**
-     * Extracts a clean display host/title from a URL.
+     * Extracts the host domain from a URL string, returning fallback url if invalid or unparseable.
      */
     fun extractHost(url: String): String {
+        if (url.isBlank()) return url
         return try {
             val uri = java.net.URI(url)
-            uri.host ?: url
-        } catch (e: Exception) {
-            url
+            uri.host?.takeIf { it.isNotBlank() } ?: url
+        } catch (_: Exception) {
+            try {
+                val parsed = Uri.parse(url)
+                parsed.host?.takeIf { it.isNotBlank() } ?: url
+            } catch (_: Exception) {
+                url
+            }
         }
+    }
+
+    /**
+     * Extracts a display host or fallback string from a URL (removing leading "www.").
+     */
+    fun extractDisplayHost(url: String): String {
+        val host = extractHost(url)
+        return host.removePrefix("www.")
     }
 }

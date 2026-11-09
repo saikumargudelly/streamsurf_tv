@@ -198,7 +198,7 @@
                 android:paddingStart="18dp"
                 android:paddingEnd="18dp"
                 android:text="Save &amp; Activate"
-                android:textColor="@color/bg_surface"
+                android:textColor="@color/accent_on"
                 android:textSize="12sp"
                 android:textStyle="bold"
                 android:nextFocusUp="@+id/btnOpenSystemSettings"

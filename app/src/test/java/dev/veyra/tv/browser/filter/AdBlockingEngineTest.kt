@@ -196,6 +196,126 @@ class AdBlockingEngineTest {
     }
 
     @Test
+    fun testDocumentExceptionDoesNotExemptSubresources() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+        // Parse @@...$document rules as found in easylist_core.txt
+        filterEngine.parseRule("@@||hotstar.com^\$document")
+        filterEngine.parseRule("@@||amazon.com^\$document")
+        filterEngine.parseRule("@@||disneyplus.com^\$document")
+
+        // Subresources and ad hosts under hotstar.com must NOT be exempted by @@||hotstar.com^$document
+        val hotstarAd = filterEngine.shouldInterceptUrl("https://videoads.hotstar.com/ads/vast.xml", "https://hotstar.com")
+        assertNotNull("videoads.hotstar.com must be blocked despite document exception", hotstarAd)
+
+        val hotstarDirectAd = filterEngine.shouldInterceptUrl("https://ads.hotstar.com/v2/ad", "https://hotstar.com")
+        assertNotNull("ads.hotstar.com must be blocked despite document exception", hotstarDirectAd)
+
+        // Advertising endpoints under amazon must NOT be exempted by @@||amazon.com^$document
+        val amazonAd = filterEngine.shouldInterceptUrl("https://advertising.amazon.com/ad.js", "https://music.amazon.com")
+        assertNotNull("advertising.amazon.com must be blocked despite document exception", amazonAd)
+
+        val amazonAdSystem = filterEngine.shouldInterceptUrl("https://amazon-adsystem.com/aax2/apstag.js", "https://amazon.com")
+        assertNotNull("amazon-adsystem.com must be blocked despite document exception", amazonAdSystem)
+    }
+
+    @Test
+    fun testHardBlockPrecedenceOverExceptions() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+        // Even if an explicit exception rule is injected for a hard-blocked ad server
+        filterEngine.parseRule("@@||videoads.hotstar.com^")
+        filterEngine.parseRule("@@||advertising.amazon.com^")
+
+        // Hard-block precedence guarantees that these ad servers remain blocked
+        val hotstarResponse = filterEngine.shouldInterceptUrl("https://videoads.hotstar.com/v2/ads/vast", "https://hotstar.com")
+        assertNotNull("Hard-block list must override exception rule for videoads.hotstar.com", hotstarResponse)
+
+        val amazonResponse = filterEngine.shouldInterceptUrl("https://advertising.amazon.com/pixel", "https://amazon.com")
+        assertNotNull("Hard-block list must override exception rule for advertising.amazon.com", amazonResponse)
+    }
+
+    @Test
+    fun testSynthesizedResponsesMimeTypesAndStatusCodes() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+
+        // 1. Script blocked -> intercepted and returns synthesized 200 application/javascript
+        val scriptUrl = "https://videoads.hotstar.com/ad-loader.js"
+        val scriptResponse = filterEngine.shouldInterceptUrl(scriptUrl, "https://hotstar.com")
+        assertNotNull(scriptResponse)
+        assertEquals(200, ContentBlocker.getSynthesizedResponseStatusCode(scriptUrl))
+        assertEquals("application/javascript", ContentBlocker.getSynthesizedResponseMimeType(scriptUrl))
+
+        // 2. Image blocked -> intercepted and returns synthesized 200 image/gif
+        val imageUrl = "https://advertising.amazon.com/banner.png"
+        val imageResponse = filterEngine.shouldInterceptUrl(imageUrl, "https://amazon.com")
+        assertNotNull(imageResponse)
+        assertEquals(200, ContentBlocker.getSynthesizedResponseStatusCode(imageUrl))
+        assertEquals("image/gif", ContentBlocker.getSynthesizedResponseMimeType(imageUrl))
+
+        // 3. Telemetry/Beacon blocked -> intercepted and returns synthesized 204 No Content
+        val beaconUrl = "https://events-analytics.hotstar.com/telemetry/beacon"
+        val beaconResponse = filterEngine.shouldInterceptUrl(beaconUrl, "https://hotstar.com")
+        assertNotNull(beaconResponse)
+        assertEquals(204, ContentBlocker.getSynthesizedResponseStatusCode(beaconUrl))
+        assertEquals("text/plain", ContentBlocker.getSynthesizedResponseMimeType(beaconUrl))
+
+        // 4. JSON blocked -> intercepted and returns synthesized 200 application/json
+        val jsonUrl = "https://ads.hotstar.com/config.json"
+        val jsonResponse = filterEngine.shouldInterceptUrl(jsonUrl, "https://hotstar.com")
+        assertNotNull(jsonResponse)
+        assertEquals(200, ContentBlocker.getSynthesizedResponseStatusCode(jsonUrl))
+        assertEquals("application/json", ContentBlocker.getSynthesizedResponseMimeType(jsonUrl))
+
+        // 5. Video Ad M3U8 blocked -> intercepted and returns synthesized 200 application/vnd.apple.mpegurl with empty terminated playlist
+        val m3u8Url = "https://hesads.akamaized.net/ns/12345/master.m3u8"
+        val m3u8Response = filterEngine.shouldInterceptUrl(m3u8Url, "https://www.hotstar.com")
+        assertNotNull(m3u8Response)
+        assertEquals(200, ContentBlocker.getSynthesizedResponseStatusCode(m3u8Url))
+        assertEquals("application/vnd.apple.mpegurl", ContentBlocker.getSynthesizedResponseMimeType(m3u8Url))
+        assertTrue(ContentBlocker.EMPTY_M3U8.contains("#EXTM3U"))
+        assertTrue(ContentBlocker.EMPTY_M3U8.contains("#EXT-X-ENDLIST"))
+
+        val corsHeaders = ContentBlocker.buildResponseHeaders("application/vnd.apple.mpegurl", "https://www.hotstar.com")
+        assertEquals("https://www.hotstar.com", corsHeaders["Access-Control-Allow-Origin"])
+        assertEquals("true", corsHeaders["Access-Control-Allow-Credentials"])
+        assertEquals("application/vnd.apple.mpegurl; charset=UTF-8", corsHeaders["Content-Type"])
+    }
+
+    @Test
+    fun testSurrogateResponses() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+
+        // 1. Google IMA SDK surrogate
+        val imaResponse = filterEngine.shouldInterceptUrl("https://imasdk.googleapis.com/js/sdkloader/ima3.js", "https://hotstar.com")
+        assertNotNull("Google IMA surrogate must intercept ima3.js", imaResponse)
+        val imaScript = ContentBlocker.getDummyImaScript()
+        assertTrue(imaScript.contains("window.google.ima"))
+        assertTrue(imaScript.contains("AdsLoader"))
+        assertTrue(imaScript.contains("AdsManager"))
+        assertTrue(imaScript.contains("getSettings"))
+        assertTrue(imaScript.contains("discardAdBreak"))
+
+        // 2. Noop JS surrogate (GPT & AdSense)
+        val gptResponse = filterEngine.shouldInterceptUrl("https://securepubads.g.doubleclick.net/tag/js/gpt.js", "https://example.com")
+        assertNotNull("Noop surrogate must intercept gpt.js", gptResponse)
+        val noopScript = ContentBlocker.getNoopJsScript()
+        assertTrue(noopScript.contains("window.googletag"))
+        assertTrue(noopScript.contains("window.adsbygoogle"))
+    }
+
+    @Test
+    fun testMediaCdnProtectionNeverBlocked() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+
+        // googlevideo.com MUST NEVER be blocked
+        val ytVideo = filterEngine.shouldInterceptUrl("https://rr1---sn-4g5edn6e.googlevideo.com/videoplayback?id=abc123xyz", "https://youtube.com")
+        assertNull("googlevideo.com video stream chunks must never be intercepted", ytVideo)
+
+        // Legitimate OTT content streams must never be blocked
+        val hotstarStream = filterEngine.shouldInterceptUrl("https://api.hotstar.com/v2/stream/manifest.mpd", "https://hotstar.com")
+        assertNull("api.hotstar.com media manifests must never be intercepted", hotstarStream)
+    }
+
+    @Test
     fun testSubresourcesNotBlockedByPopupHeuristics() {
         // Legitimate streaming and media subresources containing 'pop' or 'jump' in path or query
         // must NOT be blocked by popup/redirect heuristics in subresource filtering
@@ -218,5 +338,53 @@ class AdBlockingEngineTest {
         // Prefix spoofing resistance
         assertFalse(engine.isBlocked("notdoubleclick.net"))
         assertFalse(engine.isBlocked("doubleclick.net.evil.com"))
+    }
+
+    @Test
+    fun testExceptionRuleParsingAndPrecedence() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+        filterEngine.parseRule("@@||safe-tracker.com^")
+        assertTrue(filterEngine.isExceptionDomain("safe-tracker.com"))
+        assertTrue(filterEngine.isExceptionDomain("sub.safe-tracker.com"))
+
+        // An exception domain must bypass subresource blocking
+        assertNull(filterEngine.shouldInterceptUrl("https://safe-tracker.com/script.js", "https://example.com"))
+    }
+
+    @Test
+    fun testStreamingMediaBypassRules() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+        // .m3u8, .mpd, .m4s, .webm manifests and video chunks must not be intercepted
+        assertNull(filterEngine.shouldInterceptUrl("https://cdn.example.com/live/playlist.m3u8", "https://example.com"))
+        assertNull(filterEngine.shouldInterceptUrl("https://cdn.example.com/dash/manifest.mpd", "https://example.com"))
+        assertNull(filterEngine.shouldInterceptUrl("https://cdn.example.com/video/chunk_1.m4s", "https://example.com"))
+        assertNull(filterEngine.shouldInterceptUrl("https://cdn.example.com/video/track.webm", "https://example.com"))
+    }
+
+    @Test
+    fun testAdFilterEvaluationLatencyBenchmark() {
+        val testUrls = listOf(
+            "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+            "https://rr1---sn-4g5edn6e.googlevideo.com/videoplayback?id=123",
+            "https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+            "https://api.hotstar.com/v2/stream/manifest.mpd",
+            "https://imasdk.googleapis.com/js/sdkloader/ima3.js",
+            "https://example.com/assets/app.js",
+            "https://popads.net/serve/pop.php",
+            "https://cdn.netflxvideo.net/chunk.m4s"
+        )
+        // Warm up JVM
+        for (i in 0 until 1000) {
+            engine.shouldInterceptUrl(testUrls[i % testUrls.size], "https://example.com")
+        }
+        val iterations = 10000
+        val startNano = System.nanoTime()
+        for (i in 0 until iterations) {
+            engine.shouldInterceptUrl(testUrls[i % testUrls.size], "https://example.com")
+        }
+        val totalNano = System.nanoTime() - startNano
+        val avgMicros = totalNano.toDouble() / iterations / 1000.0
+        println("BENCHMARK: Average Ad-filter evaluation latency = $avgMicros µs per request")
+        assertTrue("Filter evaluation must average under 100 µs", avgMicros < 100.0)
     }
 }
