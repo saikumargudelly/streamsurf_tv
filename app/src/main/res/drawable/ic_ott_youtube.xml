@@ -2,14 +2,14 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp"
     android:height="48dp"
-    android:viewportWidth="48"
-    android:viewportHeight="48">
-    <!-- Authentic YouTube Play Button Pill -->
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Official YouTube Play Button Pill (#FF0000) -->
     <path
         android:fillColor="#FF0000"
-        android:pathData="M40.2,14.6 C39.6,12.7 38.1,11.2 36.2,10.7 C32.8,9.8 24.0,9.8 24.0,9.8 C24.0,9.8 15.2,9.8 11.8,10.7 C9.9,11.2 8.4,12.7 7.8,14.6 C6.9,18.0 6.9,24.0 6.9,24.0 C6.9,24.0 6.9,30.0 7.8,33.4 C8.4,35.3 9.9,36.8 11.8,37.3 C15.2,38.2 24.0,38.2 24.0,38.2 C24.0,38.2 32.8,38.2 36.2,37.3 C38.1,36.8 39.6,35.3 40.2,33.4 C41.1,30.0 41.1,24.0 41.1,24.0 C41.1,24.0 41.1,18.0 40.2,14.6 Z" />
-    <!-- Centered Sharp White Play Triangle -->
+        android:pathData="M23.498,6.186 A3.016,3.016 0 0,0 21.376,4.05 C19.505,3.545 12,3.545 12,3.545 S4.495,3.545 2.623,4.05 A3.017,3.017 0 0,0 0.502,6.186 C0,8.07 0,12 0,12 S0,15.93 0.502,17.814 A3.016,3.016 0 0,0 2.624,19.95 C4.495,20.455 12,20.455 12,20.455 S19.505,20.455 21.377,19.95 A3.015,3.015 0 0,0 23.498,17.814 C24,15.93 24,12 24,12 S24,8.07 23.498,6.186 Z" />
+    <!-- Centered Sharp White Play Triangle (#FFFFFF) -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M20.5,17.5 L20.5,30.5 L30.5,24.0 Z" />
+        android:pathData="M9.545,15.568 L9.545,8.432 L15.818,12 Z" />
 </vector>

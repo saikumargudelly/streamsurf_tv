@@ -616,7 +616,7 @@
                             android:padding="11dp"
                             android:nextFocusUp="@+id/btnTilePointer"
                             android:nextFocusLeft="@+id/btnTileDns"
-                            android:nextFocusDown="@+id/tileDisney">
+                            android:nextFocusDown="@+id/tileSonyLiv">
 
                             <LinearLayout
                                 android:layout_width="match_parent"
@@ -721,6 +721,8 @@
                         <ImageView
                             android:layout_width="36dp"
                             android:layout_height="36dp"
+                            android:scaleType="fitCenter"
+                            android:adjustViewBounds="true"
                             android:src="@drawable/ic_ott_youtube"
                             tools:ignore="ContentDescription" />
 
@@ -759,8 +761,10 @@
                         android:nextFocusDown="@+id/tileRecentHN">
 
                         <ImageView
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
+                            android:layout_width="72dp"
+                            android:layout_height="28dp"
+                            android:scaleType="fitCenter"
+                            android:adjustViewBounds="true"
                             android:src="@drawable/ic_ott_prime"
                             tools:ignore="ContentDescription" />
 
@@ -801,6 +805,8 @@
                         <ImageView
                             android:layout_width="36dp"
                             android:layout_height="36dp"
+                            android:scaleType="fitCenter"
+                            android:adjustViewBounds="true"
                             android:src="@drawable/ic_ott_hotstar"
                             tools:ignore="ContentDescription" />
 
@@ -835,12 +841,14 @@
                         android:padding="10dp"
                         android:nextFocusUp="@+id/btnTileDns"
                         android:nextFocusLeft="@+id/tileHotstar"
-                        android:nextFocusRight="@+id/tileDisney"
+                        android:nextFocusRight="@+id/tileSonyLiv"
                         android:nextFocusDown="@+id/tileRecentCricbuzz">
 
                         <ImageView
                             android:layout_width="36dp"
                             android:layout_height="36dp"
+                            android:scaleType="fitCenter"
+                            android:adjustViewBounds="true"
                             android:src="@drawable/ic_ott_netflix"
                             tools:ignore="ContentDescription" />
 
@@ -862,9 +870,51 @@
                             android:textSize="10sp" />
                     </LinearLayout>
 
-                    <!-- Disney+ -->
+                    <!-- Sony LIV -->
                     <LinearLayout
-                        android:id="@+id/tileDisney"
+                        android:id="@+id/tileSonyLiv"
+                        android:layout_width="145dp"
+                        android:layout_height="114dp"
+                        android:layout_marginEnd="12dp"
+                        android:background="@drawable/bg_action_tile_selector"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="10dp"
+                        android:nextFocusUp="@+id/btnTileDns"
+                        android:nextFocusLeft="@+id/tileNetflix"
+                        android:nextFocusRight="@+id/tileZee5"
+                        android:nextFocusDown="@+id/tileRecentCricbuzz">
+
+                        <ImageView
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:scaleType="fitCenter"
+                            android:adjustViewBounds="true"
+                            android:src="@drawable/ic_ott_sonyliv"
+                            tools:ignore="ContentDescription" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="Sony LIV"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Desktop Web"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+
+                    <!-- ZEE5 -->
+                    <LinearLayout
+                        android:id="@+id/tileZee5"
                         android:layout_width="145dp"
                         android:layout_height="114dp"
                         android:layout_marginEnd="12dp"
@@ -874,21 +924,107 @@
                         android:orientation="vertical"
                         android:padding="10dp"
                         android:nextFocusUp="@+id/btnTileSignInCode"
-                        android:nextFocusLeft="@+id/tileNetflix"
-                        android:nextFocusRight="@+id/tileAddShortcut"
+                        android:nextFocusLeft="@+id/tileSonyLiv"
+                        android:nextFocusRight="@+id/tileJioCinema"
                         android:nextFocusDown="@+id/tileRecentBbc">
 
                         <ImageView
                             android:layout_width="36dp"
                             android:layout_height="36dp"
-                            android:src="@drawable/ic_ott_disney"
+                            android:scaleType="fitCenter"
+                            android:adjustViewBounds="true"
+                            android:src="@drawable/ic_ott_zee5"
                             tools:ignore="ContentDescription" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:text="Disney+"
+                            android:text="ZEE5"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Desktop Web"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+
+                    <!-- JioCinema -->
+                    <LinearLayout
+                        android:id="@+id/tileJioCinema"
+                        android:layout_width="145dp"
+                        android:layout_height="114dp"
+                        android:layout_marginEnd="12dp"
+                        android:background="@drawable/bg_action_tile_selector"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="10dp"
+                        android:nextFocusUp="@+id/btnTileSignInCode"
+                        android:nextFocusLeft="@+id/tileZee5"
+                        android:nextFocusRight="@+id/tileAppleTv"
+                        android:nextFocusDown="@+id/tileRecentEspn">
+
+                        <ImageView
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:scaleType="fitCenter"
+                            android:adjustViewBounds="true"
+                            android:src="@drawable/ic_ott_jiocinema"
+                            tools:ignore="ContentDescription" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="JioCinema"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Desktop Web"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+
+                    <!-- Apple TV -->
+                    <LinearLayout
+                        android:id="@+id/tileAppleTv"
+                        android:layout_width="145dp"
+                        android:layout_height="114dp"
+                        android:layout_marginEnd="12dp"
+                        android:background="@drawable/bg_action_tile_selector"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="10dp"
+                        android:nextFocusUp="@+id/btnTileSignInCode"
+                        android:nextFocusLeft="@+id/tileJioCinema"
+                        android:nextFocusRight="@+id/tileAddShortcut"
+                        android:nextFocusDown="@+id/tileRecentEspn">
+
+                        <ImageView
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:scaleType="fitCenter"
+                            android:adjustViewBounds="true"
+                            android:src="@drawable/ic_ott_appletv"
+                            tools:ignore="ContentDescription" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="Apple TV"
                             android:textColor="@color/text_primary"
                             android:textSize="14sp"
                             android:textStyle="bold" />
@@ -914,7 +1050,7 @@
                         android:orientation="vertical"
                         android:padding="10dp"
                         android:nextFocusUp="@+id/btnTileSignInCode"
-                        android:nextFocusLeft="@+id/tileDisney"
+                        android:nextFocusLeft="@+id/tileAppleTv"
                         android:nextFocusDown="@+id/tileRecentEspn">
 
                         <ImageView
@@ -1144,7 +1280,7 @@
                         android:gravity="center_vertical"
                         android:orientation="vertical"
                         android:padding="12dp"
-                        android:nextFocusUp="@+id/tileDisney"
+                        android:nextFocusUp="@+id/tileSonyLiv"
                         android:nextFocusLeft="@+id/tileRecentCricbuzz"
                         android:nextFocusRight="@+id/tileRecentEspn">
 

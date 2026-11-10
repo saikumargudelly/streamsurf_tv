@@ -18,7 +18,8 @@ class VeyraWebChromeClient(
     private val mainContainer: View,
     private val onProgressChangedCallback: (progress: Int) -> Unit,
     private val onTitleReceivedCallback: (title: String?) -> Unit,
-    private val onFullscreenStateChanged: (isFullscreen: Boolean) -> Unit
+    private val onFullscreenStateChanged: (isFullscreen: Boolean) -> Unit,
+    private val onFaviconReceivedCallback: ((favicon: android.graphics.Bitmap) -> Unit)? = null
 ) : WebChromeClient() {
 
     private var customView: View? = null
@@ -26,6 +27,13 @@ class VeyraWebChromeClient(
 
     val isFullscreen: Boolean
         get() = customView != null
+
+    override fun onReceivedIcon(view: WebView?, icon: android.graphics.Bitmap?) {
+        super.onReceivedIcon(view, icon)
+        if (icon != null && !icon.isRecycled) {
+            onFaviconReceivedCallback?.invoke(icon)
+        }
+    }
 
     override fun onPermissionRequest(request: PermissionRequest?) {
         if (request == null) return

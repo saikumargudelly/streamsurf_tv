@@ -1,25 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="44dp" android:height="44dp" android:viewportWidth="24" android:viewportHeight="24">
-    <!-- Active Hover Iris Aura Ring around Apex (5, 3) -->
-    <path
-        android:strokeColor="@color/focus_ring"
-        android:strokeWidth="1.5"
-        android:strokeAlpha="0.8"
-        android:fillColor="@color/focus_glow"
-        android:pathData="M5,1 A3,3 0 1,1 2,4 A3,3 0 1,1 5,1" />
+    android:width="44dp"
+    android:height="44dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
 
-    <!-- High-contrast crisp dark outline and Iris body -->
+    <!-- Soft Ambient Drop Shadow -->
     <path
-        android:pathData="M5 3l14 7l-6 2l-2 6Z"
+        android:pathData="M5.6,3.8 L5.6,19.0 L9.4,15.3 L12.8,22.0 L15.2,20.8 L11.8,14.2 L16.6,14.2 Z"
+        android:fillColor="#5A000000" />
+
+    <!-- Radiant Ambient Focus Aura Glow around Arrow Silhouette -->
+    <path
+        android:pathData="M5.0,3.0 L5.0,18.2 L8.8,14.5 L12.2,21.2 L14.6,20.0 L11.2,13.4 L16.0,13.4 Z"
+        android:strokeColor="#558F94FF"
+        android:strokeWidth="3.6"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round" />
+
+    <!-- Luminous Iris Accent Body with Crisp Dark Outline -->
+    <path
+        android:pathData="M5.0,3.0 L5.0,18.2 L8.8,14.5 L12.2,21.2 L14.6,20.0 L11.2,13.4 L16.0,13.4 Z"
         android:fillColor="@color/cursor_body"
-        android:strokeColor="@color/cursor_outline"
-        android:strokeWidth="2"
-        android:strokeLineJoin="round" />
-
-    <!-- Pure white apex highlight -->
-    <path
-        android:pathData="M5 3l2.2 1.1"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.5"
+        android:strokeColor="#0A0E17"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round"
         android:strokeLineCap="round" />
 </vector>

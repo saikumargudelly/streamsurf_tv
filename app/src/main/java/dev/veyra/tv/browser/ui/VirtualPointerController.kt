@@ -428,16 +428,16 @@ class VirtualPointerController(
 
         // Tactile spring press feedback anchored at tip
         cursorView.animate()
-            .scaleX(0.84f)
-            .scaleY(0.84f)
+            .scaleX(0.88f)
+            .scaleY(0.88f)
             .setDuration(45L)
             .withEndAction {
-                val targetScale = if (isHoveringClickable) 1.15f else 1.0f
+                val targetScale = if (isHoveringClickable) 1.06f else 1.0f
                 cursorView.animate()
                     .scaleX(targetScale)
                     .scaleY(targetScale)
-                    .setDuration(85L)
-                    .setInterpolator(OvershootInterpolator(1.2f))
+                    .setDuration(90L)
+                    .setInterpolator(OvershootInterpolator(1.15f))
                     .start()
             }.start()
 
@@ -648,21 +648,29 @@ class VirtualPointerController(
             val js = """
                 (function() {
                     try {
-                        var el = document.elementFromPoint($cssX, $cssY);
-                        if (!el) return false;
-                        var style = window.getComputedStyle(el);
-                        if (style && style.cursor === 'pointer') return true;
-                        var clickable = el.closest('a, button, input, select, textarea, [role="button"], [onclick], [tabindex], ytd-thumbnail, ytd-rich-item-renderer, .yt-simple-endpoint');
-                        return clickable !== null;
+                        function isClickable(node) {
+                            if (!node || node === document.body || node === document.documentElement) return false;
+                            var s = window.getComputedStyle(node);
+                            if (s && (s.cursor === 'pointer' || s.cursor === 'grab')) return true;
+                            return node.closest('a, button, input, select, textarea, [role="button"], [role="link"], [onclick], [tabindex], ytd-thumbnail, ytd-rich-item-renderer, .yt-simple-endpoint') !== null;
+                        }
+                        var el1 = document.elementFromPoint($localX, $localY);
+                        if (isClickable(el1)) return 'true';
+                        var dpr = window.devicePixelRatio || 1;
+                        if (dpr !== 1) {
+                            var el2 = document.elementFromPoint($localX / dpr, $localY / dpr);
+                            if (isClickable(el2)) return 'true';
+                        }
+                        return 'false';
                     } catch(e) {
-                        return false;
+                        return 'false';
                     }
                 })();
             """.trimIndent()
 
             targetWebView.evaluateJavascript(js) { result ->
                 isCheckingHover = false
-                val isHover = result?.trim()?.equals("true", ignoreCase = true) == true
+                val isHover = result?.replace("\"", "")?.trim()?.equals("true", ignoreCase = true) == true
                 setHoverPointer(isHover)
             }
             return
@@ -679,11 +687,12 @@ class VirtualPointerController(
             cursorView.setImageResource(
                 if (hover) R.drawable.ic_tv_pointer_hover else R.drawable.ic_tv_pointer
             )
-            val targetScale = if (hover) 1.15f else 1.0f
+            val targetScale = if (hover) 1.06f else 1.0f
             cursorView.animate()
                 .scaleX(targetScale)
                 .scaleY(targetScale)
-                .setDuration(80L)
+                .setDuration(95L)
+                .setInterpolator(decelerateInterpolator)
                 .start()
         }
     }

@@ -39,6 +39,8 @@ import dev.veyra.tv.browser.navigation.UrlHandler
 import dev.veyra.tv.browser.security.SecurityPolicy
 import dev.veyra.tv.browser.storage.Bookmark
 import dev.veyra.tv.browser.storage.BrowserPreferences
+import dev.veyra.tv.browser.storage.FaviconCache
+import dev.veyra.tv.browser.ui.ott.OttPlatformRegistry
 
 /**
  * Main Android TV Browser Activity.
@@ -182,6 +184,12 @@ class MainActivity : AppCompatActivity() {
                         controller.webView?.requestFocus()
                     }
                 }
+            },
+            onFaviconReceivedCallback = { favicon ->
+                val currentUrl = controller.webView?.url
+                if (!currentUrl.isNullOrBlank()) {
+                    FaviconCache.put(this, currentUrl, favicon)
+                }
             }
         )
 
@@ -310,12 +318,15 @@ class MainActivity : AppCompatActivity() {
             handleQrLoginAction()
         }
 
-        // Streaming Shelf Apps
+        // Streaming Shelf Apps (Official OTT Platforms)
         binding.tileYoutube.setOnClickListener { loadWebPage("https://www.youtube.com/tv") }
         binding.tilePrime.setOnClickListener { loadWebPage("https://www.primevideo.com") }
         binding.tileHotstar.setOnClickListener { loadWebPage("https://www.hotstar.com") }
         binding.tileNetflix.setOnClickListener { loadWebPage("https://www.netflix.com") }
-        binding.tileDisney.setOnClickListener { loadWebPage("https://www.disneyplus.com") }
+        binding.tileSonyLiv.setOnClickListener { loadWebPage("https://www.sonyliv.com") }
+        binding.tileZee5.setOnClickListener { loadWebPage("https://www.zee5.com") }
+        binding.tileJioCinema.setOnClickListener { loadWebPage("https://www.jiocinema.com") }
+        binding.tileAppleTv.setOnClickListener { loadWebPage("https://tv.apple.com") }
         binding.tileAddShortcut.setOnClickListener { showBookmarksDialog() }
 
         // Recent and Pinned Shelf Websites
@@ -332,7 +343,10 @@ class MainActivity : AppCompatActivity() {
             binding.tilePrime,
             binding.tileHotstar,
             binding.tileNetflix,
-            binding.tileDisney,
+            binding.tileSonyLiv,
+            binding.tileZee5,
+            binding.tileJioCinema,
+            binding.tileAppleTv,
             binding.tileAddShortcut
         )
         streamingTiles.forEach { tile ->
@@ -629,16 +643,22 @@ class MainActivity : AppCompatActivity() {
         binding.tvHeroTitle.text = lastTitle
         binding.tvHeroSubtitle.text = "Last visited • Press OK to resume"
 
-        val lower = lastUrl.lowercase()
-        val iconRes = when {
-            lower.contains("hotstar") || lower.contains("jiohotstar") -> R.drawable.ic_ott_hotstar
-            lower.contains("primevideo") || lower.contains("amazon.") -> R.drawable.ic_ott_prime
-            lower.contains("netflix") -> R.drawable.ic_ott_netflix
-            lower.contains("disney") -> R.drawable.ic_ott_disney
-            lower.contains("youtube") -> R.drawable.ic_ott_youtube
-            else -> R.drawable.ic_ref_globe
+        val ott = OttPlatformRegistry.findByUrl(lastUrl)
+        if (ott != null) {
+            binding.imgHeroThumbnail.setImageResource(ott.iconResId)
+            binding.imgHeroThumbnail.imageTintList = null
+        } else {
+            val favicon = FaviconCache.get(this, lastUrl)
+            if (favicon != null) {
+                binding.imgHeroThumbnail.setImageBitmap(favicon)
+                binding.imgHeroThumbnail.imageTintList = null
+            } else {
+                binding.imgHeroThumbnail.setImageResource(R.drawable.ic_ref_globe)
+                binding.imgHeroThumbnail.imageTintList = ColorStateList.valueOf(
+                    ContextCompat.getColor(this, R.color.text_secondary)
+                )
+            }
         }
-        binding.imgHeroThumbnail.setImageResource(iconRes)
     }
 
     private var zoomOverlayRunnable: Runnable? = null
@@ -1023,12 +1043,30 @@ class MainActivity : AppCompatActivity() {
         val bookmarkViews = mutableListOf<View>()
         for (bm in bookmarks) {
             val itemView = layoutInflater.inflate(R.layout.item_bookmark_tile, binding.containerBookmarks, false)
+            val imgIcon = itemView.findViewById<android.widget.ImageView>(R.id.imgBookmarkIcon)
             val tvHost = itemView.findViewById<TextView>(R.id.tvBookmarkHost)
             val tvTitle = itemView.findViewById<TextView>(R.id.tvBookmarkTitle)
 
             val uri = try { Uri.parse(bm.url) } catch (_: Exception) { null }
             tvHost.text = uri?.host?.removePrefix("www.") ?: bm.url
             tvTitle.text = bm.title
+
+            val ott = OttPlatformRegistry.findByUrl(bm.url)
+            if (ott != null) {
+                imgIcon.setImageResource(ott.iconResId)
+                imgIcon.imageTintList = null
+            } else {
+                val favicon = FaviconCache.get(this, bm.url)
+                if (favicon != null) {
+                    imgIcon.setImageBitmap(favicon)
+                    imgIcon.imageTintList = null
+                } else {
+                    imgIcon.setImageResource(R.drawable.ic_ref_globe)
+                    imgIcon.imageTintList = ColorStateList.valueOf(
+                        ContextCompat.getColor(this, R.color.text_secondary)
+                    )
+                }
+            }
 
             itemView.setOnClickListener {
                 loadWebPage(bm.url)
