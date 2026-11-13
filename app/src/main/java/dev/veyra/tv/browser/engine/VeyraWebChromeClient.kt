@@ -139,9 +139,12 @@ class VeyraWebChromeClient(
         customView = view
         customViewCallback = callback
 
-        // Hide regular browser UI and display fullscreen video view
-        mainContainer.visibility = View.GONE
+        // DO NOT set mainContainer.visibility = View.GONE!
+        // Setting the host WebView or its parent container to GONE signals Chromium's compositor
+        // that the page is hidden, which suspends media decoding and causes video freezing or black screens.
+        // Instead, bring fullscreenContainer to the front directly over the WebView.
         fullscreenContainer.visibility = View.VISIBLE
+        fullscreenContainer.bringToFront()
         fullscreenContainer.removeAllViews()
         fullscreenContainer.addView(
             view,
@@ -159,18 +162,23 @@ class VeyraWebChromeClient(
         onFullscreenStateChanged(true)
     }
 
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onShowCustomView(view: View?, requestedOrientation: Int, callback: CustomViewCallback?) {
+        onShowCustomView(view, callback)
+    }
+
     override fun onHideCustomView() {
         if (customView == null) return
 
         // Hide custom view and restore standard UI
-        fullscreenContainer.visibility = View.GONE
         fullscreenContainer.removeAllViews()
+        fullscreenContainer.visibility = View.GONE
         customView = null
 
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
 
-        mainContainer.visibility = View.VISIBLE
         onFullscreenStateChanged(false)
     }
 }

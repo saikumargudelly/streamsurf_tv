@@ -177,6 +177,7 @@ class MainActivity : AppCompatActivity() {
             onFullscreenStateChanged = { isFullscreen ->
                 if (isFullscreen) {
                     binding.tvCursorView.visibility = View.GONE
+                    hideNavToolbar()
                 } else {
                     if (pointerController.isPointerModeActive) {
                         binding.tvCursorView.visibility = View.VISIBLE
@@ -447,6 +448,11 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         }
 
+        // Fullscreen Video Toggle Action
+        binding.btnNavFullscreen.setOnClickListener {
+            toggleFullscreen()
+        }
+
         // Magnifier & Page Zoom Controls
         updateZoomLevelDisplay(controller.currentZoomPercent)
         binding.btnNavZoomIn.setOnClickListener {
@@ -511,6 +517,7 @@ class MainActivity : AppCompatActivity() {
             binding.btnNavHome,
             binding.btnNavPointer,
             binding.btnNavDesktop,
+            binding.btnNavFullscreen,
             binding.btnNavZoomOut,
             binding.tvNavZoomLevel,
             binding.btnNavZoomIn,
@@ -704,6 +711,35 @@ class MainActivity : AppCompatActivity() {
         return false
     }
 
+    fun toggleFullscreen(): Boolean {
+        if (webChromeClient.isFullscreen) {
+            webChromeClient.onHideCustomView()
+            return true
+        }
+        val targetWv = controller.webView ?: return false
+        val js = """
+            (function() {
+                try {
+                    var v = document.querySelector('video');
+                    if (!v) return false;
+                    var target = v.closest('.html5-video-player, #movie_player, [class*="player"], [data-testid*="player"]') || v;
+                    if (target.requestFullscreen) {
+                        target.requestFullscreen().catch(function() {
+                            if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+                        });
+                        return true;
+                    } else if (v.webkitEnterFullscreen) {
+                        v.webkitEnterFullscreen();
+                        return true;
+                    }
+                } catch(e) {}
+                return false;
+            })();
+        """.trimIndent()
+        targetWv.evaluateJavascript(js, null)
+        return true
+    }
+
     private fun adjustMasterVolume(direction: Int) {
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         audioManager?.adjustStreamVolume(
@@ -895,6 +931,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 KeyEvent.KEYCODE_MEDIA_REWIND -> {
                     if (!webChromeClient.isFullscreen && performZoomOut()) return true
+                }
+                KeyEvent.KEYCODE_WINDOW,
+                KeyEvent.KEYCODE_MEDIA_TOP_MENU -> {
+                    if (binding.browserContainer.visibility == View.VISIBLE) {
+                        toggleFullscreen()
+                        return true
+                    }
                 }
                 else -> {
                     // Dedicated Remote Control Quick Pointer Toggle Keys

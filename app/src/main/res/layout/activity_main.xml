@@ -1572,9 +1572,25 @@
                 android:contentDescription="Toggle Desktop Browser Mode"
                 android:focusable="true"
                 android:nextFocusLeft="@+id/btnNavPointer"
-                android:nextFocusRight="@+id/btnNavZoomOut"
+                android:nextFocusRight="@+id/btnNavFullscreen"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_nav_desktop"
+                app:tint="@color/icon_default" />
+
+            <!-- Fullscreen Toggle Action -->
+            <ImageButton
+                android:id="@+id/btnNavFullscreen"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:padding="8dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_nav_btn_selector"
+                android:contentDescription="Toggle Fullscreen Video"
+                android:focusable="true"
+                android:nextFocusLeft="@+id/btnNavDesktop"
+                android:nextFocusRight="@+id/btnNavZoomOut"
+                android:nextFocusDown="@+id/activeWebView"
+                android:src="@drawable/ic_nav_fullscreen"
                 app:tint="@color/icon_default" />
 
             <!-- Zoom Controls -->
@@ -1587,7 +1603,7 @@
                 android:background="@drawable/bg_nav_btn_selector"
                 android:contentDescription="Zoom Out / Reduce Text Size"
                 android:focusable="true"
-                android:nextFocusLeft="@+id/btnNavDesktop"
+                android:nextFocusLeft="@+id/btnNavFullscreen"
                 android:nextFocusRight="@+id/tvNavZoomLevel"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_nav_zoom_out"

@@ -57,7 +57,7 @@ class TvKeyTranslatorTest {
         assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_GUIDE))
         assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_INFO))
         assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_CAPTIONS))
-        assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_WINDOW))
+        assertFalse(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_WINDOW))
         assertTrue(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_HELP))
 
         assertFalse(TvKeyTranslator.isActionPointerToggle(KeyEvent.KEYCODE_DPAD_CENTER))

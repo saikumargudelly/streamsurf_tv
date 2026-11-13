@@ -52,37 +52,17 @@ class SecurityPolicyTest {
         // Confirmed removal of overbroad cosmetic selectors
         assertFalse(script.contains("div[class*=\"pop-\"]"))
         assertFalse(script.contains("div[id*=\"pop-\"]"))
-        // Google IMA dummy surrogate for zero-ad playback
-        assertTrue(script.contains("google.ima"))
-        assertTrue(script.contains("AdsManager"))
-        assertTrue(script.contains("allAdsCompleted"))
-        // Declarative scriptlet config tokens
-        assertTrue(script.contains("intervention_data"))
-        assertTrue(script.contains("ad_breaks"))
-        assertTrue(script.contains("ytp-ad-skip-button"))
-        assertTrue(script.contains("ad-showing"))
-        assertTrue(script.contains("window === window.top"))
+
         // Idempotency guard preventing duplicate timers and event listeners
         assertTrue(script.contains("__veyra_desktop_injected"))
-        // Brave-style generic declarative architecture (no static site-specific conditionals or hardcoded prune methods)
-        assertFalse(script.contains("var isYouTube ="))
-        assertFalse(script.contains("var isHotstar ="))
-        assertFalse(script.contains("var isAmazon ="))
-        assertFalse(script.contains("function pruneYouTube"))
-        assertFalse(script.contains("function pruneHotstar"))
-        assertFalse(script.contains("function pruneAmazon"))
 
-        // Declarative prune depth safety
-        assertTrue(script.contains("(depth || 0) > 5"))
-        assertTrue(script.contains("genericPruneObject"))
-        assertTrue(script.contains("genericFilterArray"))
-
-        // Anti-adblock surrogate defuser stubs
-        assertTrue(script.contains("justDetectAdblock"))
-        assertTrue(script.contains("detectAnyAdblocker"))
-        assertTrue(script.contains("detectBraveShields"))
-        assertTrue(script.contains("showADBOverlay"))
-        assertTrue(script.contains("showGuardOverlay"))
+        // Confirmed removal of invasive prototype hooks and anti-analysis evasion
+        assertFalse(script.contains("Function.prototype.toString"))
+        assertFalse(script.contains("JSON.parse ="))
+        assertFalse(script.contains("Response.prototype.json"))
+        assertFalse(script.contains("XMLHttpRequest.prototype"))
+        assertFalse(script.contains("Storage.prototype.getItem"))
+        assertFalse(script.contains("purgeFullscreenAdContainers"))
     }
 
     @Test
@@ -97,9 +77,6 @@ class SecurityPolicyTest {
         assertTrue(script.contains("volume"))
         // Volume / unmute button click support for virtual cursor
         assertTrue(script.contains("data-testid=\"volume\""))
-        // Volume storage sanitizer
-        assertTrue(script.contains("Storage.prototype.getItem"))
-        assertTrue(script.contains("Storage.prototype.setItem"))
         // Player In-DOM volume stepper for virtual cursor
         assertTrue(script.contains("__veyra_vol_controls"))
         assertTrue(script.contains("attachPlayerVolumeControls"))

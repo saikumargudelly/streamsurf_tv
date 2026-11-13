@@ -482,28 +482,16 @@ class VirtualPointerController(
             val localY = targetY - webLoc[1]
 
             if (localX >= 0 && localY >= 0 && localX <= targetWebView.width && localY <= targetWebView.height) {
-                // A. Dispatch native mouse click events (recognized by desktop and media players)
+                // A. Dispatch trusted native touch event (activates Chromium UserActivation for Fullscreen API, video playback, etc.)
                 try {
-                    val props = arrayOf(MotionEvent.PointerProperties().apply {
-                        id = 0
-                        toolType = MotionEvent.TOOL_TYPE_MOUSE
-                    })
-                    val coords = arrayOf(MotionEvent.PointerCoords().apply {
-                        x = localX
-                        y = localY
-                        pressure = 1.0f
-                        size = 1.0f
-                    })
                     val downEvent = MotionEvent.obtain(
                         downTime, downTime,
                         MotionEvent.ACTION_DOWN,
-                        1, props, coords,
-                        0, MotionEvent.BUTTON_PRIMARY, 1.0f, 1.0f,
-                        0, 0,
-                        InputDevice.SOURCE_MOUSE,
+                        localX, localY,
                         0
-                    )
-                    targetWebView.dispatchGenericMotionEvent(downEvent)
+                    ).apply {
+                        source = InputDevice.SOURCE_TOUCHSCREEN
+                    }
                     targetWebView.dispatchTouchEvent(downEvent)
                     downEvent.recycle()
 
@@ -511,43 +499,64 @@ class VirtualPointerController(
                         val upEvent = MotionEvent.obtain(
                             downTime, SystemClock.uptimeMillis(),
                             MotionEvent.ACTION_UP,
-                            1, props, coords,
-                            0, 0, 1.0f, 1.0f,
-                            0, 0,
-                            InputDevice.SOURCE_MOUSE,
+                            localX, localY,
                             0
-                        )
-                        targetWebView.dispatchGenericMotionEvent(upEvent)
+                        ).apply {
+                            source = InputDevice.SOURCE_TOUCHSCREEN
+                        }
                         targetWebView.dispatchTouchEvent(upEvent)
                         upEvent.recycle()
-                    }, 50L)
+                    }, 40L)
                 } catch (_: Exception) {}
 
-                // B. Direct DOM event dispatch (executes click, mousedown, mouseup, and TV Enter key)
-                val cssX = localX / density
-                val cssY = localY / density
+                // B. Direct DOM event dispatch with accurate DPR coordinate resolution
                 val js = """
                     (function() {
                         try {
-                            var el = document.elementFromPoint($cssX, $cssY);
-                            if (el) {
-                                var clickable = el.closest('a, button, [role="button"], [onclick], [tabindex], ytd-thumbnail, ytd-rich-item-renderer, .yt-simple-endpoint, .selectable, ytm-compact-video-renderer, input, textarea, select, .ytp-play-button') || el;
-                                
+                            function findClickable(x, y) {
+                                var el = document.elementFromPoint(x, y);
+                                if (!el) return null;
+                                return el.closest('button, [role="button"], a, [role="link"], input, textarea, select, [onclick], [tabindex], ytd-thumbnail, ytd-rich-item-renderer, .yt-simple-endpoint, .selectable, ytm-compact-video-renderer, .ytp-play-button, .ytp-fullscreen-button, [data-testid*="fullscreen"], [aria-label*="fullscreen" i], [title*="fullscreen" i], [aria-label*="Full screen" i], [title*="Full screen" i]') || el;
+                            }
+                            var clickable = findClickable($localX, $localY);
+                            var dpr = window.devicePixelRatio || 1;
+                            if (!clickable && dpr !== 1) {
+                                clickable = findClickable($localX / dpr, $localY / dpr);
+                            }
+                            if (clickable) {
+                                var cx = (dpr !== 1 ? $localX / dpr : $localX);
+                                var cy = (dpr !== 1 ? $localY / dpr : $localY);
                                 var mouseEvents = ['mousedown', 'mouseup', 'click'];
                                 for (var i = 0; i < mouseEvents.length; i++) {
                                     clickable.dispatchEvent(new MouseEvent(mouseEvents[i], {
                                         bubbles: true,
                                         cancelable: true,
                                         view: window,
-                                        clientX: $cssX,
-                                        clientY: $cssY,
+                                        clientX: cx,
+                                        clientY: cy,
                                         button: 0,
                                         buttons: 1
                                     }));
                                 }
-                                
                                 if (typeof clickable.click === 'function') clickable.click();
                                 if (typeof clickable.focus === 'function') clickable.focus();
+
+                                // Dedicated Fullscreen trigger handler
+                                var isFsTrigger = (clickable.classList && clickable.classList.contains('ytp-fullscreen-button')) ||
+                                    (clickable.matches && clickable.matches('[aria-label*="fullscreen" i], [title*="fullscreen" i], [data-testid*="fullscreen"], [aria-label*="Full screen" i], [title*="Full screen" i]'));
+                                if (isFsTrigger) {
+                                    var v = document.querySelector('video');
+                                    if (v) {
+                                        var target = v.closest('.html5-video-player, #movie_player, [class*="player"]') || v;
+                                        if (target.requestFullscreen) {
+                                            target.requestFullscreen().catch(function() {
+                                                if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+                                            });
+                                        } else if (v.webkitEnterFullscreen) {
+                                            v.webkitEnterFullscreen();
+                                        }
+                                    }
+                                }
 
                                 // For YouTube TV (Cobalt) leanback cards: dispatch Enter keydown & keyup
                                 if (window.location && window.location.href && window.location.href.indexOf('youtube.com/tv') !== -1) {

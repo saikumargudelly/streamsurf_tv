@@ -74,7 +74,6 @@ object TvKeyTranslator {
                 keyCode == KeyEvent.KEYCODE_GUIDE ||
                 keyCode == KeyEvent.KEYCODE_INFO ||
                 keyCode == KeyEvent.KEYCODE_CAPTIONS ||
-                keyCode == KeyEvent.KEYCODE_WINDOW ||
                 keyCode == KeyEvent.KEYCODE_HELP
     }
 }
