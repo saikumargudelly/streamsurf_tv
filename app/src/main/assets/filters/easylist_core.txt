@@ -251,7 +251,7 @@
 ||an.yandex.ru^$third-party
 ||metrika.yandex.net^$third-party
 
-! --- Video Streaming & Torrent Site Ad Networks ---
+! --- High-Frequency Popup & Malvertising Ad Networks ---
 ||pyppo.com^
 ||monetag.com^
 ||highcpmgate.com^
