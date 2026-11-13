@@ -2,15 +2,15 @@
 
 > Fast, private, remote-first web browser engineered from the ground up for Android TV and Google TV.
 
-[![Platform](https://img.shields.io/badge/Platform-Android%20TV%20%7C%20Google%20TV-blue?logo=android)](https://github.com/saikumargudelly/streamsurf_tv)
-[![Latest Release](https://img.shields.io/github/v/release/saikumargudelly/streamsurf_tv?color=success&label=Release)](https://github.com/saikumargudelly/streamsurf_tv/releases/latest)
-[![Android](https://img.shields.io/badge/Android-8.0%2B%20%28API%2026%2B%29-3DDC84?logo=android)](https://github.com/saikumargudelly/streamsurf_tv)
+[![Platform](https://img.shields.io/badge/Platform-Android%20TV%20%7C%20Google%20TV-blue?logo=android)](https://github.com/ishvyn/streamsurf_tv)
+[![Latest Release](https://img.shields.io/github/v/release/ishvyn/streamsurf_tv?color=success&label=Release)](https://github.com/ishvyn/streamsurf_tv/releases/latest)
+[![Android](https://img.shields.io/badge/Android-8.0%2B%20%28API%2026%2B%29-3DDC84?logo=android)](https://github.com/ishvyn/streamsurf_tv)
 [![Language](https://img.shields.io/badge/Kotlin-1.9.22-7F52FF?logo=kotlin)](https://kotlinlang.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
-[![Architecture](https://img.shields.io/badge/Architecture-Single--WebView%20%7C%20Low--RAM-orange)](https://github.com/saikumargudelly/streamsurf_tv)
+[![Architecture](https://img.shields.io/badge/Architecture-Single--WebView%20%7C%20Low--RAM-orange)](https://github.com/ishvyn/streamsurf_tv)
 
 <p align="center">
-  <a href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/streamsurf-tv-release.apk">
+  <a href="https://github.com/ishvyn/streamsurf_tv/releases/latest/download/streamsurf-tv-release.apk">
     <img src="https://img.shields.io/badge/⬇️%20Download-Latest%20Release%20APK-2ea44f?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest APK" height="40">
   </a>
   <br>
@@ -72,7 +72,7 @@ adb shell am start -n dev.veyra.tv.browser/dev.veyra.tv.browser.ui.MainActivity
 
 ```bash
 # Clone the repository
-git clone https://github.com/saikumargudelly/streamsurf_tv.git
+git clone https://github.com/ishvyn/streamsurf_tv.git
 cd streamsurf_tv
 
 # Build signed release APK
