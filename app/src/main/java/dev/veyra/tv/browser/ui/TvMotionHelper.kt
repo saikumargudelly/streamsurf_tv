@@ -44,15 +44,16 @@ object TvMotionHelper {
             v.animate().cancel()
 
             if (hasFocus) {
-                // Elevate Z-index so scaled card draws on top of adjacent neighbors
-                v.z = 20f
+                // Elevate Z-index so scaled card draws on top of adjacent neighbors if elevation requested
+                if (elevationPx > 0f) {
+                    v.z = 20f
+                }
                 v.animate()
                     .scaleX(scaleFactor)
                     .scaleY(scaleFactor)
                     .translationZ(elevationPx)
                     .setDuration(ANIM_DURATION_MS)
                     .setInterpolator(TV_INTERPOLATOR)
-                    .withLayer() // Promotes to hardware layer during transformation
                     .start()
 
                 // Auto-center in horizontal shelf
@@ -72,7 +73,9 @@ object TvMotionHelper {
                     .setDuration(ANIM_DURATION_MS)
                     .setInterpolator(TV_INTERPOLATOR)
                     .withEndAction {
-                        v.z = 0f
+                        if (elevationPx > 0f) {
+                            v.z = 0f
+                        }
                     }
                     .start()
             }
@@ -128,7 +131,13 @@ object TvMotionHelper {
         }
 
         val targetCenter = targetTopInContent + (targetHeight / 2)
-        val scrollTo = targetCenter - (containerHeight / 2)
+        // If the target is located in the top fold (e.g. Top Nav Bar or Hero Card),
+        // keep the top of the app at 0 so the header and nav bar are never pushed off screen.
+        val scrollTo = if (targetTopInContent < containerHeight * 0.7f) {
+            0
+        } else {
+            targetCenter - (containerHeight / 2)
+        }
         val maxScroll = (content.height - containerHeight).coerceAtLeast(0)
         val targetScrollY = scrollTo.coerceIn(0, maxScroll)
 
@@ -137,6 +146,8 @@ object TvMotionHelper {
 
     /**
      * Subtle focus pulse for toolbar navigation buttons.
+     * Uses .withLayer() to promote the button to a hardware layer during the transform so the
+     * GPU composites the scale in a single draw call — identical to attachTvFocusAnimation().
      */
     fun attachToolbarFocusAnimation(view: View) {
         view.setOnFocusChangeListener { v, hasFocus ->
@@ -148,6 +159,7 @@ object TvMotionHelper {
                     .scaleY(1.06f)
                     .setDuration(110L)
                     .setInterpolator(TV_INTERPOLATOR)
+                    .withLayer() // GPU-accelerated layer promotion during transform
                     .start()
             } else {
                 v.animate()
@@ -155,6 +167,7 @@ object TvMotionHelper {
                     .scaleY(1.0f)
                     .setDuration(110L)
                     .setInterpolator(TV_INTERPOLATOR)
+                    .withLayer()
                     .withEndAction { v.z = 0f }
                     .start()
             }

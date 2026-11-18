@@ -1,7 +1,6 @@
 package dev.veyra.tv.browser
 
 import android.app.Application
-import android.os.Build
 import android.util.Log
 import android.webkit.WebView
 import androidx.webkit.WebViewCompat

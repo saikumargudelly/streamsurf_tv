@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 1. Full-width uniform dimming scrim to decrease image brightness across 100% width -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#730A0B0F" />
+        </shape>
+    </item>
+
+    <!-- 2. Horizontal gradient from left to right: Deep dark on left for 100% crisp text readability, smoothly fading across center -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="0"
+                android:startColor="#E60A0B0F"
+                android:centerColor="#800A0B0F"
+                android:endColor="#000A0B0F"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <!-- 3. Bottom vignette scrim for chip and button contrast -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:startColor="#990A0B0F"
+                android:centerColor="#330A0B0F"
+                android:endColor="#000A0B0F"
+                android:type="linear" />
+        </shape>
+    </item>
+</layer-list>

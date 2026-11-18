@@ -105,7 +105,9 @@ class VeyraWebChromeClient(
         message: String?,
         result: JsResult?
     ): Boolean {
-        result?.confirm()
+        // Cancel confirm dialogs to avoid auto-confirming destructive actions on OTT sites.
+        // Ad/scam networks abuse confirm() as navigation traps; canceling is the safe default.
+        result?.cancel()
         return true
     }
 

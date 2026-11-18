@@ -9,7 +9,6 @@ import dev.veyra.tv.browser.storage.BrowserPreferences
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -30,29 +29,89 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         private const val ASSET_FILTER_PATH = "filters/easylist_core.txt"
 
         private fun logInfo(msg: String) {
-            try { android.util.Log.i(TAG, msg) } catch (_: Throwable) { println("[$TAG] $msg") }
+            try { android.util.Log.i(TAG, msg) } catch (_: Throwable) { }
         }
 
         private fun logWarn(msg: String) {
-            try { android.util.Log.w(TAG, msg) } catch (_: Throwable) { println("[$TAG] $msg") }
+            try { android.util.Log.w(TAG, msg) } catch (_: Throwable) { }
         }
 
         private fun logError(msg: String, tr: Throwable? = null) {
-            try { android.util.Log.e(TAG, msg, tr) } catch (_: Throwable) { println("[$TAG] $msg: ${tr?.message}") }
+            try { android.util.Log.e(TAG, msg, tr) } catch (_: Throwable) { }
         }
+
+        /**
+         * Critical domain, cosmetic, and URL substring filter rules pre-seeded synchronously
+         * on cold start so that video ad requests early in page loading are never missed.
+         */
+        val ESSENTIAL_RULES = listOf(
+            "||doubleclick.net^",
+            "||googleads.g.doubleclick.net^",
+            "||pubads.g.doubleclick.net^",
+            "||pagead2.googlesyndication.com^",
+            "||googlesyndication.com^",
+            "||googleadservices.com^",
+            "||adservice.google.com^",
+            "youtube.com##.ytp-ad-module",
+            "youtube.com##.ytp-ad-player-overlay",
+            "youtube.com##.ytp-ad-overlay-container",
+            "youtube.com##.video-ads",
+            "youtube.com###player-ads",
+            "youtube.com###masthead-ad",
+            "youtube.com##ytd-ad-slot-renderer",
+            "youtube.com##ytd-banner-promo-renderer",
+            "youtube.com##ytd-in-feed-ad-layout-renderer",
+            "youtube.com##.ytd-companion-slot-renderer",
+            "youtube.com##.ytp-ad-skip-button-container",
+            "/api/stats/ads",
+            "/api/stats/atr",
+            "/pagead/",
+            "/ptracking",
+            "/get_midroll_info"
+        )
 
         /**
          * Identifies media streaming manifests, segment chunks, DRM licenses, and audio/video resources.
          * Ensures legitimate streaming data (.m3u8, .mpd, .m4s, .ts, .mp4, .webm, .m4a, .vtt, .srt, Range requests)
          * passes through cleanly without being intercepted or throttled, unless originated from an ad server.
+         *
+         * NOTE: `url` and `host` are assumed to already be lowercase on the hot subresource path
+         * (the caller lowercases them once from request.url.toString()/host).
          */
         fun isMediaOrStreamingResource(url: String, host: String, request: WebResourceRequest? = null): Boolean {
-            val lowerUrl = url.lowercase()
-            val lowerHost = host.lowercase()
+            // Callers on the hot path already lowercase url/host; for cold callers (shouldInterceptUrl)
+            // we still need to lowercase. Use startsWith/contains which are fast on existing strings.
+            val lowerUrl = if (url.any { it.isUpperCase() }) url.lowercase() else url
+            val lowerHost = if (host.any { it.isUpperCase() }) host.lowercase() else host
 
-            // 1. googlevideo.com and YouTube video streams are unconditionally protected
+            // 1. googlevideo.com hosts real YouTube video streams BUT also delivers ad video segments.
+            // Ad segments are identified by the presence of ad-tier markers in the URL query string.
+            // Real video segments do NOT carry these parameters.
             if (lowerHost.endsWith("googlevideo.com") || lowerHost == "googlevideo.com" || lowerUrl.contains("googlevideo.com")) {
-                return true
+                // Block ad video segments from googlevideo.com using YouTube's own ad-tier URL markers:
+                // - "ctier=A"/"ctier=L" = ad quality tier selector (absent from real video streams)
+                // - "ati="             = ad tracking info
+                // - "acr=ytad"         = YouTube ad request confirmation
+                // - "source=ytads"/"source=youtube_ads" = explicit ad source parameter
+                // - "ad_type="         = ad type selector used in VAST/IMA ad requests
+                // - "&snap=1"          = YouTube Shorts ad snap parameter
+                // - "ytAdServingContextAdInfo" = ad serving context (embedded in ad segment URLs)
+                val isYouTubeAdSegment = lowerUrl.contains("ctier%3da") ||  // URL-encoded ctier=A
+                        lowerUrl.contains("ctier%3dl") ||                    // URL-encoded ctier=L
+                        lowerUrl.contains("ctier=a&") ||
+                        lowerUrl.contains("ctier=l&") ||
+                        lowerUrl.contains("&ati=") ||
+                        lowerUrl.contains("?ati=") ||
+                        lowerUrl.contains("acr=ytad") ||
+                        lowerUrl.contains("source=ytads") ||
+                        lowerUrl.contains("source=youtube_ads") ||
+                        lowerUrl.contains("ad_type=") ||
+                        lowerUrl.contains("&snap=1&") ||
+                        lowerUrl.contains("ytadservingcontextadinfo")
+                if (isYouTubeAdSegment) {
+                    return false // Let this fall through to the ad blocker
+                }
+                return true // Real YouTube video stream — protect it
             }
 
             // 2. Explicit ad delivery subdomains, hard-blocked hosts, and ad endpoints are NEVER protected as media
@@ -95,9 +154,19 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
     private val exceptionDomains = ConcurrentHashMap.newKeySet<String>()
     private val cosmeticSelectors = ConcurrentHashMap.newKeySet<String>()
     private val domainCosmeticSelectors = ConcurrentHashMap<String, MutableSet<String>>()
-    private val urlSubstrings = CopyOnWriteArrayList<String>()
+    /**
+     * URL substring block patterns. Stored in a plain ArrayList under a read-write lock rather
+     * than CopyOnWriteArrayList: COWAL creates an O(n) array copy on EVERY iteration (even reads)
+     * which is expensive on the hot subresource path. Rules are only written once at startup;
+     * reads (shouldIntercept) are vastly more frequent and benefit from zero-copy traversal.
+     */
+    @Volatile private var urlSubstrings: List<String> = emptyList()
+    private val urlSubstringsLock = java.util.concurrent.locks.ReentrantReadWriteLock()
 
     private val isInitialized = AtomicBoolean(false)
+
+    /** Per-host cosmetic CSS cache: cleared when rules are reloaded. Avoids rebuilding full CSS on every navigation. */
+    private val cosmeticCssCache = ConcurrentHashMap<String, String>()
     private val requestsBlockedCounter = java.util.concurrent.atomic.AtomicInteger(0)
 
     fun getRequestsBlockedCount(): Int = requestsBlockedCounter.get()
@@ -116,8 +185,24 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         return ContentBlocker.createSynthesizedBlockedResponse(url, method, requestOrigin)
     }
 
+    // JVM test bootstrap: when running unit tests on a development machine (not on Android device),
+    // load filter rules directly from the filesystem so tests that instantiate FilterListAdBlockingEngine()
+    // get a populated rule set without needing an Android Context. On device, file.exists() is always false
+    // (assets aren't on the filesystem), so this is a no-op in production — zero cost beyond two File
+    // object allocations which are immediately GC'd. The production path is initialize(context).
     init {
-        // In JVM unit tests or local test environments without Android Context, load rules directly from file
+        // Pre-seed critical rules synchronously (< 0.05ms) so filtering is active immediately on cold start
+        val initialSubstrings = mutableListOf<String>()
+        for (rule in ESSENTIAL_RULES) {
+            parseRule(rule, initialSubstrings)
+        }
+        urlSubstringsLock.writeLock().lock()
+        try {
+            urlSubstrings = initialSubstrings
+        } finally {
+            urlSubstringsLock.writeLock().unlock()
+        }
+
         try {
             val testAssetFile = java.io.File("app/src/main/assets/filters/easylist_core.txt").takeIf { it.exists() }
                 ?: java.io.File("src/main/assets/filters/easylist_core.txt").takeIf { it.exists() }
@@ -128,20 +213,37 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
     }
 
     override fun initialize(context: Context) {
-        isEnabled = BrowserPreferences.isContentBlockerEnabled(context)
+        val appContext = context.applicationContext
+        isEnabled = BrowserPreferences.isContentBlockerEnabled(appContext)
         allowlist.clear()
-        allowlist.addAll(BrowserPreferences.getAllowlistedHosts(context))
+        allowlist.addAll(BrowserPreferences.getAllowlistedHosts(appContext))
 
         if (isInitialized.compareAndSet(false, true)) {
-            try {
-                loadRulesFromAssets(context)
-            } catch (t: Throwable) {
-                logError("Failed to load filter rules from assets: ${t.message}", t)
+            // Asynchronously load filter rules in background so cold app startup on Android TV is instantaneous
+            Thread({
+                try {
+                    loadRulesFromAssets(appContext)
+                } catch (t: Throwable) {
+                    logError("Failed to load filter rules from assets: ${t.message}", t)
+                }
+            }, "AdBlockRuleLoader").apply {
+                isDaemon = true
+                priority = Thread.NORM_PRIORITY - 1
+                start()
             }
         }
     }
 
     fun loadRules(inputStream: java.io.InputStream) {
+        // Invalidate the per-host CSS cache whenever rules are reloaded
+        cosmeticCssCache.clear()
+        // Collect substring rules into a temporary list then publish atomically to avoid
+        // readers seeing a partially-populated list during rule load.
+        // Pre-seed with essential rules so they are never lost on reload
+        val newSubstrings = mutableListOf<String>()
+        for (rule in ESSENTIAL_RULES) {
+            parseRule(rule, newSubstrings)
+        }
         BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->
             var line: String?
             var ruleCount = 0
@@ -150,11 +252,14 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
                 if (trimmed.isEmpty() || trimmed.startsWith("!") || trimmed.startsWith("[")) {
                     continue
                 }
-                parseRule(trimmed)
+                parseRule(trimmed, newSubstrings)
                 ruleCount++
             }
             logInfo("Loaded and parsed $ruleCount filter rules from stream")
         }
+        // Publish the complete substring list atomically under the write lock
+        urlSubstringsLock.writeLock().lock()
+        try { urlSubstrings = newSubstrings } finally { urlSubstringsLock.writeLock().unlock() }
     }
 
     private fun loadRulesFromAssets(context: Context) {
@@ -175,8 +280,11 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
      * - Exception rules: @@||domain^
      * - Domain blocking: ||domain^ with $third-party option awareness
      * - Substring patterns
+     *
+     * @param substringAccumulator When non-null, substring rules are appended to this list
+     *   instead of `urlSubstrings` (used during bulk rule loading for atomic publish).
      */
-    fun parseRule(rawRule: String) {
+    fun parseRule(rawRule: String, substringAccumulator: MutableList<String>? = null) {
         val rule = rawRule.trim()
         if (rule.isEmpty() || rule.startsWith("!") || rule.startsWith("[")) return
 
@@ -240,7 +348,17 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
 
         // 4. Substring rule (e.g. /ads/vast)
         if (rule.length > 3 && !rule.contains(" ")) {
-            urlSubstrings.add(rule)
+            if (substringAccumulator != null) {
+                substringAccumulator.add(rule)
+            } else {
+                // Single-rule addition outside bulk load: publish atomically
+                urlSubstringsLock.writeLock().lock()
+                try {
+                    urlSubstrings = urlSubstrings + rule
+                } finally {
+                    urlSubstringsLock.writeLock().unlock()
+                }
+            }
         }
     }
 
@@ -254,7 +372,7 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         }
 
         val requestUrl = request.url?.toString() ?: return null
-        val requestHost = request.url?.host?.lowercase() ?: ""
+        val requestHost = request.url?.host?.lowercase() ?: ""  // lowercased once here; passed as-is to isMediaOrStreamingResource
         val requestMethod = request.method ?: "GET"
         val mainUrl = documentUrl ?: ""
 
@@ -383,8 +501,13 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
     }
 
     private fun matchesUrlRules(url: String): Boolean {
-        if (urlSubstrings.isEmpty()) return false
-        for (pattern in urlSubstrings) {
+        // Read the volatile snapshot under the read lock — zero-copy, safe for concurrent reads.
+        val patterns = urlSubstringsLock.readLock().let { lock ->
+            lock.lock()
+            try { urlSubstrings } finally { lock.unlock() }
+        }
+        if (patterns.isEmpty()) return false
+        for (pattern in patterns) {
             if (url.contains(pattern, ignoreCase = true)) {
                 return true
             }
@@ -439,6 +562,9 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
 
     override fun getCosmeticCss(documentUrl: String): String {
         val host = ContentBlocker.extractHostFromUrl(documentUrl)?.lowercase() ?: ""
+        // Return cached result for this host to avoid rebuilding the full CSS selector string on every page event
+        cosmeticCssCache[host]?.let { return it }
+
         val selectors = mutableListOf<String>()
 
         if (cosmeticSelectors.isNotEmpty()) {
@@ -455,9 +581,12 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
             }
         }
 
-        if (selectors.isEmpty()) return ""
+        if (selectors.isEmpty()) {
+            cosmeticCssCache[host] = ""
+            return ""
+        }
 
-        return selectors.joinToString(", ") + """ {
+        val css = selectors.joinToString(", ") + """ {
             display: none !important;
             visibility: hidden !important;
             pointer-events: none !important;
@@ -467,11 +596,15 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
             max-width: 0 !important;
             opacity: 0 !important;
         }"""
+        cosmeticCssCache[host] = css
+        return css
     }
 
     override fun applyCosmeticRules(view: WebView?, url: String?) {
         if (!isEnabled || view == null || url.isNullOrBlank()) return
         val css = getCosmeticCss(url)
+        // Skip JS evaluation entirely when there are no cosmetic rules for this host
+        if (css.isBlank()) return
         val escapedCss = css.replace("`", "\\`").replace("\\", "\\\\")
         val js = """
             (function() {

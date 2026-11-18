@@ -1,13 +1,16 @@
 package dev.veyra.tv.browser.net
 
 import android.util.Log
+import java.io.BufferedInputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.util.concurrent.Executors
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -25,7 +28,14 @@ class NextDnsProxyServer(private val resolver: NextDnsResolver) {
 
     private var serverSocket: ServerSocket? = null
     private val isRunning = AtomicBoolean(false)
-    private val executor = Executors.newCachedThreadPool()
+    // Bounded thread pool: min 2, max 16 threads, 60s idle timeout.
+    // Prevents unbounded thread creation under heavy page load (100+ concurrent subresource connections).
+    // SynchronousQueue ensures tasks are handed off directly to a free thread or rejected cleanly.
+    private val executor = ThreadPoolExecutor(
+        2, 16, 60L, TimeUnit.SECONDS,
+        SynchronousQueue(),
+        { r -> Thread(r, "NextDnsProxy").also { it.isDaemon = true } }
+    ).also { it.setRejectedExecutionHandler(ThreadPoolExecutor.CallerRunsPolicy()) }
 
     var localPort: Int = 0
         private set
@@ -72,7 +82,8 @@ class NextDnsProxyServer(private val resolver: NextDnsResolver) {
 
     private fun handleClient(client: Socket) {
         try {
-            val inStream = client.getInputStream()
+            // BufferedInputStream avoids byte-by-byte reads in readLine() — critical for HTTP header parsing perf
+            val inStream = BufferedInputStream(client.getInputStream(), 4096)
             val outStream = client.getOutputStream()
 
             val firstLine = readLine(inStream) ?: run {

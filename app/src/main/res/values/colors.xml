@@ -8,6 +8,7 @@
     <color name="bg_pill">#161922</color>
 
     <!-- Brand accent: Iris -->
+    <color name="brand_iris">#7C83FF</color>
     <color name="accent_primary">#8F94FF</color>
     <color name="accent_secondary">#6B70F2</color>
     <color name="accent_on">#0A0B10</color>
@@ -46,6 +47,5 @@
 
     <!-- Compatibility aliases -->
     <color name="accent_green">#3FD69A</color>
-    <color name="badge_tv_bg">#161922</color>
     <color name="danger">#EF4444</color>
 </resources>

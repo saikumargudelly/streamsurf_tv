@@ -27,6 +27,224 @@ object SecurityPolicy {
     const val TV_LEANBACK_USER_AGENT =
         "Mozilla/5.0 (Linux; GoogleTV 14; BRAVIA 4K UR2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36 SmartTV/10.0"
 
+    const val YOUTUBE_AD_SHIELD_SCRIPT = """
+        (function() {
+            try {
+                if (window.__veyra_yt_shield_active) return;
+                window.__veyra_yt_shield_active = true;
+
+                // 1. YouTube TV & Desktop Cosmetic Ad Hiding CSS
+                var styleId = 'veyra-yt-tv-adblock-style';
+                if (!document.getElementById(styleId)) {
+                    var st = document.createElement('style');
+                    st.id = styleId;
+                    st.textContent =
+                        '[class*="companion"], [class*="ad-badge"], [class*="sponsored"], ' +
+                        '[class*="action-companion"], [class*="qr-container"], ' +
+                        '[aria-label*="advertisement" i], [aria-label*="sponsored" i], ' +
+                        '.ytp-ad-module, .ytp-ad-player-overlay, .ytp-ad-overlay-container, ' +
+                        '.ytp-ad-skip-button-container, .ytp-ad-text-overlay, .ytp-ad-image-overlay, ' +
+                        '.video-ads, ytd-ad-slot-renderer, .ytd-ad-slot-renderer, ' +
+                        'ytd-banner-promo-renderer, .ytd-banner-promo-renderer, ' +
+                        '#player-ads, #masthead-ad, .masthead-ad ' +
+                        '{ display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; width: 0 !important; height: 0 !important; }';
+                    (document.head || document.documentElement).appendChild(st);
+                }
+
+                // 2. Intercept window.fetch for /youtubei/v1/player and /youtubei/v1/next
+                var origFetch = window.fetch;
+                if (origFetch) {
+                    window.fetch = function(input, init) {
+                        var url = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+                        return origFetch.apply(this, arguments).then(function(response) {
+                            if (url && (url.indexOf('/youtubei/v1/player') !== -1 || url.indexOf('/youtubei/v1/next') !== -1)) {
+                                return response.clone().text().then(function(text) {
+                                    try {
+                                        if (text && (text.indexOf('adPlacements') !== -1 || text.indexOf('playerAds') !== -1 || text.indexOf('adSlots') !== -1)) {
+                                            var data = JSON.parse(text);
+                                            if (data) {
+                                                if (data.adPlacements) data.adPlacements = [];
+                                                if (data.playerAds) data.playerAds = [];
+                                                if (data.adSlots) data.adSlots = [];
+                                                if (data.playerConfig && data.playerConfig.adConfig) delete data.playerConfig.adConfig;
+                                                return new Response(JSON.stringify(data), {
+                                                    status: response.status,
+                                                    statusText: response.statusText,
+                                                    headers: response.headers
+                                                });
+                                            }
+                                        }
+                                    } catch(e) {}
+                                    return response;
+                                }).catch(function() { return response; });
+                            }
+                            return response;
+                        });
+                    };
+                }
+
+                // 3. Intercept window.XMLHttpRequest for /youtubei/v1/player
+                var OrigXHR = window.XMLHttpRequest;
+                if (OrigXHR) {
+                    function WrappedXHR() {
+                        var xhr = new OrigXHR();
+                        var reqUrl = '';
+                        var origOpen = xhr.open;
+                        xhr.open = function(method, url) {
+                            reqUrl = url ? url.toString() : '';
+                            return origOpen.apply(xhr, arguments);
+                        };
+                        var origSend = xhr.send;
+                        xhr.send = function() {
+                            if (reqUrl.indexOf('/youtubei/v1/player') !== -1 || reqUrl.indexOf('/youtubei/v1/next') !== -1) {
+                                xhr.addEventListener('readystatechange', function() {
+                                    if (xhr.readyState === 4 && xhr.status === 200) {
+                                        try {
+                                            var text = xhr.responseText;
+                                            if (text && (text.indexOf('adPlacements') !== -1 || text.indexOf('playerAds') !== -1 || text.indexOf('adSlots') !== -1)) {
+                                                var data = JSON.parse(text);
+                                                if (data) {
+                                                    if (data.adPlacements) data.adPlacements = [];
+                                                    if (data.playerAds) data.playerAds = [];
+                                                    if (data.adSlots) data.adSlots = [];
+                                                    var cleaned = JSON.stringify(data);
+                                                    Object.defineProperty(xhr, 'responseText', { value: cleaned, configurable: true });
+                                                    Object.defineProperty(xhr, 'response', { value: cleaned, configurable: true });
+                                                }
+                                            }
+                                        } catch(e) {}
+                                    }
+                                });
+                            }
+                            return origSend.apply(xhr, arguments);
+                        };
+                        return xhr;
+                    }
+                    WrappedXHR.prototype = OrigXHR.prototype;
+                    window.XMLHttpRequest = WrappedXHR;
+                }
+
+                // 4. Intercept ytInitialPlayerResponse if set on window
+                try {
+                    var origDefine = Object.defineProperty.bind(Object);
+                    Object.defineProperty = function(obj, prop, desc) {
+                        if (prop === 'ytInitialPlayerResponse' && obj === window) {
+                            var origSet = desc.set;
+                            var origGet = desc.get;
+                            desc = Object.assign({}, desc);
+                            desc.set = function(v) {
+                                try {
+                                    if (v) {
+                                        if (v.adPlacements) v.adPlacements = [];
+                                        if (v.playerAds) v.playerAds = [];
+                                        if (v.adSlots) v.adSlots = [];
+                                    }
+                                } catch(e) {}
+                                if (origSet) return origSet.call(this, v);
+                                return v;
+                            };
+                            desc.get = function() {
+                                var r = origGet ? origGet.call(this) : undefined;
+                                try {
+                                    if (r) {
+                                        if (r.adPlacements) r.adPlacements = [];
+                                        if (r.playerAds) r.playerAds = [];
+                                        if (r.adSlots) r.adSlots = [];
+                                    }
+                                } catch(e) {}
+                                return r;
+                            };
+                        }
+                        return origDefine(obj, prop, desc);
+                    };
+                    if (window.ytInitialPlayerResponse) {
+                        if (window.ytInitialPlayerResponse.adPlacements) window.ytInitialPlayerResponse.adPlacements = [];
+                        if (window.ytInitialPlayerResponse.playerAds) window.ytInitialPlayerResponse.playerAds = [];
+                        if (window.ytInitialPlayerResponse.adSlots) window.ytInitialPlayerResponse.adSlots = [];
+                    }
+                } catch(e) {}
+
+                // 5. Active Ad Skipper & Speedup (runs every 100ms and on DOM mutations)
+                var adWasPlaying = false;
+                function scanAndSkipAds() {
+                    try {
+                        var video = document.querySelector('video');
+                        if (!video) return;
+
+                        // Detect ad via DOM classes (Desktop & TV Leanback)
+                        var hasAdClass = document.querySelector(
+                            '.ad-showing, .ad-interrupting, .video-ads, ' +
+                            '[class*="ytp-ad"], [class*="ad-badge"], [class*="ad-container"], ' +
+                            '[class*="companion"], [aria-label*="advertisement" i], [aria-label*="sponsored" i]'
+                        ) !== null;
+
+                        // Detect ad via TV UI on-screen indicators ("Sponsored", "Send to phone", "Visit advertiser")
+                        var hasAdText = false;
+                        var bodyText = document.body ? document.body.innerText : '';
+                        if (bodyText) {
+                            if (bodyText.indexOf('Sponsored') !== -1 ||
+                                bodyText.indexOf('Send to phone') !== -1 ||
+                                bodyText.indexOf('Visit advertiser') !== -1 ||
+                                bodyText.indexOf('Ad 1 of') !== -1 ||
+                                bodyText.indexOf('Ad 2 of') !== -1) {
+                                hasAdText = true;
+                            }
+                        }
+
+                        // Player API skip (desktop)
+                        var mp = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+                        if (mp && typeof mp.skipAd === 'function') {
+                            try { mp.skipAd(); } catch(e) {}
+                        }
+
+                        // Click all skip buttons
+                        var buttons = document.querySelectorAll(
+                            '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, ' +
+                            '.videoAdUiSkipButton, [id*="skip-button"], button[class*="skipButton"], ' +
+                            'button, div[role="button"]'
+                        );
+                        for (var i = 0; i < buttons.length; i++) {
+                            var b = buttons[i];
+                            var txt = (b.innerText || b.getAttribute('aria-label') || '').toLowerCase();
+                            if (txt.indexOf('skip') !== -1 && txt.indexOf('skip to') === -1) {
+                                try { b.click(); } catch(e) {}
+                            }
+                        }
+
+                        if (hasAdClass || hasAdText) {
+                            adWasPlaying = true;
+                            video.muted = true;
+                            video.playbackRate = 16.0;
+                            try {
+                                if (video.duration && isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration) {
+                                    video.currentTime = video.duration;
+                                }
+                            } catch(e) {}
+                        } else if (adWasPlaying) {
+                            adWasPlaying = false;
+                            video.playbackRate = 1.0;
+                            video.muted = false;
+                        }
+                    } catch(e) {}
+                }
+
+                setInterval(scanAndSkipAds, 100);
+
+                try {
+                    var observer = new MutationObserver(scanAndSkipAds);
+                    if (document.body) {
+                        observer.observe(document.body, { childList: true, subtree: true });
+                    } else {
+                        document.addEventListener('DOMContentLoaded', function() {
+                            if (document.body) observer.observe(document.body, { childList: true, subtree: true });
+                        });
+                    }
+                } catch(e) {}
+
+            } catch(e) {}
+        })();
+    """
+
     const val DESKTOP_INJECTION_SCRIPT = """
         (function() {
             try {
@@ -36,111 +254,28 @@ object SecurityPolicy {
                 var isCobaltTv = window.location && window.location.href && window.location.href.indexOf('youtube.com/tv') !== -1;
 
                 if (!isCobaltTv) {
-                    // TV Audio Normalization & Key Guard:
-                    // On Android TV, volume is managed exclusively by physical TV remote volume keys (master system audio).
-                    // Desktop web video players (Hotstar, YouTube web, etc.) bind ArrowDown to decrement HTML5 video volume.
-                    // Intercept ArrowDown / ArrowUp in capture phase on non-input elements to prevent desktop volume attenuation.
+                    // TV Key Guard — ArrowDown/Up page-scroll interception:
+                    // Only block ArrowDown/ArrowUp when the target is NOT inside a known video player
+                    // control area. This lets Hotstar/Netflix/Prime volume sliders and seek bars keep
+                    // receiving arrow keys while preventing accidental page scroll via D-pad.
                     window.addEventListener('keydown', function(e) {
                         if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.keyCode === 40 || e.keyCode === 38) {
                             var target = e.target;
+                            // Always let input fields handle arrows
                             var isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-                            if (!isInput) {
-                                e.stopImmediatePropagation();
-                            }
+                            if (isInput) return;
+                            // Let player controls handle arrows (volume slider, seek bar, etc.)
+                            var isInsidePlayer = target && target.closest && target.closest(
+                                '[class*="player"], [class*="Player"], [data-testid*="player"], ' +
+                                '[class*="controls"], [class*="Controls"], [class*="control-bar"], ' +
+                                '[class*="volume"], [class*="Volume"], [aria-label*="volume" i], ' +
+                                '[class*="seek"], [class*="progress"], .html5-video-player, ' +
+                                '#movie_player, [id*="player"]'
+                            );
+                            if (isInsidePlayer) return;
+                            e.stopImmediatePropagation();
                         }
                     }, true);
-
-                    // Lock HTMLMediaElement.prototype.volume to 1.0 (unity gain) on TV
-                    // Prevents web scripts from lowering audio volume below full line level.
-                    try {
-                        var origVolumeDesc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');
-                        if (origVolumeDesc && origVolumeDesc.set) {
-                            Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
-                                get: function() { return 1.0; },
-                                set: function(val) {
-                                    // Ignore programmatic volume attenuation on TV to preserve 100% digital line level
-                                    return 1.0;
-                                },
-                                configurable: true
-                            });
-                        }
-                    } catch(e) {}
-
-                    // Virtual Cursor Volume / Unmute Support:
-                    // Clicking Hotstar's volume icon or any player volume button guarantees unmute and resets to 100% volume.
-                    document.addEventListener('click', function(e) {
-                        var volBtn = e.target && e.target.closest && e.target.closest('[data-testid="volume"], button[aria-label*="mute" i], button[aria-label*="Mute" i], button[aria-label*="Volume" i], button[aria-label*="volume" i]');
-                        if (volBtn) {
-                            try {
-                                var videos = document.querySelectorAll('video');
-                                for (var vi = 0; vi < videos.length; vi++) {
-                                    videos[vi].muted = false;
-                                    videos[vi].volume = 1.0;
-                                }
-                                if (window.VeyraBridge && window.VeyraBridge.volumeUp) {
-                                    window.VeyraBridge.volumeUp();
-                                }
-                            } catch(e) {}
-                        }
-                    }, true);
-
-                    // Player In-DOM Volume Stepper for Virtual Cursor:
-                    // Injects accessible [-] and [+] cursor targets adjacent to video volume buttons (Hotstar, etc.)
-                    // allowing pointer users to effortlessly adjust master TV volume with the TV cursor.
-                    function attachPlayerVolumeControls() {
-                        try {
-                            var volBtn = document.querySelector('[data-testid="volume"]');
-                            if (volBtn && volBtn.parentElement && !document.getElementById('__veyra_vol_controls')) {
-                                var container = volBtn.parentElement;
-                                var ctrl = document.createElement('div');
-                                ctrl.id = '__veyra_vol_controls';
-                                ctrl.style.cssText = 'display:inline-flex;align-items:center;margin-left:8px;gap:6px;vertical-align:middle;';
-                                
-                                var btnDown = document.createElement('button');
-                                btnDown.type = 'button';
-                                btnDown.innerText = '−';
-                                btnDown.setAttribute('aria-label', 'Volume Down');
-                                btnDown.style.cssText = 'width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,0.15);color:#fff;font-size:18px;font-weight:bold;border:1px solid rgba(255,255,255,0.3);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background 0.2s;';
-                                btnDown.onmouseenter = function() { btnDown.style.background = 'rgba(255,255,255,0.3)'; };
-                                btnDown.onmouseleave = function() { btnDown.style.background = 'rgba(255,255,255,0.15)'; };
-                                btnDown.onclick = function(e) {
-                                    e.stopPropagation();
-                                    e.preventDefault();
-                                    if (window.VeyraBridge && window.VeyraBridge.volumeDown) {
-                                        window.VeyraBridge.volumeDown();
-                                    }
-                                };
-
-                                var btnUp = document.createElement('button');
-                                btnUp.type = 'button';
-                                btnUp.innerText = '+';
-                                btnUp.setAttribute('aria-label', 'Volume Up');
-                                btnUp.style.cssText = 'width:34px;height:34px;border-radius:50%;background:rgba(143,148,255,0.30);color:#B4B7FF;font-size:18px;font-weight:bold;border:1px solid rgba(143,148,255,0.50);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background 0.2s;';
-                                btnUp.onmouseenter = function() { btnUp.style.background = 'rgba(143,148,255,0.50)'; };
-                                btnUp.onmouseleave = function() { btnUp.style.background = 'rgba(143,148,255,0.30)'; };
-                                btnUp.onclick = function(e) {
-                                    e.stopPropagation();
-                                    e.preventDefault();
-                                    var vids = document.querySelectorAll('video');
-                                    for (var i = 0; i < vids.length; i++) {
-                                        vids[i].muted = false;
-                                        vids[i].volume = 1.0;
-                                    }
-                                    if (window.VeyraBridge && window.VeyraBridge.volumeUp) {
-                                        window.VeyraBridge.volumeUp();
-                                    }
-                                };
-
-                                ctrl.appendChild(btnDown);
-                                ctrl.appendChild(btnUp);
-                                container.style.display = 'inline-flex';
-                                container.style.alignItems = 'center';
-                                container.appendChild(ctrl);
-                            }
-                        } catch(e) {}
-                    }
-                    setInterval(attachPlayerVolumeControls, 1000);
-
                     // 1. Touch points and desktop platform spoofing
                     Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 0, configurable: true });
                     Object.defineProperty(navigator, 'platform', { get: () => 'Win32', configurable: true });
@@ -329,8 +464,9 @@ object SecurityPolicy {
     fun applySecurityDefaults(webView: WebView, isDesktopMode: Boolean = true) {
         val settings = webView.settings
 
-        // 0. Enable WebContents Debugging
-        WebView.setWebContentsDebuggingEnabled(true)
+        // 0. WebContents Debugging only in debuggable builds for production release security
+        val isDebuggable = (webView.context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        WebView.setWebContentsDebuggingEnabled(isDebuggable)
 
         // 1. Hardware-accelerated layer
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
@@ -357,6 +493,11 @@ object SecurityPolicy {
                     webView,
                     DESKTOP_INJECTION_SCRIPT.trimIndent(),
                     setOf("*")
+                )
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(),
+                    setOf("https://*.youtube.com", "https://youtube.com")
                 )
             } catch (t: Throwable) {
                 android.util.Log.w("SecurityPolicy", "Failed to register document start script: ${t.message}")

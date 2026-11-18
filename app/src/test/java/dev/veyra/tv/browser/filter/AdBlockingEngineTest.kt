@@ -387,4 +387,34 @@ class AdBlockingEngineTest {
         println("BENCHMARK: Average Ad-filter evaluation latency = $avgMicros µs per request")
         assertTrue("Filter evaluation must average under 100 µs", avgMicros < 100.0)
     }
+
+    @Test
+    fun testYouTubeAdBlockingCoverage() {
+        // 1. Google & YouTube ad delivery domains are hard blocked
+        assertTrue(ContentBlocker.isBlocked("ad.doubleclick.net"))
+        assertTrue(ContentBlocker.isBlocked("googleads.g.doubleclick.net"))
+        assertTrue(ContentBlocker.isBlocked("pubads.g.doubleclick.net"))
+        assertTrue(ContentBlocker.isBlocked("pagead2.googlesyndication.com"))
+        assertTrue(ContentBlocker.isBlocked("static.doubleclick.net"))
+
+        // 2. YouTube ad telemetry and adbreak endpoints are hard blocked
+        assertTrue(ContentBlocker.isHardBlocked("www.youtube.com", "https://www.youtube.com/api/stats/ads?ns=yt"))
+        assertTrue(ContentBlocker.isHardBlocked("www.youtube.com", "https://www.youtube.com/api/stats/atr?ns=yt"))
+        assertTrue(ContentBlocker.isHardBlocked("www.youtube.com", "https://www.youtube.com/pagead/id=123"))
+        assertTrue(ContentBlocker.isHardBlocked("www.youtube.com", "https://www.youtube.com/ptracking?ns=yt"))
+        assertTrue(ContentBlocker.isHardBlocked("www.youtube.com", "https://www.youtube.com/get_midroll_info?video_id=abc"))
+        assertTrue(ContentBlocker.isHardBlocked("www.youtube.com", "https://www.youtube.com/youtubei/v1/player/ad_break"))
+
+        // 3. YouTube ad video segments are distinguished from real video streams
+        val realYtVideoUrl = "https://rr1---sn-4g5edn6e.googlevideo.com/videoplayback?id=real123&itag=18"
+        val adYtVideoUrl = "https://rr1---sn-4g5edn6e.googlevideo.com/videoplayback?id=ad123&ctier=A&ati=456"
+        assertTrue(FilterListAdBlockingEngine.isMediaOrStreamingResource(realYtVideoUrl, "rr1---sn-4g5edn6e.googlevideo.com"))
+        assertFalse(FilterListAdBlockingEngine.isMediaOrStreamingResource(adYtVideoUrl, "rr1---sn-4g5edn6e.googlevideo.com"))
+
+        // 4. YouTube cosmetic ad-hiding CSS is pre-seeded and active immediately
+        val ytCosmeticCss = engine.getCosmeticCss("https://www.youtube.com/watch?v=test")
+        assertTrue(ytCosmeticCss.contains(".ytp-ad-module"))
+        assertTrue(ytCosmeticCss.contains(".ytp-ad-player-overlay"))
+        assertTrue(ytCosmeticCss.contains("display: none !important"))
+    }
 }

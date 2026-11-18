@@ -72,6 +72,34 @@ class VirtualPointerController(
         checkHoverTargetInternal()
     }
 
+    /**
+     * Pre-compiled hover hit-test JS template.
+     * Uses %1$s and %2$s as placeholders for cssX and cssY — avoids allocating a new multi-line
+     * string on every 200ms hover tick. String.format() is cheap; building a new trimIndent() block is not.
+     */
+    private val HOVER_JS_TEMPLATE = """
+        (function() {
+            try {
+                function isClickable(node) {
+                    if (!node || node === document.body || node === document.documentElement) return false;
+                    var s = window.getComputedStyle(node);
+                    if (s && (s.cursor === 'pointer' || s.cursor === 'grab')) return true;
+                    return node.closest('a, button, input, select, textarea, [role="button"], [role="link"], [onclick], [tabindex], [role="slider"], [class*="slider"], [class*="volume"], [aria-label*="volume" i], ytd-thumbnail, ytd-rich-item-renderer, .yt-simple-endpoint') !== null;
+                }
+                var el1 = document.elementFromPoint(%1${"$"}s, %2${"$"}s);
+                if (isClickable(el1)) return 'true';
+                var dpr = window.devicePixelRatio || 1;
+                if (dpr !== 1) {
+                    var el2 = document.elementFromPoint(%1${"$"}s / dpr, %2${"$"}s / dpr);
+                    if (isClickable(el2)) return 'true';
+                }
+                return 'false';
+            } catch(e) {
+                return 'false';
+            }
+        })();
+    """.trimIndent()
+
     fun initialize() {
         cursorView.isClickable = false
         cursorView.isFocusable = false
@@ -516,7 +544,7 @@ class VirtualPointerController(
                             function findClickable(x, y) {
                                 var el = document.elementFromPoint(x, y);
                                 if (!el) return null;
-                                return el.closest('button, [role="button"], a, [role="link"], input, textarea, select, [onclick], [tabindex], ytd-thumbnail, ytd-rich-item-renderer, .yt-simple-endpoint, .selectable, ytm-compact-video-renderer, .ytp-play-button, .ytp-fullscreen-button, [data-testid*="fullscreen"], [aria-label*="fullscreen" i], [title*="fullscreen" i], [aria-label*="Full screen" i], [title*="Full screen" i]') || el;
+                                return el.closest('button, [role="button"], a, [role="link"], input, textarea, select, [onclick], [tabindex], [role="slider"], [class*="slider"], [class*="volume"], [aria-label*="volume" i], ytd-thumbnail, ytd-rich-item-renderer, .yt-simple-endpoint, .selectable, ytm-compact-video-renderer, .ytp-play-button, .ytp-fullscreen-button, [data-testid*="fullscreen"], [aria-label*="fullscreen" i], [title*="fullscreen" i], [aria-label*="Full screen" i], [title*="Full screen" i]') || el;
                             }
                             var clickable = findClickable($localX, $localY);
                             var dpr = window.devicePixelRatio || 1;
@@ -524,23 +552,6 @@ class VirtualPointerController(
                                 clickable = findClickable($localX / dpr, $localY / dpr);
                             }
                             if (clickable) {
-                                var cx = (dpr !== 1 ? $localX / dpr : $localX);
-                                var cy = (dpr !== 1 ? $localY / dpr : $localY);
-                                var mouseEvents = ['mousedown', 'mouseup', 'click'];
-                                for (var i = 0; i < mouseEvents.length; i++) {
-                                    clickable.dispatchEvent(new MouseEvent(mouseEvents[i], {
-                                        bubbles: true,
-                                        cancelable: true,
-                                        view: window,
-                                        clientX: cx,
-                                        clientY: cy,
-                                        button: 0,
-                                        buttons: 1
-                                    }));
-                                }
-                                if (typeof clickable.click === 'function') clickable.click();
-                                if (typeof clickable.focus === 'function') clickable.focus();
-
                                 // Dedicated Fullscreen trigger handler
                                 var isFsTrigger = (clickable.classList && clickable.classList.contains('ytp-fullscreen-button')) ||
                                     (clickable.matches && clickable.matches('[aria-label*="fullscreen" i], [title*="fullscreen" i], [data-testid*="fullscreen"], [aria-label*="Full screen" i], [title*="Full screen" i]'));
@@ -605,7 +616,7 @@ class VirtualPointerController(
         return null
     }
 
-    private fun scheduleHoverCheck(delayMs: Long = 120L) {
+    private fun scheduleHoverCheck(delayMs: Long = 200L) {
         handler.removeCallbacks(hoverDebounceRunnable)
         handler.postDelayed(hoverDebounceRunnable, delayMs)
     }
@@ -654,28 +665,8 @@ class VirtualPointerController(
             val cssX = localX / density
             val cssY = localY / density
 
-            val js = """
-                (function() {
-                    try {
-                        function isClickable(node) {
-                            if (!node || node === document.body || node === document.documentElement) return false;
-                            var s = window.getComputedStyle(node);
-                            if (s && (s.cursor === 'pointer' || s.cursor === 'grab')) return true;
-                            return node.closest('a, button, input, select, textarea, [role="button"], [role="link"], [onclick], [tabindex], ytd-thumbnail, ytd-rich-item-renderer, .yt-simple-endpoint') !== null;
-                        }
-                        var el1 = document.elementFromPoint($localX, $localY);
-                        if (isClickable(el1)) return 'true';
-                        var dpr = window.devicePixelRatio || 1;
-                        if (dpr !== 1) {
-                            var el2 = document.elementFromPoint($localX / dpr, $localY / dpr);
-                            if (isClickable(el2)) return 'true';
-                        }
-                        return 'false';
-                    } catch(e) {
-                        return 'false';
-                    }
-                })();
-            """.trimIndent()
+            // Use pre-compiled template — avoids building a new trimIndent() string object every 200ms
+            val js = String.format(HOVER_JS_TEMPLATE, cssX, cssY)
 
             targetWebView.evaluateJavascript(js) { result ->
                 isCheckingHover = false
@@ -704,5 +695,15 @@ class VirtualPointerController(
                 .setInterpolator(decelerateInterpolator)
                 .start()
         }
+    }
+
+    /**
+     * Releases handler callbacks and running animations when parent Activity is destroyed.
+     */
+    fun destroy() {
+        handler.removeCallbacksAndMessages(null)
+        cursorView.animate().cancel()
+        isCheckingHover = false
+        onCursorNearTopToolbar = null
     }
 }

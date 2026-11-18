@@ -1,0 +1,192 @@
+package dev.veyra.tv.browser.storage
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
+import android.util.LruCache
+import android.webkit.WebView
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+
+/**
+ * Thread-safe memory + disk cache for program and video background artwork.
+ * Stores clean, high-resolution thumbnails locally for instantaneous rendering.
+ */
+object HeroThumbnailCache {
+
+    private const val MAX_MEMORY_ITEMS = 6
+    private const val DISK_SUBDIR = "hero_thumbnails"
+    private const val MAX_WIDTH = 960
+    private const val MAX_HEIGHT = 540
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val workerExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "HeroThumb-Worker").also { it.isDaemon = true }
+    }
+
+    private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEMORY_ITEMS) {
+        override fun sizeOf(key: String, value: Bitmap): Int = 1
+    }
+
+    fun hashKey(url: String): String {
+        return try {
+            val md = MessageDigest.getInstance("MD5")
+            val bytes = md.digest(url.trim().lowercase().toByteArray())
+            bytes.joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            url.trim().hashCode().toString()
+        }
+    }
+
+    /**
+     * Retrieve clean, high-resolution program thumbnail from memory cache, falling back to disk cache.
+     */
+    fun get(context: Context, url: String?): Bitmap? {
+        if (url.isNullOrBlank()) return null
+        val key = hashKey(url)
+
+        synchronized(memoryCache) {
+            val cached = memoryCache.get(key)
+            if (cached != null && !cached.isRecycled) {
+                return cached
+            }
+        }
+
+        return try {
+            val file = File(getDiskDir(context), "$key.png")
+            if (file.exists() && file.length() > 0) {
+                val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+                if (bitmap != null) {
+                    synchronized(memoryCache) {
+                        memoryCache.put(key, bitmap)
+                    }
+                    bitmap
+                } else null
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Store high-resolution thumbnail in memory cache and asynchronously persist to disk.
+     */
+    fun put(context: Context, url: String?, bitmap: Bitmap?) {
+        if (url.isNullOrBlank() || bitmap == null || bitmap.isRecycled) return
+        val key = hashKey(url)
+
+        synchronized(memoryCache) {
+            memoryCache.put(key, bitmap)
+        }
+
+        val appContext = context.applicationContext
+        workerExecutor.execute {
+            try {
+                val dir = getDiskDir(appContext)
+                if (!dir.exists()) dir.mkdirs()
+                val file = File(dir, "$key.png")
+                FileOutputStream(file).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
+                    out.flush()
+                }
+            } catch (_: Exception) {
+                // Silently ignore disk write issues
+            }
+        }
+    }
+
+    /**
+     * Scales bitmap to high resolution (max 960x540) while preserving aspect ratio.
+     */
+    private fun scaleToHighRes(src: Bitmap): Bitmap {
+        val w = src.width
+        val h = src.height
+        if (w <= MAX_WIDTH && h <= MAX_HEIGHT) return src
+
+        val ratio = w.toFloat() / h.toFloat()
+        val targetW: Int
+        val targetH: Int
+        if (ratio > (MAX_WIDTH.toFloat() / MAX_HEIGHT.toFloat())) {
+            targetW = MAX_WIDTH
+            targetH = (MAX_WIDTH / ratio).toInt()
+        } else {
+            targetH = MAX_HEIGHT
+            targetW = (MAX_HEIGHT * ratio).toInt()
+        }
+        val scaled = Bitmap.createScaledBitmap(src, targetW.coerceAtLeast(1), targetH.coerceAtLeast(1), true)
+        if (scaled != src) src.recycle()
+        return scaled
+    }
+
+    /**
+     * Downloads an image from an HTTP/HTTPS URL at clean, high resolution, caches it locally,
+     * and notifies onDone on the main UI thread.
+     */
+    fun fetchAndCache(context: Context, pageUrl: String, imageUrl: String, onDone: (() -> Unit)? = null) {
+        if (pageUrl.isBlank() || imageUrl.isBlank()) return
+        val appContext = context.applicationContext
+        workerExecutor.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL(imageUrl)
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                }
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    conn.inputStream.use { stream ->
+                        val options = BitmapFactory.Options().apply { inSampleSize = 1 }
+                        val raw = BitmapFactory.decodeStream(stream, null, options)
+                        if (raw != null) {
+                            val cleanHiRes = scaleToHighRes(raw)
+                            put(appContext, pageUrl, cleanHiRes)
+                            if (onDone != null) {
+                                mainHandler.post(onDone)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Silently ignore network failures
+            } finally {
+                conn?.disconnect()
+            }
+        }
+    }
+
+    /**
+     * Fallback: capture clean, high-resolution snapshot directly from active WebView if visible.
+     */
+    fun captureFromWebView(context: Context, pageUrl: String, webView: WebView, onDone: (() -> Unit)? = null) {
+        if (pageUrl.isBlank() || webView.width <= 0 || webView.height <= 0) return
+        val appContext = context.applicationContext
+        try {
+            val targetW = webView.width.coerceAtMost(MAX_WIDTH)
+            val targetH = (targetW * webView.height) / webView.width
+            val bitmap = Bitmap.createBitmap(targetW, targetH.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.scale(targetW.toFloat() / webView.width, targetH.toFloat() / webView.height)
+            webView.draw(canvas)
+
+            workerExecutor.execute {
+                put(appContext, pageUrl, bitmap)
+                if (onDone != null) {
+                    mainHandler.post(onDone)
+                }
+            }
+        } catch (_: Throwable) {
+            // Ignore capture failures (e.g. destroyed view)
+        }
+    }
+
+    private fun getDiskDir(context: Context): File = File(context.applicationContext.cacheDir, DISK_SUBDIR)
+}

@@ -26,27 +26,47 @@ object BrowserPreferences {
     const val DEFAULT_LAST_TITLE = "YouTube TV"
     const val DEFAULT_ZOOM_LEVEL = 115
 
+    /**
+     * Process-singleton SharedPreferences reference.
+     * Eliminates repeated file opens and legacy-migration checks on every preference read.
+     * Initialized once on first access via getPrefs(); safe because ApplicationContext is stable.
+     */
+    @Volatile
+    private var cachedPrefs: SharedPreferences? = null
+
     private fun getPrefs(context: Context): SharedPreferences {
-        val appCtx = context.applicationContext
-        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        // Migrate legacy preferences seamlessly if needed
-        val legacy = appCtx.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
-        if (legacy.all.isNotEmpty() && prefs.all.isEmpty()) {
-            val editor = prefs.edit()
-            legacy.all.forEach { (key, value) ->
-                when (value) {
-                    is Boolean -> editor.putBoolean(key, value)
-                    is Int -> editor.putInt(key, value)
-                    is Long -> editor.putLong(key, value)
-                    is Float -> editor.putFloat(key, value)
-                    is String -> editor.putString(key, value)
-                    is Set<*> -> @Suppress("UNCHECKED_CAST") editor.putStringSet(key, value as Set<String>)
+        cachedPrefs?.let { return it }
+        synchronized(this) {
+            cachedPrefs?.let { return it }
+            val appCtx = context.applicationContext
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            // Migrate legacy preferences once (only if new prefs are empty and legacy has data)
+            val legacy = appCtx.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+            if (legacy.all.isNotEmpty() && prefs.all.isEmpty()) {
+                val editor = prefs.edit()
+                legacy.all.forEach { (key, value) ->
+                    when (value) {
+                        is Boolean -> editor.putBoolean(key, value)
+                        is Int -> editor.putInt(key, value)
+                        is Long -> editor.putLong(key, value)
+                        is Float -> editor.putFloat(key, value)
+                        is String -> editor.putString(key, value)
+                        is Set<*> -> @Suppress("UNCHECKED_CAST") editor.putStringSet(key, value as Set<String>)
+                    }
                 }
+                editor.apply()
             }
-            editor.apply()
+            cachedPrefs = prefs
+            return prefs
         }
-        return prefs
     }
+
+    /**
+     * In-memory bookmark URL cache for O(1) isBookmarked() lookups.
+     * Invalidated whenever bookmarks are written (addBookmark / removeBookmark / saveBookmarks).
+     */
+    @Volatile
+    private var bookmarkUrlCache: Set<String>? = null
 
     fun getZoomLevel(context: Context): Int {
         return getPrefs(context).getInt(KEY_ZOOM_LEVEL, DEFAULT_ZOOM_LEVEL)
@@ -112,16 +132,26 @@ object BrowserPreferences {
 
     // --- Last Visited Page Management ---
 
+    /** In-memory last-visited cache to avoid repeated SharedPreferences disk reads on Home screen loads. */
+    @Volatile private var cachedLastUrl: String? = null
+    @Volatile private var cachedLastTitle: String? = null
+
     fun getLastVisitedUrl(context: Context): String {
-        return getPrefs(context).getString(KEY_LAST_VISITED_URL, DEFAULT_LAST_URL) ?: DEFAULT_LAST_URL
+        cachedLastUrl?.let { return it }
+        return (getPrefs(context).getString(KEY_LAST_VISITED_URL, DEFAULT_LAST_URL) ?: DEFAULT_LAST_URL)
+            .also { cachedLastUrl = it }
     }
 
     fun getLastVisitedTitle(context: Context): String {
-        return getPrefs(context).getString(KEY_LAST_VISITED_TITLE, DEFAULT_LAST_TITLE) ?: DEFAULT_LAST_TITLE
+        cachedLastTitle?.let { return it }
+        return (getPrefs(context).getString(KEY_LAST_VISITED_TITLE, DEFAULT_LAST_TITLE) ?: DEFAULT_LAST_TITLE)
+            .also { cachedLastTitle = it }
     }
 
     fun setLastVisited(context: Context, url: String, title: String) {
         if (url.isBlank() || url == "about:blank") return
+        cachedLastUrl = url
+        cachedLastTitle = title
         getPrefs(context).edit()
             .putString(KEY_LAST_VISITED_URL, url)
             .putString(KEY_LAST_VISITED_TITLE, title)
@@ -156,6 +186,7 @@ object BrowserPreferences {
     }
 
     fun saveBookmarks(context: Context, bookmarks: List<Bookmark>) {
+        bookmarkUrlCache = null // Invalidate URL cache on any write
         val array = JSONArray()
         for (bm in bookmarks) {
             array.put(bm.toJson())
@@ -195,10 +226,127 @@ object BrowserPreferences {
         return removed
     }
 
+    /**
+     * O(1) bookmark existence check using an in-memory URL set cache.
+     * The cache is invalidated whenever bookmarks are written (saveBookmarks).
+     * This avoids JSON parsing the full bookmark array on every page navigation event.
+     */
     fun isBookmarked(context: Context, url: String?): Boolean {
         if (url.isNullOrBlank() || url == "about:blank") return false
+        val cleanUrl = url.trim().lowercase()
+        val cache = bookmarkUrlCache ?: getBookmarks(context)
+            .map { it.url.trim().lowercase() }
+            .toHashSet()
+            .also { bookmarkUrlCache = it }
+        return cache.contains(cleanUrl)
+    }
+
+    // --- Browsing History Management ---
+
+    private const val KEY_HISTORY = "pref_history_json"
+    private const val MAX_HISTORY_ITEMS = 60
+
+    fun getHistory(context: Context): List<HistoryItem> {
+        val raw = getPrefs(context).getString(KEY_HISTORY, null) ?: return emptyList()
+        val list = mutableListOf<HistoryItem>()
+        try {
+            val jsonArray = JSONArray(raw)
+            for (i in 0 until jsonArray.length()) {
+                val item = HistoryItem.fromJson(jsonArray.getJSONObject(i))
+                if (item.url.isNotBlank()) list.add(item)
+            }
+        } catch (_: Exception) {}
+        return list
+    }
+
+    fun addHistory(context: Context, url: String, title: String) {
+        if (url.isBlank() || url == "about:blank" || url.startsWith("data:") || url.startsWith("javascript:")) return
+        val current = getHistory(context).toMutableList()
         val cleanUrl = url.trim()
-        return getBookmarks(context).any { it.url.equals(cleanUrl, ignoreCase = true) }
+        val cleanTitle = if (title.isBlank() || title == url) extractHostOrTitle(cleanUrl) else title.trim()
+        current.removeAll { it.url.equals(cleanUrl, ignoreCase = true) }
+        current.add(0, HistoryItem(url = cleanUrl, title = cleanTitle))
+        if (current.size > MAX_HISTORY_ITEMS) {
+            current.subList(MAX_HISTORY_ITEMS, current.size).clear()
+        }
+        val array = JSONArray()
+        current.forEach { array.put(it.toJson()) }
+        getPrefs(context).edit().putString(KEY_HISTORY, array.toString()).apply()
+    }
+
+    fun removeHistoryItem(context: Context, id: String) {
+        val current = getHistory(context).filterNot { it.id == id }
+        val array = JSONArray()
+        current.forEach { array.put(it.toJson()) }
+        getPrefs(context).edit().putString(KEY_HISTORY, array.toString()).apply()
+    }
+
+    fun clearHistory(context: Context) {
+        getPrefs(context).edit().remove(KEY_HISTORY).apply()
+    }
+
+    // --- Browser Tabs Management ---
+
+    private const val KEY_TABS = "pref_tabs_json"
+
+    fun getTabs(context: Context): List<TabSession> {
+        val raw = getPrefs(context).getString(KEY_TABS, null)
+        if (raw.isNullOrBlank()) {
+            val lastUrl = getLastVisitedUrl(context)
+            val lastTitle = getLastVisitedTitle(context)
+            return listOf(TabSession(url = lastUrl, title = lastTitle, isActive = true))
+        }
+        val list = mutableListOf<TabSession>()
+        try {
+            val jsonArray = JSONArray(raw)
+            for (i in 0 until jsonArray.length()) {
+                list.add(TabSession.fromJson(jsonArray.getJSONObject(i)))
+            }
+        } catch (_: Exception) {}
+        return if (list.isEmpty()) {
+            listOf(TabSession(url = getLastVisitedUrl(context), title = getLastVisitedTitle(context), isActive = true))
+        } else list
+    }
+
+    fun saveTabs(context: Context, tabs: List<TabSession>) {
+        val array = JSONArray()
+        tabs.forEach { array.put(it.toJson()) }
+        getPrefs(context).edit().putString(KEY_TABS, array.toString()).apply()
+    }
+
+    fun addTab(context: Context, url: String, title: String): TabSession {
+        val current = getTabs(context).map { it.copy(isActive = false) }.toMutableList()
+        val newTab = TabSession(url = url, title = title.ifBlank { "New Tab" }, isActive = true)
+        current.add(newTab)
+        saveTabs(context, current)
+        return newTab
+    }
+
+    fun closeTab(context: Context, tabId: String): List<TabSession> {
+        val current = getTabs(context).toMutableList()
+        val index = current.indexOfFirst { it.id == tabId }
+        if (index != -1) {
+            val removedWasActive = current[index].isActive
+            current.removeAt(index)
+            if (removedWasActive && current.isNotEmpty()) {
+                val nextActive = current.getOrNull(index.coerceAtMost(current.size - 1)) ?: current.first()
+                val nextIdx = current.indexOf(nextActive)
+                if (nextIdx != -1) {
+                    current[nextIdx] = nextActive.copy(isActive = true)
+                }
+            }
+        }
+        if (current.isEmpty()) {
+            current.add(TabSession(url = DEFAULT_LAST_URL, title = DEFAULT_LAST_TITLE, isActive = true))
+        }
+        saveTabs(context, current)
+        return current
+    }
+
+    fun setActiveTab(context: Context, tabId: String): TabSession? {
+        val current = getTabs(context).map { it.copy(isActive = it.id == tabId) }
+        saveTabs(context, current)
+        return current.firstOrNull { it.id == tabId }
     }
 
     private fun extractHostOrTitle(url: String): String {

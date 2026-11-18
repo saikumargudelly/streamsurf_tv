@@ -18,7 +18,9 @@ object NextDnsController {
 
     private var proxyServer: NextDnsProxyServer? = null
     private var activeResolver: NextDnsResolver? = null
-    private val testExecutor = Executors.newSingleThreadExecutor()
+    private val testExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "NextDns-Test").also { it.isDaemon = true }
+    }
 
     @Volatile
     var isActive: Boolean = false
@@ -68,11 +70,6 @@ object NextDnsController {
                 .addDirect() // fallback to direct if proxy fails
                 .build()
 
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-                Log.w(TAG, "WebViewFeature.PROXY_OVERRIDE is not supported on this device")
-                return false
-            }
-
             ProxyController.getInstance().setProxyOverride(
                 proxyConfig,
                 { r -> r.run() },
@@ -112,11 +109,15 @@ object NextDnsController {
 
     /**
      * Tests connectivity to the user's configured NextDNS endpoint asynchronously.
+     * If [dohUrlOverride] is provided, that URL is tested instead of the saved profile.
+     * This allows testing an unsaved profile from the settings dialog without side effects.
      */
-    fun testConnection(context: Context, onResult: (NextDnsTestResult) -> Unit) {
+    fun testConnection(context: Context, dohUrlOverride: String? = null, onResult: (NextDnsTestResult) -> Unit) {
         testExecutor.submit {
-            val input = BrowserPreferences.getNextDnsInput(context)
-            val dohUrl = NextDnsConfig.buildDoHUrl(input)
+            val dohUrl = dohUrlOverride ?: run {
+                val input = BrowserPreferences.getNextDnsInput(context)
+                NextDnsConfig.buildDoHUrl(input)
+            }
             val testResolver = NextDnsResolver(dohUrl)
             val result = testResolver.testConnection()
             onResult(result)

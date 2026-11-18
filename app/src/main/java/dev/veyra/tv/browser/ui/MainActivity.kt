@@ -1,4 +1,4 @@
-package dev.veyra.tv.browser.ui
+ package dev.veyra.tv.browser.ui
 
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -19,9 +19,16 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.provider.Settings
+import android.graphics.Color
+import android.graphics.Typeface
+import android.text.TextUtils
+import android.view.Gravity
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -40,6 +47,9 @@ import dev.veyra.tv.browser.security.SecurityPolicy
 import dev.veyra.tv.browser.storage.Bookmark
 import dev.veyra.tv.browser.storage.BrowserPreferences
 import dev.veyra.tv.browser.storage.FaviconCache
+import dev.veyra.tv.browser.storage.HeroThumbnailCache
+import dev.veyra.tv.browser.storage.HistoryItem
+import dev.veyra.tv.browser.storage.TabSession
 import dev.veyra.tv.browser.ui.ott.OttPlatformRegistry
 
 /**
@@ -88,7 +98,8 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        window.setFormat(PixelFormat.RGBA_8888)
+        // Modern Android TV renders RGBA_8888 by default; keep window background dark obsidian
+        window.setBackgroundDrawableResource(android.R.color.black)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         setupController()
@@ -117,7 +128,6 @@ class MainActivity : AppCompatActivity() {
             horizontalShelvesProvider = {
                 listOf(
                     binding.scrollShelfStreaming,
-                    binding.scrollShelfRecent,
                     binding.scrollShelfBookmarks
                 )
             }
@@ -172,6 +182,10 @@ class MainActivity : AppCompatActivity() {
             onTitleReceivedCallback = { title ->
                 if (!title.isNullOrEmpty() && binding.browserContainer.visibility == View.VISIBLE) {
                     binding.tvCurrentUrl.text = title
+                    val currentUrl = controller.webView?.url
+                    if (!currentUrl.isNullOrBlank()) {
+                        updateLastVisited(currentUrl, title)
+                    }
                 }
             },
             onFullscreenStateChanged = { isFullscreen ->
@@ -206,8 +220,8 @@ class MainActivity : AppCompatActivity() {
                 updateToolbarNavigationState()
                 controller.applyZoom()
                 updateBookmarkButtonState(url)
+                updateLastVisited(url, controller.webView?.title)
             },
-
             onSslErrorCallback = { url, error ->
                 showSslWarningDialog(url, error)
             },
@@ -218,7 +232,11 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Page stopped responding due to system memory or decoder limits.", Toast.LENGTH_LONG).show()
                 }
             },
-            isDesktopModeSupplier = { controller.isDesktopMode }
+            isDesktopModeSupplier = { controller.isDesktopMode },
+            onHistoryUpdatedCallback = { url ->
+                updateToolbarNavigationState()
+                updateLastVisited(url, controller.webView?.title)
+            }
         )
 
         controller.initializeWebView(webViewClient, webChromeClient)
@@ -271,6 +289,12 @@ class MainActivity : AppCompatActivity() {
                 binding.homeContainer.smoothScrollTo(0, 0)
             }
         }
+        binding.btnGo.setOnFocusChangeListener { _, hasFocus ->
+            binding.searchBarLayout.isActivated = hasFocus || binding.inputUrlOrSearch.hasFocus() || binding.btnClearSearch.hasFocus()
+        }
+        binding.btnClearSearch.setOnFocusChangeListener { _, hasFocus ->
+            binding.searchBarLayout.isActivated = hasFocus || binding.inputUrlOrSearch.hasFocus() || binding.btnGo.hasFocus()
+        }
 
         // Clear Search text action
         binding.btnClearSearch.setOnClickListener {
@@ -278,28 +302,64 @@ class MainActivity : AppCompatActivity() {
             binding.inputUrlOrSearch.requestFocus()
         }
 
-        // Top Bar Action Buttons
-        binding.btnTopShield.setOnClickListener {
-            toggleShield()
-        }
-
         binding.btnTopTheme.setOnClickListener {
             Toast.makeText(this, "StreamSurf TV Obsidian Theme active", Toast.LENGTH_SHORT).show()
         }
 
-        // Hero Continue Card: Dynamic Resume & Open new tab
-        updateHeroCard()
-        binding.cardHeroContinue.setOnClickListener {
-            loadWebPage(BrowserPreferences.getLastVisitedUrl(this))
+        // Top Navigation Category Pills (Home, Streaming, Bookmarks, History, Tabs)
+        binding.btnNavPillHome.setOnClickListener {
+            showHomePage()
         }
+        binding.btnNavPillStreaming.setOnClickListener {
+            showHomePage()
+            selectNavPill(binding.btnNavPillStreaming)
+            binding.homeContainer.smoothScrollTo(0, binding.scrollShelfStreaming.top - 20)
+            binding.tileYoutube.requestFocus()
+        }
+        binding.btnNavPillBookmarks.setOnClickListener {
+            showHomePage()
+            selectNavPill(binding.btnNavPillBookmarks)
+            if (binding.scrollShelfBookmarks.visibility == View.VISIBLE) {
+                binding.homeContainer.smoothScrollTo(0, binding.scrollShelfBookmarks.top - 20)
+                binding.containerBookmarks.getChildAt(0)?.requestFocus()
+            } else {
+                showBookmarksDialog()
+            }
+        }
+        binding.btnNavPillHistory.setOnClickListener {
+            showHistoryPage()
+        }
+        binding.btnNavPillTabs.setOnClickListener {
+            showTabsPage()
+        }
+
+        // Top Search Action Button: Toggles expandable search bar
+        binding.btnTopSearch.setOnClickListener {
+            val isCurrentlyVisible = binding.searchBarLayout.visibility == View.VISIBLE
+            binding.searchBarLayout.visibility = if (isCurrentlyVisible) View.GONE else View.VISIBLE
+            updateDpadFocusGraph()
+            if (!isCurrentlyVisible) {
+                binding.inputUrlOrSearch.requestFocus()
+            }
+        }
+
+        // Hero Continue Card: Dynamic Resume & Open new tab (crisp high-resolution thumbnail, no blur)
+        updateHeroCard()
+        binding.cardHeroContinue.isFocusable = false
         binding.btnHeroResume.setOnClickListener {
-            loadWebPage(BrowserPreferences.getLastVisitedUrl(this))
+            val lastUrl = BrowserPreferences.getLastVisitedUrl(this)
+            loadWebPage(lastUrl)
+            controller.webView?.post {
+                controller.webView?.requestFocus()
+            }
         }
         binding.btnHeroNewTab.setOnClickListener {
+            binding.searchBarLayout.visibility = View.VISIBLE
+            updateDpadFocusGraph()
             binding.inputUrlOrSearch.requestFocus()
         }
 
-        // 2x2 Quick Control Grid
+        // Top Horizontal Quick Control Buttons
         binding.btnTileShield.setOnClickListener {
             toggleShield()
         }
@@ -330,14 +390,6 @@ class MainActivity : AppCompatActivity() {
         binding.tileAppleTv.setOnClickListener { loadWebPage("https://tv.apple.com") }
         binding.tileAddShortcut.setOnClickListener { showBookmarksDialog() }
 
-        // Recent and Pinned Shelf Websites
-        binding.tileRecentWiki.setOnClickListener { loadWebPage("https://www.wikipedia.org") }
-        binding.tileRecentHN.setOnClickListener { loadWebPage("https://news.ycombinator.com") }
-        binding.tileRecentGithub.setOnClickListener { loadWebPage("https://github.com") }
-        binding.tileRecentCricbuzz.setOnClickListener { loadWebPage("https://www.cricbuzz.com") }
-        binding.tileRecentBbc.setOnClickListener { loadWebPage("https://www.bbc.com/news") }
-        binding.tileRecentEspn.setOnClickListener { loadWebPage("https://www.espn.com") }
-
         // Attach SmartTube GPU-Accelerated Focus Motion to All Shelves & Elements
         val streamingTiles = listOf(
             binding.tileYoutube,
@@ -347,8 +399,7 @@ class MainActivity : AppCompatActivity() {
             binding.tileSonyLiv,
             binding.tileZee5,
             binding.tileJioCinema,
-            binding.tileAppleTv,
-            binding.tileAddShortcut
+            binding.tileAppleTv
         )
         streamingTiles.forEach { tile ->
             TvMotionHelper.attachTvFocusAnimation(
@@ -358,44 +409,153 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        val recentTiles = listOf(
-            binding.tileRecentWiki,
-            binding.tileRecentHN,
-            binding.tileRecentGithub,
-            binding.tileRecentCricbuzz,
-            binding.tileRecentBbc,
-            binding.tileRecentEspn
-        )
-        recentTiles.forEach { tile ->
-            TvMotionHelper.attachTvFocusAnimation(
-                tile,
-                parentHorizontalScroll = binding.scrollShelfRecent,
-                parentVerticalScroll = binding.homeContainer
-            )
-        }
+        updateDpadFocusGraph()
 
-        // Attach focus motion to Hero Card, Control Grid, and Header elements
-        TvMotionHelper.attachTvFocusAnimation(binding.btnHeroResume, scaleFactor = 1.05f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnHeroNewTab, scaleFactor = 1.05f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTileShield, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTilePointer, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTileDns, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTileSignInCode, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTopShield, scaleFactor = 1.06f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTopTheme, scaleFactor = 1.06f, parentVerticalScroll = binding.homeContainer)
+        // Attach focus motion to Nav Pills, Hero Card, Control Icons, and Header elements
+        listOf(
+            binding.btnNavPillHome,
+            binding.btnNavPillStreaming,
+            binding.btnNavPillBookmarks,
+            binding.btnNavPillHistory,
+            binding.btnNavPillTabs
+        ).forEach { pill ->
+            TvMotionHelper.attachTvFocusAnimation(pill, scaleFactor = 1.05f, parentVerticalScroll = binding.homeContainer)
+        }
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTopSearch, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnHeroResume, scaleFactor = 1.05f, elevationDp = 0f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnHeroNewTab, scaleFactor = 1.05f, elevationDp = 0f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTileShield, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTilePointer, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTileDns, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
         TvMotionHelper.attachTvFocusAnimation(binding.btnGo, scaleFactor = 1.06f, parentVerticalScroll = binding.homeContainer)
         TvMotionHelper.attachTvFocusAnimation(binding.btnClearSearch, scaleFactor = 1.06f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.searchBarLayout, scaleFactor = 1.02f, parentVerticalScroll = binding.homeContainer)
 
+        selectNavPill(binding.btnNavPillHome)
         updateShieldStatusUI(ContentBlocker.isEnabled)
         updateNextDnsStatusUI()
         updatePointerStatusUI(pointerController.isPointerModeActive)
         refreshBookmarksShelf()
+        binding.homeContainer.scrollTo(0, 0)
         if (!pointerController.isPointerModeActive) {
-            binding.tileYoutube.post {
-                binding.tileYoutube.requestFocus()
+            binding.btnHeroResume.post {
+                if (isFinishing || isDestroyed) return@post
+                if (binding.homeContainer.visibility == View.VISIBLE && binding.btnHeroResume.visibility == View.VISIBLE) {
+                    binding.homeContainer.scrollTo(0, 0)
+                    binding.btnHeroResume.requestFocus()
+                }
             }
         }
+    }
+
+    private fun selectNavPill(selected: android.widget.TextView) {
+        listOf(
+            binding.btnNavPillHome,
+            binding.btnNavPillStreaming,
+            binding.btnNavPillBookmarks,
+            binding.btnNavPillHistory,
+            binding.btnNavPillTabs
+        ).forEach { pill ->
+            pill.isSelected = (pill == selected)
+        }
+    }
+
+    private fun updateDpadFocusGraph() {
+        val searchVisible = binding.searchBarLayout.visibility == View.VISIBLE
+        if (searchVisible) {
+            binding.btnTopSearch.nextFocusDownId = R.id.inputUrlOrSearch
+            binding.btnNavPillHome.nextFocusDownId = R.id.inputUrlOrSearch
+            binding.btnNavPillStreaming.nextFocusDownId = R.id.inputUrlOrSearch
+            binding.btnNavPillBookmarks.nextFocusDownId = R.id.inputUrlOrSearch
+            binding.btnNavPillHistory.nextFocusDownId = R.id.inputUrlOrSearch
+            binding.btnNavPillTabs.nextFocusDownId = R.id.inputUrlOrSearch
+            binding.btnTileShield.nextFocusDownId = R.id.inputUrlOrSearch
+            binding.btnTilePointer.nextFocusDownId = R.id.inputUrlOrSearch
+            binding.btnTileDns.nextFocusDownId = R.id.inputUrlOrSearch
+
+            binding.inputUrlOrSearch.nextFocusUpId = R.id.btnTopSearch
+            binding.inputUrlOrSearch.nextFocusDownId = R.id.btnHeroResume
+            binding.btnClearSearch.nextFocusUpId = R.id.btnTopSearch
+            binding.btnClearSearch.nextFocusDownId = R.id.btnHeroResume
+            binding.btnGo.nextFocusUpId = R.id.btnTopSearch
+            binding.btnGo.nextFocusDownId = R.id.btnHeroResume
+
+            binding.btnHeroResume.nextFocusUpId = R.id.inputUrlOrSearch
+            binding.btnHeroNewTab.nextFocusUpId = R.id.inputUrlOrSearch
+        } else if (binding.layoutHistoryPage.visibility == View.VISIBLE) {
+            binding.btnNavPillHome.nextFocusDownId = R.id.btnClearHistory
+            binding.btnNavPillStreaming.nextFocusDownId = R.id.btnClearHistory
+            binding.btnNavPillBookmarks.nextFocusDownId = R.id.btnClearHistory
+            binding.btnNavPillHistory.nextFocusDownId = R.id.btnClearHistory
+            binding.btnNavPillTabs.nextFocusDownId = R.id.btnClearHistory
+            binding.btnTopSearch.nextFocusDownId = R.id.btnClearHistory
+            binding.btnTileShield.nextFocusDownId = R.id.btnClearHistory
+            binding.btnTilePointer.nextFocusDownId = R.id.btnClearHistory
+            binding.btnTileDns.nextFocusDownId = R.id.btnClearHistory
+
+            binding.btnClearHistory.nextFocusUpId = R.id.btnNavPillHistory
+        } else if (binding.layoutTabsPage.visibility == View.VISIBLE) {
+            binding.btnNavPillHome.nextFocusDownId = R.id.btnTabsNewTab
+            binding.btnNavPillStreaming.nextFocusDownId = R.id.btnTabsNewTab
+            binding.btnNavPillBookmarks.nextFocusDownId = R.id.btnTabsNewTab
+            binding.btnNavPillHistory.nextFocusDownId = R.id.btnTabsNewTab
+            binding.btnNavPillTabs.nextFocusDownId = R.id.btnTabsNewTab
+            binding.btnTopSearch.nextFocusDownId = R.id.btnTabsNewTab
+            binding.btnTileShield.nextFocusDownId = R.id.btnTabsNewTab
+            binding.btnTilePointer.nextFocusDownId = R.id.btnTabsNewTab
+            binding.btnTileDns.nextFocusDownId = R.id.btnTabsNewTab
+
+            binding.btnTabsNewTab.nextFocusUpId = R.id.btnNavPillTabs
+            binding.btnTabsCloseAll.nextFocusUpId = R.id.btnNavPillTabs
+            binding.btnTabsNewTab.nextFocusRightId = R.id.btnTabsCloseAll
+            binding.btnTabsCloseAll.nextFocusLeftId = R.id.btnTabsNewTab
+        } else {
+            binding.btnNavPillHome.nextFocusDownId = R.id.btnHeroResume
+            binding.btnNavPillStreaming.nextFocusDownId = R.id.btnHeroResume
+            binding.btnNavPillBookmarks.nextFocusDownId = R.id.btnHeroResume
+            binding.btnNavPillHistory.nextFocusDownId = R.id.btnHeroResume
+            binding.btnNavPillTabs.nextFocusDownId = R.id.btnHeroResume
+            binding.btnTopSearch.nextFocusDownId = R.id.btnHeroResume
+            binding.btnTileShield.nextFocusDownId = R.id.btnHeroResume
+            binding.btnTilePointer.nextFocusDownId = R.id.btnHeroResume
+            binding.btnTileDns.nextFocusDownId = R.id.btnHeroResume
+
+            binding.btnHeroResume.nextFocusUpId = R.id.btnNavPillHome
+            binding.btnHeroNewTab.nextFocusUpId = R.id.btnTopSearch
+        }
+
+        binding.btnNavPillHome.nextFocusRightId = R.id.btnNavPillStreaming
+        binding.btnNavPillStreaming.nextFocusLeftId = R.id.btnNavPillHome
+        binding.btnNavPillStreaming.nextFocusRightId = R.id.btnNavPillBookmarks
+        binding.btnNavPillBookmarks.nextFocusLeftId = R.id.btnNavPillStreaming
+        binding.btnNavPillBookmarks.nextFocusRightId = R.id.btnNavPillHistory
+        binding.btnNavPillHistory.nextFocusLeftId = R.id.btnNavPillBookmarks
+        binding.btnNavPillHistory.nextFocusRightId = R.id.btnNavPillTabs
+        binding.btnNavPillTabs.nextFocusLeftId = R.id.btnNavPillHistory
+        binding.btnNavPillTabs.nextFocusRightId = R.id.btnTopSearch
+
+        binding.btnTopSearch.nextFocusLeftId = R.id.btnNavPillTabs
+        binding.btnTopSearch.nextFocusRightId = R.id.btnTileShield
+        binding.btnTileShield.nextFocusLeftId = R.id.btnTopSearch
+        binding.btnTileShield.nextFocusRightId = R.id.btnTilePointer
+        binding.btnTilePointer.nextFocusLeftId = R.id.btnTileShield
+        binding.btnTilePointer.nextFocusRightId = R.id.btnTileDns
+        binding.btnTileDns.nextFocusLeftId = R.id.btnTilePointer
+
+        binding.btnHeroResume.nextFocusRightId = R.id.btnHeroNewTab
+        binding.btnHeroNewTab.nextFocusLeftId = R.id.btnHeroResume
+        binding.btnHeroResume.nextFocusDownId = R.id.tileYoutube
+        binding.btnHeroNewTab.nextFocusDownId = R.id.tileYoutube
+
+        listOf(
+            binding.tileYoutube,
+            binding.tilePrime,
+            binding.tileHotstar,
+            binding.tileNetflix,
+            binding.tileSonyLiv,
+            binding.tileZee5,
+            binding.tileJioCinema,
+            binding.tileAppleTv
+        ).forEach { it.nextFocusUpId = R.id.btnHeroResume }
     }
 
     private fun setupToolbarActions() {
@@ -423,17 +583,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnNavPointer.setOnClickListener {
-            val active = pointerController.togglePointerMode()
-            updatePointerStatusUI(active)
-            val message = if (active) {
-                "Virtual Pointer: ON (Move with D-pad, OK to click anywhere)"
-            } else {
-                "Virtual Pointer: OFF (Remote Focus Mode)"
-            }
-            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-            if (!active) {
-                controller.webView?.requestFocus()
-            }
+            togglePointerMode()
         }
 
         binding.btnNavDesktop.isSelected = controller.isDesktopMode
@@ -477,12 +627,7 @@ class MainActivity : AppCompatActivity() {
 
         // In-App Ad & Tracker Blocker Shield Toggle
         binding.btnNavShield.setOnClickListener {
-            val enabled = !ContentBlocker.isEnabled
-            ContentBlocker.isEnabled = enabled
-            BrowserPreferences.setContentBlockerEnabled(this, enabled)
-            updateShieldStatusUI(enabled)
-            val msg = if (enabled) "Ad & Tracker Shield: ACTIVE" else "Ad & Tracker Shield: PAUSED"
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            toggleShield()
         }
 
         // NextDNS Configuration Action
@@ -505,8 +650,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.tvCurrentUrl.setOnClickListener {
-            showHomeScreen()
-            binding.inputUrlOrSearch.requestFocus()
+            showEditUrlDialog()
         }
 
         // Attach smooth focus pulse animations to toolbar buttons
@@ -584,6 +728,63 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showEditUrlDialog() {
+        val currentUrl = controller.webView?.url ?: ""
+        val input = EditText(this).apply {
+            setText(currentUrl)
+            setSingleLine(true)
+            selectAll()
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            hint = "Enter website URL or search term..."
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_search_capsule_bar)
+            setPadding(32, 24, 32, 24)
+            imeOptions = EditorInfo.IME_ACTION_GO
+        }
+
+        val container = FrameLayout(this).apply {
+            setPadding(40, 20, 40, 10)
+            addView(input)
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Navigate or Search")
+            .setView(container)
+            .setPositiveButton("Go") { d, _ ->
+                val query = input.text.toString().trim()
+                if (query.isNotEmpty()) {
+                    loadWebPage(query)
+                }
+                d.dismiss()
+            }
+            .setNegativeButton("Cancel") { d, _ ->
+                d.dismiss()
+                if (binding.browserContainer.visibility == View.VISIBLE) {
+                    controller.webView?.requestFocus()
+                }
+            }
+            .create()
+
+        input.setOnEditorActionListener { _, actionId, event ->
+            if (actionId == EditorInfo.IME_ACTION_GO ||
+                (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+            ) {
+                val query = input.text.toString().trim()
+                if (query.isNotEmpty()) {
+                    dialog.dismiss()
+                    loadWebPage(query)
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        }
+
+        dialog.show()
+    }
+
     private fun isTvAppUrl(url: String): Boolean {
         val lower = url.lowercase()
         return lower.contains("youtube.com/tv") ||
@@ -611,8 +812,17 @@ class MainActivity : AppCompatActivity() {
             resolved.contains("disney", ignoreCase = true) -> "Disney+"
             else -> UrlHandler.extractHost(resolved)
         }
-        BrowserPreferences.setLastVisited(this, resolved, hostTitle)
-        updateHeroCard()
+        updateLastVisited(resolved, hostTitle)
+
+        // Sync tab state
+        val tabs = BrowserPreferences.getTabs(this)
+        val activeTab = tabs.firstOrNull { it.isActive }
+        if (activeTab != null) {
+            val updated = tabs.map { if (it.id == activeTab.id) it.copy(url = resolved, title = hostTitle) else it }
+            BrowserPreferences.saveTabs(this, updated)
+        } else {
+            BrowserPreferences.addTab(this, resolved, hostTitle)
+        }
 
         // For 10-foot TV interfaces, default to Remote Focus Mode so TV remotes navigate natively
         if (isTvAppUrl(resolved)) {
@@ -621,51 +831,256 @@ class MainActivity : AppCompatActivity() {
         }
 
         controller.onResume()
-        controller.loadUrl(resolved)
+        if (controller.webView?.url != resolved) {
+            controller.loadUrl(resolved)
+        }
 
-        // Keep header address bar visible and focused on open so user sees browser address bar
-        showNavToolbar()
-        binding.tvCurrentUrl.requestFocus()
+        // For TV apps (YouTube TV, etc.), hide the toolbar and transfer focus to the web content
+        // so remote control OK/D-pad interacts directly with the TV UI (profiles, videos, player)
+        // instead of triggering address bar clicks.
+        if (isTvAppUrl(resolved)) {
+            hideNavToolbar()
+            binding.tvCurrentUrl.clearFocus()
+            controller.webView?.requestFocus()
+        } else {
+            showNavToolbar()
+            controller.webView?.requestFocus()
+        }
     }
 
     fun showHomeScreen() {
+        val currentUrl = controller.webView?.url
+        if (!currentUrl.isNullOrBlank()) {
+            controller.webView?.let { wv ->
+                if (HeroThumbnailCache.get(this, currentUrl) == null) {
+                    HeroThumbnailCache.captureFromWebView(this, currentUrl, wv) {
+                        updateHeroCard()
+                    }
+                }
+            }
+            updateLastVisited(currentUrl, controller.webView?.title)
+        }
         tvContentNavDepth = 0
         binding.browserContainer.visibility = View.GONE
         binding.fullscreenContainer.visibility = View.GONE
         binding.homeContainer.visibility = View.VISIBLE
+        showHomePage()
         controller.onPause()
         updateShieldStatusUI(ContentBlocker.isEnabled)
         updatePointerStatusUI(pointerController.isPointerModeActive)
         updateHeroCard()
         refreshBookmarksShelf()
         if (!pointerController.isPointerModeActive) {
-            binding.tileYoutube.requestFocus()
+            binding.btnHeroResume.requestFocus()
         }
         showNavToolbar()
+    }
+
+    private fun updateLastVisited(url: String?, title: String?) {
+        if (url.isNullOrBlank() || url == "about:blank" || url.startsWith("data:") || url.startsWith("javascript:")) {
+            return
+        }
+
+        val displayTitle = title?.takeIf { it.isNotBlank() } ?: UrlHandler.extractDisplayHost(url)
+
+        // Record entry in browsing history
+        BrowserPreferences.addHistory(this, url, displayTitle)
+
+        // If we already saved a specific video/content URL for this domain,
+        // don't overwrite it with the site's bare root home page when backing out.
+        val currentSaved = BrowserPreferences.getLastVisitedUrl(this)
+        val isHome = isSiteHomePage(url)
+        if (isHome && !isSiteHomePage(currentSaved) && isSameDomain(url, currentSaved)) {
+            return
+        }
+
+        BrowserPreferences.setLastVisited(this, url, displayTitle)
+        binding.homeContainer.post { updateHeroCard() }
+
+        // Fetch and cache program/video thumbnail if not already present
+        if (HeroThumbnailCache.get(this, url) == null) {
+            val ytId = extractYouTubeVideoId(url)
+            if (ytId != null) {
+                HeroThumbnailCache.fetchAndCache(this, url, "https://img.youtube.com/vi/$ytId/hqdefault.jpg") {
+                    updateHeroCard()
+                }
+            } else {
+                extractAndCachePageThumbnail(url)
+                handler.postDelayed({ extractAndCachePageThumbnail(url) }, 1500)
+            }
+        }
+    }
+
+    private fun extractAndCachePageThumbnail(pageUrl: String) {
+        val js = """
+            (function() {
+                var m = document.querySelector('meta[property="og:image"], meta[name="twitter:image"], meta[name="twitter:image:src"], link[rel="image_src"]');
+                if (m && m.content && !m.content.includes('logo') && !m.content.includes('icon')) return m.content;
+                var v = document.querySelector('video');
+                if (v && v.poster) return v.poster;
+                var selectors = [
+                    'img[src*="image/upload"]', 'img[src*="horizontal"]', 'img[src*="banner"]', 'img[src*="poster"]',
+                    'img[data-testid*="hero"]', 'img[data-testid*="banner"]', 'img[data-testid*="poster"]',
+                    'img[class*="hero"]', 'img[class*="banner"]', 'img[class*="poster"]', 'img[class*="backdrop"]',
+                    'picture img'
+                ];
+                for (var i = 0; i < selectors.length; i++) {
+                    var el = document.querySelector(selectors[i]);
+                    if (el) {
+                        var src = el.currentSrc || el.src || el.getAttribute('data-src');
+                        if (src && !src.includes('logo') && !src.includes('icon') && !src.includes('avatar')) return src;
+                    }
+                }
+                var imgs = Array.from(document.querySelectorAll('img')).filter(function(img) {
+                    var rect = img.getBoundingClientRect();
+                    return rect.width > 280 && rect.height > 140 && !img.src.includes('logo') && !img.src.includes('avatar');
+                });
+                if (imgs.length > 0) {
+                    imgs.sort(function(a, b) {
+                        var ra = a.getBoundingClientRect();
+                        var rb = b.getBoundingClientRect();
+                        return (rb.width * rb.height) - (ra.width * ra.height);
+                    });
+                    return imgs[0].currentSrc || imgs[0].src;
+                }
+                return (m && m.content) ? m.content : '';
+            })()
+        """.trimIndent()
+
+        controller.webView?.evaluateJavascript(js) { result ->
+            val raw = result?.trim('"', ' ', '\'', '\\')
+            val imgUrl = when {
+                raw.isNullOrBlank() -> null
+                raw.startsWith("//") -> "https:$raw"
+                raw.startsWith("/") -> {
+                    try {
+                        val base = Uri.parse(pageUrl)
+                        "${base.scheme}://${base.host}$raw"
+                    } catch (_: Exception) { null }
+                }
+                raw.startsWith("http://") || raw.startsWith("https://") -> raw
+                else -> null
+            }
+            if (!imgUrl.isNullOrBlank()) {
+                HeroThumbnailCache.fetchAndCache(this, pageUrl, imgUrl) {
+                    updateHeroCard()
+                }
+            }
+        }
+    }
+
+    private fun extractYouTubeVideoId(url: String): String? {
+        val pattern = Regex("""(?:v=|/v/|youtu\.be/|/shorts/)([a-zA-Z0-9_-]{11})""")
+        return pattern.find(url)?.groupValues?.get(1)
+    }
+
+    private fun isSiteHomePage(url: String): Boolean {
+        val path = try { Uri.parse(url).path.orEmpty().removeSuffix("/") } catch (_: Exception) { "" }
+        return path.isEmpty() || path == "/in" || path == "/home" || path == "/browse" || path == "/tv"
+    }
+
+    private fun isSameDomain(u1: String, u2: String): Boolean {
+        val h1 = try { Uri.parse(u1).host.orEmpty().removePrefix("www.") } catch (_: Exception) { "" }
+        val h2 = try { Uri.parse(u2).host.orEmpty().removePrefix("www.") } catch (_: Exception) { "" }
+        return h1.isNotEmpty() && h1 == h2
+    }
+
+    private fun sanitizeHeroTitle(rawTitle: String): String {
+        if (rawTitle.isBlank()) return "Dhurandhar"
+        var title = rawTitle.trim()
+            .replace("&amp;", "&")
+            .replace("&#39;", "'")
+            .replace("&quot;", "\"")
+
+        // Strip "Watch " or "Watching " prefix (case-insensitive)
+        if (title.startsWith("Watch ", ignoreCase = true)) {
+            title = title.substring(6).trim()
+        } else if (title.startsWith("Watching ", ignoreCase = true)) {
+            title = title.substring(9).trim()
+        }
+
+        // Strip " - Site" or " | Site" or " — Site" suffix
+        val separators = listOf(" - ", " — ", " – ", " | ", " · ")
+        for (sep in separators) {
+            val lastIdx = title.lastIndexOf(sep)
+            if (lastIdx > 0) {
+                val prefix = title.substring(0, lastIdx).trim()
+                if (prefix.isNotEmpty()) {
+                    title = prefix
+                    break
+                }
+            }
+        }
+
+        // Strip trailing " on <Platform>" (e.g. " on JioHotstar", " on Netflix", " on Prime Video")
+        val onSitePattern = Regex("""(?i)\s+on\s+[A-Za-z0-9+\s]+$""")
+        title = title.replace(onSitePattern, "").trim()
+
+        if (title.length > 70) {
+            title = title.take(67).trimEnd() + "..."
+        }
+
+        return if (title.isNotBlank()) title else rawTitle.trim()
+    }
+
+    private fun applyOttOrFavicon(
+        imgView: ImageView,
+        url: String,
+        fallbackResId: Int = R.drawable.ic_ref_globe
+    ) {
+        val ott = OttPlatformRegistry.findByUrl(url)
+        if (ott != null) {
+            imgView.setImageResource(ott.iconResId)
+            imgView.imageTintList = null
+        } else {
+            val favicon = FaviconCache.get(this, url)
+            if (favicon != null && !favicon.isRecycled) {
+                imgView.setImageBitmap(favicon)
+                imgView.imageTintList = null
+            } else {
+                imgView.setImageResource(fallbackResId)
+                imgView.imageTintList = ColorStateList.valueOf(
+                    ContextCompat.getColor(this, R.color.text_secondary)
+                )
+            }
+        }
     }
 
     private fun updateHeroCard() {
         val lastUrl = BrowserPreferences.getLastVisitedUrl(this)
         val lastTitle = BrowserPreferences.getLastVisitedTitle(this)
-        binding.tvHeroTitle.text = lastTitle
-        binding.tvHeroSubtitle.text = "Last visited • Press OK to resume"
-
         val ott = OttPlatformRegistry.findByUrl(lastUrl)
-        if (ott != null) {
-            binding.imgHeroThumbnail.setImageResource(ott.iconResId)
-            binding.imgHeroThumbnail.imageTintList = null
-        } else {
-            val favicon = FaviconCache.get(this, lastUrl)
-            if (favicon != null) {
-                binding.imgHeroThumbnail.setImageBitmap(favicon)
-                binding.imgHeroThumbnail.imageTintList = null
-            } else {
-                binding.imgHeroThumbnail.setImageResource(R.drawable.ic_ref_globe)
-                binding.imgHeroThumbnail.imageTintList = ColorStateList.valueOf(
-                    ContextCompat.getColor(this, R.color.text_secondary)
-                )
-            }
+
+        val rawTitle = if (lastTitle.isNotBlank()) lastTitle else "Dhurandhar"
+        binding.tvHeroTitle.text = sanitizeHeroTitle(rawTitle)
+
+        val platformName = ott?.displayName ?: try {
+            Uri.parse(lastUrl).host?.removePrefix("www.")?.replaceFirstChar { it.uppercase() } ?: "StreamSurf"
+        } catch (_: Exception) {
+            "StreamSurf"
         }
+        binding.tvHeroPlatform.text = platformName
+        binding.tvHeroSubtitle.text = "Last visited"
+        binding.chipHeroShield.text = if (ContentBlocker.isEnabled) "Ad blocking on" else "Ad blocking off"
+        binding.chipHeroTime.visibility = View.GONE
+        binding.barHeroProgress.visibility = View.GONE
+        binding.tvHeroDescription.visibility = View.GONE
+
+        val isDhurandhar = rawTitle.contains("Dhurandhar", ignoreCase = true) || lastUrl.contains("dhurandhar", ignoreCase = true)
+        val cachedThumb = if (isDhurandhar) null else HeroThumbnailCache.get(this, lastUrl)
+        if (isDhurandhar) {
+            binding.imgHeroBackground.setImageResource(R.drawable.hero_dhurandhar)
+            binding.imgHeroBackground.visibility = View.VISIBLE
+            binding.scrimHeroBackground.visibility = View.VISIBLE
+        } else if (cachedThumb != null && !cachedThumb.isRecycled) {
+            binding.imgHeroBackground.setImageBitmap(cachedThumb)
+            binding.imgHeroBackground.visibility = View.VISIBLE
+            binding.scrimHeroBackground.visibility = View.VISIBLE
+        } else {
+            binding.imgHeroBackground.visibility = View.GONE
+        }
+
+        applyOttOrFavicon(binding.imgHeroThumbnail, lastUrl, R.drawable.ic_ref_play)
     }
 
     private var zoomOverlayRunnable: Runnable? = null
@@ -789,17 +1204,7 @@ class MainActivity : AppCompatActivity() {
             // Quick Remote Toggle: Hold OK/Enter (~600ms) to toggle Virtual Pointer Mode
             if (binding.browserContainer.visibility == View.VISIBLE && event.repeatCount == 12 &&
                 (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                val active = pointerController.togglePointerMode()
-                updatePointerStatusUI(active)
-                val message = if (active) {
-                    "TV Virtual Pointer: ON (Move with D-pad, OK to click anywhere)"
-                } else {
-                    "TV Virtual Pointer: OFF (Remote Focus Mode)"
-                }
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-                if (!active) {
-                    controller.webView?.requestFocus()
-                }
+                togglePointerMode()
                 return true
             }
 
@@ -831,27 +1236,18 @@ class MainActivity : AppCompatActivity() {
                         val currentUrl = wv?.url ?: ""
                         val isTvApp = isTvAppUrl(currentUrl)
 
-                        if (isTvApp) {
-                            if (tvContentNavDepth > 0) {
-                                // User is navigating back up through videos; do not show toolbar
-                                tvContentNavDepth--
-                                // Let UP pass to webView so YouTube TV moves selection up
-                            } else if (event.repeatCount == 0) {
-                                // Already at top row/ceiling of TV app and user pressed UP: show address header bar
-                                showNavToolbar()
-                                binding.tvCurrentUrl.requestFocus()
-                                consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
-                                return true
-                            }
-                        } else {
-                            // Standard desktop web page scroll check
+                        if (!isTvApp) {
+                            // Standard desktop web page scroll check: show toolbar when at the top of the page
                             if (wv == null || !wv.canScrollVertically(-1)) {
                                 showNavToolbar()
-                                binding.tvCurrentUrl.requestFocus()
+                                binding.btnNavHome.requestFocus()
                                 consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
                                 return true
                             }
                         }
+                        // In 10-foot TV interfaces (YouTube TV, Netflix, Prime Video), DPAD_UP navigates
+                        // the TV app's UI (categories, profile/account selector, search, rows).
+                        // Let UP pass directly to webView so user can select accounts and navigate menus.
                     }
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
@@ -870,7 +1266,7 @@ class MainActivity : AppCompatActivity() {
                             controller.webView?.requestFocus()
                         } else {
                             showNavToolbar()
-                            binding.tvCurrentUrl.requestFocus()
+                            binding.btnNavHome.requestFocus()
                         }
                         consumedActionDownKey = KeyEvent.KEYCODE_MENU
                         return true
@@ -881,9 +1277,19 @@ class MainActivity : AppCompatActivity() {
                         webChromeClient.onHideCustomView()
                         return true
                     }
+                    if (binding.layoutHistoryPage.visibility == View.VISIBLE || binding.layoutTabsPage.visibility == View.VISIBLE) {
+                        showHomePage()
+                        return true
+                    }
+                    if (binding.searchBarLayout.visibility == View.VISIBLE && binding.homeContainer.visibility == View.VISIBLE) {
+                        binding.searchBarLayout.visibility = View.GONE
+                        updateDpadFocusGraph()
+                        binding.btnNavPillHome.requestFocus()
+                        return true
+                    }
                     if (binding.browserContainer.visibility == View.VISIBLE) {
                         tvContentNavDepth = 0
-                        if (isNavToolbarVisible && binding.navToolbar.hasFocus()) {
+                        if (isNavToolbarVisible) {
                             hideNavToolbar()
                             controller.webView?.requestFocus()
                             return true
@@ -942,17 +1348,7 @@ class MainActivity : AppCompatActivity() {
                 else -> {
                     // Dedicated Remote Control Quick Pointer Toggle Keys
                     if (binding.browserContainer.visibility == View.VISIBLE && TvKeyTranslator.isActionPointerToggle(event.keyCode)) {
-                        val active = pointerController.togglePointerMode()
-                        updatePointerStatusUI(active)
-                        val message = if (active) {
-                            "TV Virtual Pointer: ON (Move with D-pad, OK to click anywhere)"
-                        } else {
-                            "TV Virtual Pointer: OFF (Remote Focus Mode)"
-                        }
-                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-                        if (!active) {
-                            controller.webView?.requestFocus()
-                        }
+                        togglePointerMode()
                         return true
                     }
                 }
@@ -966,6 +1362,12 @@ class MainActivity : AppCompatActivity() {
             }
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
                 if (binding.browserContainer.visibility == View.VISIBLE || webChromeClient.isFullscreen) {
+                    return true
+                }
+                if (binding.homeContainer.visibility == View.VISIBLE && binding.searchBarLayout.visibility == View.VISIBLE) {
+                    binding.searchBarLayout.visibility = View.GONE
+                    updateDpadFocusGraph()
+                    binding.btnTopSearch.requestFocus()
                     return true
                 }
             }
@@ -1014,6 +1416,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        handler.removeCallbacksAndMessages(null)
+        zoomOverlayRunnable?.let { binding.zoomToastOverlay.removeCallbacks(it) }
+        zoomOverlayRunnable = null
+        pointerController.destroy()
         controller.destroyWebView()
     }
 
@@ -1056,25 +1462,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshBookmarksShelf() {
         val bookmarks = BrowserPreferences.getBookmarks(this)
-        val recentTiles = listOf(
-            binding.tileRecentWiki,
-            binding.tileRecentHN,
-            binding.tileRecentGithub,
-            binding.tileRecentCricbuzz,
-            binding.tileRecentBbc,
-            binding.tileRecentEspn
+        val streamingTiles = listOf(
+            binding.tileYoutube,
+            binding.tilePrime,
+            binding.tileHotstar,
+            binding.tileNetflix,
+            binding.tileSonyLiv,
+            binding.tileZee5,
+            binding.tileJioCinema,
+            binding.tileAppleTv
         )
 
-        binding.inputUrlOrSearch.nextFocusDownId = R.id.btnHeroResume
-        binding.btnGo.nextFocusDownId = R.id.btnHeroResume
-        binding.btnClearSearch.nextFocusDownId = R.id.btnHeroResume
+        updateDpadFocusGraph()
 
         if (bookmarks.isEmpty()) {
             binding.tvHomeBookmarksCount.text = getString(R.string.home_bookmarks)
             binding.sectionBookmarksHeader.visibility = View.GONE
             binding.scrollShelfBookmarks.visibility = View.GONE
             binding.containerBookmarks.removeAllViews()
-            recentTiles.forEach { it.nextFocusDownId = View.NO_ID }
+            streamingTiles.forEach { it.nextFocusDownId = View.NO_ID }
             return
         }
 
@@ -1088,28 +1494,10 @@ class MainActivity : AppCompatActivity() {
             val itemView = layoutInflater.inflate(R.layout.item_bookmark_tile, binding.containerBookmarks, false)
             val imgIcon = itemView.findViewById<android.widget.ImageView>(R.id.imgBookmarkIcon)
             val tvHost = itemView.findViewById<TextView>(R.id.tvBookmarkHost)
-            val tvTitle = itemView.findViewById<TextView>(R.id.tvBookmarkTitle)
-
             val uri = try { Uri.parse(bm.url) } catch (_: Exception) { null }
             tvHost.text = uri?.host?.removePrefix("www.") ?: bm.url
-            tvTitle.text = bm.title
 
-            val ott = OttPlatformRegistry.findByUrl(bm.url)
-            if (ott != null) {
-                imgIcon.setImageResource(ott.iconResId)
-                imgIcon.imageTintList = null
-            } else {
-                val favicon = FaviconCache.get(this, bm.url)
-                if (favicon != null) {
-                    imgIcon.setImageBitmap(favicon)
-                    imgIcon.imageTintList = null
-                } else {
-                    imgIcon.setImageResource(R.drawable.ic_ref_globe)
-                    imgIcon.imageTintList = ColorStateList.valueOf(
-                        ContextCompat.getColor(this, R.color.text_secondary)
-                    )
-                }
-            }
+            applyOttOrFavicon(imgIcon, bm.url, R.drawable.ic_ref_globe)
 
             itemView.setOnClickListener {
                 loadWebPage(bm.url)
@@ -1130,14 +1518,7 @@ class MainActivity : AppCompatActivity() {
             itemView.nextFocusLeftId = if (index > 0) bookmarkViews[index - 1].id else View.NO_ID
             itemView.nextFocusRightId = if (index < bookmarkViews.size - 1) bookmarkViews[index + 1].id else View.NO_ID
             itemView.nextFocusDownId = View.NO_ID
-            itemView.nextFocusUpId = when (index) {
-                0 -> R.id.tileRecentWiki
-                1 -> R.id.tileRecentHN
-                2 -> R.id.tileRecentGithub
-                3 -> R.id.tileRecentCricbuzz
-                4 -> R.id.tileRecentBbc
-                else -> R.id.tileRecentEspn
-            }
+            itemView.nextFocusUpId = if (index < streamingTiles.size) streamingTiles[index].id else streamingTiles.last().id
 
             TvMotionHelper.attachTvFocusAnimation(
                 itemView,
@@ -1147,13 +1528,10 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Connect Recent shelf tiles DOWN to bookmarks row
-        binding.tileRecentWiki.nextFocusDownId = bookmarkViews[0].id
-        binding.tileRecentHN.nextFocusDownId = if (bookmarkViews.size > 1) bookmarkViews[1].id else bookmarkViews[0].id
-        binding.tileRecentGithub.nextFocusDownId = if (bookmarkViews.size > 2) bookmarkViews[2].id else bookmarkViews.last().id
-        binding.tileRecentCricbuzz.nextFocusDownId = if (bookmarkViews.size > 3) bookmarkViews[3].id else bookmarkViews.last().id
-        binding.tileRecentBbc.nextFocusDownId = if (bookmarkViews.size > 4) bookmarkViews[4].id else bookmarkViews.last().id
-        binding.tileRecentEspn.nextFocusDownId = bookmarkViews.last().id
+        // Connect Streaming shelf tiles DOWN to bookmarks row
+        streamingTiles.forEachIndexed { i, tile ->
+            tile.nextFocusDownId = if (i < bookmarkViews.size) bookmarkViews[i].id else bookmarkViews.last().id
+        }
     }
 
     private fun toggleShield() {
@@ -1165,64 +1543,44 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
+    private fun togglePointerMode() {
+        val active = pointerController.togglePointerMode()
+        updatePointerStatusUI(active)
+        val message = if (active) {
+            "TV Virtual Pointer: ON (Move with D-pad, OK to click anywhere)"
+        } else {
+            "TV Virtual Pointer: OFF (Remote Focus Mode)"
+        }
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        if (!active) {
+            controller.webView?.requestFocus()
+        }
+    }
+
     private fun updatePointerStatusUI(active: Boolean) {
         binding.btnNavPointer.isSelected = active
         binding.btnTilePointer.isSelected = active
-        binding.tvTilePointerStatus.text = if (active) "ON" else "OFF"
-        if (active) {
-            binding.tvTilePointerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_on))
-            binding.imgTilePointerIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
-            binding.btnNavPointer.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
-        } else {
-            binding.tvTilePointerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_off))
-            binding.imgTilePointerIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
-            binding.btnNavPointer.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
-        }
+        val tint = ContextCompat.getColorStateList(this, if (active) R.color.icon_active else R.color.icon_default)
+        binding.btnTilePointer.imageTintList = tint
+        binding.btnNavPointer.imageTintList = tint
     }
 
     private fun updateShieldStatusUI(enabled: Boolean) {
         binding.btnNavShield.isSelected = enabled
-        binding.btnTopShield.isSelected = enabled
         binding.btnTileShield.isSelected = enabled
-        if (enabled) {
-            binding.tvTileShieldStatus.text = "ON"
-            binding.tvTileShieldStatus.setTextColor(ContextCompat.getColor(this, R.color.status_on))
-            binding.imgTileShieldIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
-            binding.btnTopShield.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
-            binding.btnNavShield.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
-        } else {
-            binding.tvTileShieldStatus.text = "OFF"
-            binding.tvTileShieldStatus.setTextColor(ContextCompat.getColor(this, R.color.status_off))
-            binding.imgTileShieldIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
-            binding.btnTopShield.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
-            binding.btnNavShield.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
-        }
+        val tint = ContextCompat.getColorStateList(this, if (enabled) R.color.icon_active else R.color.icon_default)
+        binding.btnTileShield.imageTintList = tint
+        binding.btnNavShield.imageTintList = tint
+        binding.chipHeroShield.text = if (enabled) "Ad blocking on" else "Ad blocking off"
     }
 
     private fun updateNextDnsStatusUI() {
         val enabled = BrowserPreferences.isNextDnsEnabled(this)
-        val input = BrowserPreferences.getNextDnsInput(this)
-        val profileId = NextDnsConfig.extractProfileId(input)
-
         binding.btnNavNextDns.isSelected = enabled
         binding.btnTileDns.isSelected = enabled
-
-        if (enabled && profileId.isNotEmpty()) {
-            binding.tvTileDnsStatus.text = profileId
-            binding.tvTileDnsStatus.setTextColor(ContextCompat.getColor(this, R.color.status_on))
-            binding.imgTileDnsIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
-            binding.btnNavNextDns.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
-        } else if (enabled) {
-            binding.tvTileDnsStatus.text = "ON"
-            binding.tvTileDnsStatus.setTextColor(ContextCompat.getColor(this, R.color.status_on))
-            binding.imgTileDnsIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
-            binding.btnNavNextDns.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_active)
-        } else {
-            binding.tvTileDnsStatus.text = "OFF"
-            binding.tvTileDnsStatus.setTextColor(ContextCompat.getColor(this, R.color.status_off))
-            binding.imgTileDnsIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
-            binding.btnNavNextDns.imageTintList = ContextCompat.getColorStateList(this, R.color.icon_default)
-        }
+        val tint = ContextCompat.getColorStateList(this, if (enabled) R.color.icon_active else R.color.icon_default)
+        binding.btnTileDns.imageTintList = tint
+        binding.btnNavNextDns.imageTintList = tint
     }
 
     private fun showNextDnsDialog() {
@@ -1289,6 +1647,7 @@ class MainActivity : AppCompatActivity() {
                 val resolver = dev.veyra.tv.browser.net.NextDnsResolver(dohUrl)
                 val result = resolver.testConnection()
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     if (result.success) {
                         tvTestStatus.text = "✓ ${result.message}"
                         tvTestStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
@@ -1369,5 +1728,354 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Close", null)
             .show()
+    }
+
+    fun showHomePage() {
+        selectNavPill(binding.btnNavPillHome)
+        binding.layoutHistoryPage.visibility = View.GONE
+        binding.layoutTabsPage.visibility = View.GONE
+        binding.layoutHomeMainContent.visibility = View.VISIBLE
+        binding.homeContainer.scrollTo(0, 0)
+        updateDpadFocusGraph()
+        if (!pointerController.isPointerModeActive) {
+            binding.btnHeroResume.requestFocus()
+        }
+    }
+
+    fun showHistoryPage() {
+        selectNavPill(binding.btnNavPillHistory)
+        binding.layoutHomeMainContent.visibility = View.GONE
+        binding.layoutTabsPage.visibility = View.GONE
+        binding.layoutHistoryPage.visibility = View.VISIBLE
+        binding.homeContainer.scrollTo(0, 0)
+        renderHistoryPage()
+        updateDpadFocusGraph()
+    }
+
+    fun showTabsPage() {
+        selectNavPill(binding.btnNavPillTabs)
+        binding.layoutHomeMainContent.visibility = View.GONE
+        binding.layoutHistoryPage.visibility = View.GONE
+        binding.layoutTabsPage.visibility = View.VISIBLE
+        binding.homeContainer.scrollTo(0, 0)
+        renderTabsPage()
+        updateDpadFocusGraph()
+    }
+
+    private fun renderHistoryPage() {
+        val history = BrowserPreferences.getHistory(this)
+        binding.tvHistoryCount.text = "${history.size} ${if (history.size == 1) "item" else "items"}"
+        binding.containerHistoryItems.removeAllViews()
+
+        if (history.isEmpty()) {
+            binding.layoutHistoryEmpty.visibility = View.VISIBLE
+            binding.containerHistoryItems.visibility = View.GONE
+            binding.btnClearHistory.visibility = View.GONE
+            binding.btnNavPillHistory.requestFocus()
+            return
+        }
+
+        binding.layoutHistoryEmpty.visibility = View.GONE
+        binding.containerHistoryItems.visibility = View.VISIBLE
+        binding.btnClearHistory.visibility = View.VISIBLE
+
+        binding.btnClearHistory.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Clear Browsing History")
+                .setMessage("Are you sure you want to delete all visited websites and streaming history?")
+                .setPositiveButton("Clear All") { _, _ ->
+                    BrowserPreferences.clearHistory(this)
+                    renderHistoryPage()
+                    Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
+        val dateFormat = java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault())
+
+        history.forEachIndexed { index, item ->
+            val row = LinearLayout(this).apply {
+                val rowHeight = (54 * resources.displayMetrics.density).toInt()
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    rowHeight
+                ).apply {
+                    bottomMargin = (8 * resources.displayMetrics.density).toInt()
+                }
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_recent_card_selector)
+                isClickable = true
+                isFocusable = true
+                val padH = (14 * resources.displayMetrics.density).toInt()
+                setPadding(padH, 0, padH, 0)
+
+                setOnClickListener {
+                    loadWebPage(item.url)
+                }
+
+                TvMotionHelper.attachTvFocusAnimation(this, 1.01f)
+            }
+
+            // Platform or Favicon Mark
+            val mark = FrameLayout(this).apply {
+                val markSize = (34 * resources.displayMetrics.density).toInt()
+                layoutParams = LinearLayout.LayoutParams(markSize, markSize).apply {
+                    marginEnd = (12 * resources.displayMetrics.density).toInt()
+                }
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_squircle_mark)
+
+                val iconView = ImageView(this@MainActivity).apply {
+                    val iconSize = (20 * resources.displayMetrics.density).toInt()
+                    layoutParams = FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    applyOttOrFavicon(this, item.url, R.drawable.ic_ref_globe)
+                }
+                addView(iconView)
+            }
+            row.addView(mark)
+
+            // Title & URL column
+            val textCol = LinearLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (12 * resources.displayMetrics.density).toInt()
+                }
+                orientation = LinearLayout.VERTICAL
+
+                val titleView = TextView(this@MainActivity).apply {
+                    text = item.title
+                    setTextColor(Color.parseColor("#F2F3F5"))
+                    textSize = 13f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+                val urlView = TextView(this@MainActivity).apply {
+                    text = item.url
+                    setTextColor(Color.parseColor("#8B90A0"))
+                    textSize = 11f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+                addView(titleView)
+                addView(urlView)
+            }
+            row.addView(textCol)
+
+            // Time stamp
+            val timeView = TextView(this).apply {
+                text = dateFormat.format(java.util.Date(item.visitedAt))
+                setTextColor(Color.parseColor("#5B6070"))
+                textSize = 11f
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginEnd = (12 * resources.displayMetrics.density).toInt()
+                }
+            }
+            row.addView(timeView)
+
+            // Remove item button
+            val delBtn = ImageView(this).apply {
+                val btnSize = (30 * resources.displayMetrics.density).toInt()
+                layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_circle_icon_button)
+                val pad = (7 * resources.displayMetrics.density).toInt()
+                setPadding(pad, pad, pad, pad)
+                setImageResource(R.drawable.ic_ref_trash)
+                imageTintList = ColorStateList.valueOf(Color.parseColor("#8B90A0"))
+                isFocusable = true
+                isClickable = true
+                contentDescription = "Remove from history"
+
+                setOnClickListener {
+                    BrowserPreferences.removeHistoryItem(this@MainActivity, item.id)
+                    renderHistoryPage()
+                }
+            }
+            row.addView(delBtn)
+
+            binding.containerHistoryItems.addView(row)
+        }
+
+        if (binding.containerHistoryItems.childCount > 0) {
+            binding.containerHistoryItems.getChildAt(0).requestFocus()
+        }
+    }
+
+    private fun renderTabsPage() {
+        val tabs = BrowserPreferences.getTabs(this)
+        binding.tvTabsCount.text = "${tabs.size} ${if (tabs.size == 1) "open tab" else "open tabs"}"
+        binding.containerTabCards.removeAllViews()
+
+        binding.btnTabsNewTab.setOnClickListener {
+            val newTab = BrowserPreferences.addTab(this, "https://www.google.com", "Google")
+            loadWebPage(newTab.url)
+        }
+
+        binding.btnTabsCloseAll.setOnClickListener {
+            BrowserPreferences.saveTabs(this, listOf(TabSession(url = "https://www.google.com", title = "New Tab", isActive = true)))
+            renderTabsPage()
+            Toast.makeText(this, "Closed all tabs", Toast.LENGTH_SHORT).show()
+        }
+
+        val cardW = (240 * resources.displayMetrics.density).toInt()
+        val cardH = (160 * resources.displayMetrics.density).toInt()
+        val marginR = (12 * resources.displayMetrics.density).toInt()
+
+        tabs.forEachIndexed { index, tab ->
+            val card = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(cardW, cardH).apply {
+                    marginEnd = marginR
+                }
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_streaming_card_selector)
+                isClickable = true
+                isFocusable = true
+                clipToOutline = true
+
+                setOnClickListener {
+                    BrowserPreferences.setActiveTab(this@MainActivity, tab.id)
+                    loadWebPage(tab.url)
+                }
+
+                TvMotionHelper.attachTvFocusAnimation(this, 1.03f)
+            }
+
+            // Artwork / Preview FrameLayout
+            val previewFrame = FrameLayout(this).apply {
+                val previewH = (104 * resources.displayMetrics.density).toInt()
+                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, previewH, Gravity.TOP)
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_hero_artwork_default)
+
+                val thumbView = ImageView(this@MainActivity).apply {
+                    layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    val thumb = HeroThumbnailCache.get(this@MainActivity, tab.url)
+                    if (thumb != null && !thumb.isRecycled) {
+                        setImageBitmap(thumb)
+                    } else if (tab.title.contains("Dhurandhar", ignoreCase = true) || tab.url.contains("dhurandhar", ignoreCase = true)) {
+                        setImageResource(R.drawable.hero_dhurandhar)
+                    } else {
+                        val ott = OttPlatformRegistry.findByUrl(tab.url)
+                        if (ott != null) {
+                            setImageResource(ott.iconResId)
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            val pad = (24 * resources.displayMetrics.density).toInt()
+                            setPadding(pad, pad, pad, pad)
+                        } else {
+                            setImageResource(R.drawable.ic_ref_globe)
+                            scaleType = ImageView.ScaleType.CENTER_INSIDE
+                            imageTintList = ColorStateList.valueOf(Color.parseColor("#3DFFFFFF"))
+                        }
+                    }
+                }
+                addView(thumbView)
+
+                // Dark bottom gradient on preview
+                val scrim = View(this@MainActivity).apply {
+                    layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (36 * resources.displayMetrics.density).toInt(), Gravity.BOTTOM)
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_hero_card_scrim)
+                }
+                addView(scrim)
+
+                // Active badge in top-left
+                if (tab.isActive) {
+                    val activeBadge = TextView(this@MainActivity).apply {
+                        layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, (22 * resources.displayMetrics.density).toInt()).apply {
+                            topMargin = (8 * resources.displayMetrics.density).toInt()
+                            marginStart = (8 * resources.displayMetrics.density).toInt()
+                        }
+                        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill_new_tab)
+                        text = "ACTIVE"
+                        setTextColor(Color.parseColor("#7C83FF"))
+                        textSize = 9f
+                        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                        gravity = Gravity.CENTER
+                        val padX = (8 * resources.displayMetrics.density).toInt()
+                        setPadding(padX, 0, padX, 0)
+                    }
+                    addView(activeBadge)
+                }
+
+                // Close (X) button in top-right
+                val closeBtn = ImageView(this@MainActivity).apply {
+                    val btnSize = (26 * resources.displayMetrics.density).toInt()
+                    layoutParams = FrameLayout.LayoutParams(btnSize, btnSize, Gravity.TOP or Gravity.END).apply {
+                        topMargin = (6 * resources.displayMetrics.density).toInt()
+                        marginEnd = (6 * resources.displayMetrics.density).toInt()
+                    }
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_circle_icon_button)
+                    val pad = (6 * resources.displayMetrics.density).toInt()
+                    setPadding(pad, pad, pad, pad)
+                    setImageResource(R.drawable.ic_clear)
+                    imageTintList = ColorStateList.valueOf(Color.parseColor("#F2F3F5"))
+                    isFocusable = true
+                    isClickable = true
+                    contentDescription = "Close Tab"
+
+                    setOnClickListener {
+                        BrowserPreferences.closeTab(this@MainActivity, tab.id)
+                        renderTabsPage()
+                    }
+                }
+                addView(closeBtn)
+            }
+            card.addView(previewFrame)
+
+            // Bottom metadata bar
+            val bottomBar = LinearLayout(this).apply {
+                val bottomH = (56 * resources.displayMetrics.density).toInt()
+                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, bottomH, Gravity.BOTTOM)
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val padH = (10 * resources.displayMetrics.density).toInt()
+                setPadding(padH, 0, padH, 0)
+
+                val favView = ImageView(this@MainActivity).apply {
+                    val favSize = (18 * resources.displayMetrics.density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(favSize, favSize).apply {
+                        marginEnd = (8 * resources.displayMetrics.density).toInt()
+                    }
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    applyOttOrFavicon(this, tab.url, R.drawable.ic_ref_globe)
+                }
+                addView(favView)
+
+                val textCol = LinearLayout(this@MainActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    orientation = LinearLayout.VERTICAL
+
+                    val titleText = TextView(this@MainActivity).apply {
+                        text = tab.title
+                        setTextColor(Color.parseColor("#F2F3F5"))
+                        textSize = 12f
+                        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
+                    val urlText = TextView(this@MainActivity).apply {
+                        text = UrlHandler.extractDisplayHost(tab.url)
+                        setTextColor(Color.parseColor("#8B90A0"))
+                        textSize = 10f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
+                    addView(titleText)
+                    addView(urlText)
+                }
+                addView(textCol)
+            }
+            card.addView(bottomBar)
+
+            binding.containerTabCards.addView(card)
+        }
+
+        if (binding.containerTabCards.childCount > 0) {
+            val activeIdx = tabs.indexOfFirst { it.isActive }
+            val focusIdx = if (activeIdx >= 0) activeIdx else 0
+            binding.containerTabCards.getChildAt(focusIdx)?.requestFocus()
+        }
     }
 }

@@ -68,19 +68,22 @@ class SecurityPolicyTest {
     @Test
     fun testDesktopInjectionScriptContainsTvAudioGuardAndVolumeProtection() {
         val script = SecurityPolicy.DESKTOP_INJECTION_SCRIPT
-        // ArrowDown / ArrowUp volume hijack prevention
+        // ArrowDown / ArrowUp interception is still present, but now player-aware
         assertTrue(script.contains("ArrowDown"))
         assertTrue(script.contains("ArrowUp"))
         assertTrue(script.contains("stopImmediatePropagation"))
-        // Media element audio volume locking to unity gain (1.0)
-        assertTrue(script.contains("HTMLMediaElement.prototype"))
-        assertTrue(script.contains("volume"))
-        // Volume / unmute button click support for virtual cursor
-        assertTrue(script.contains("data-testid=\"volume\""))
-        // Player In-DOM volume stepper for virtual cursor
-        assertTrue(script.contains("__veyra_vol_controls"))
-        assertTrue(script.contains("attachPlayerVolumeControls"))
-        assertTrue(script.contains("VeyraBridge.volumeUp"))
-        assertTrue(script.contains("VeyraBridge.volumeDown"))
+        // Player controls are now exempted from arrow-key interception
+        assertTrue(script.contains("isInsidePlayer"))
+        // The injected DOM volume stepper buttons have been removed to avoid UI pollution
+        // and to let the player's own volume controls work without interference.
+        assertFalse(script.contains("attachPlayerVolumeControls"))
+        assertFalse(script.contains("__veyra_vol_controls"))
+        // The HTMLMediaElement.prototype.volume lock has been removed so player
+        // volume sliders (Hotstar, Netflix, Prime) can operate normally.
+        assertFalse(script.contains("HTMLMediaElement.prototype"))
+        // VeyraBridge volume methods are still exposed from the toolbar nav buttons
+        // (VeyraWebViewController.kt), so VeyraBridge itself still exists.
+        // The JS injection no longer calls volumeDown from injected DOM buttons.
+        assertFalse(script.contains("VeyraBridge.volumeDown"))
     }
 }

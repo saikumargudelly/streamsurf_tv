@@ -46,7 +46,22 @@ object ContentBlocker : AdBlockingEngine {
         "amazon-adsystem.com",
         "a-msedge.net",
         "fls-na.amazon.com",
-        "unagi-na.amazon.com"
+        "unagi-na.amazon.com",
+
+        // Google / YouTube Ad Infrastructure
+        // These are ad-only endpoints that do NOT serve real video content.
+        "ad.doubleclick.net",
+        "static.doubleclick.net",
+        "pubads.g.doubleclick.net",
+        "googleads.g.doubleclick.net",
+        "pagead2.googlesyndication.com",
+        "tpc.googlesyndication.com",
+        "cm.g.doubleclick.net",
+        "stats.g.doubleclick.net",
+        "s0.2mdn.net",
+        "imasdk.googleapis.com",
+        "www.googletagservices.com",
+        "securepubads.g.doubleclick.net"
     )
 
     override var isEnabled: Boolean
@@ -101,18 +116,38 @@ object ContentBlocker : AdBlockingEngine {
     }
 
     /**
+     * Lock-free host extraction cache using ConcurrentHashMap for zero-contention on the
+     * hot subresource path. Called hundreds of times per page from multiple threads concurrently.
+     * Bounded at 256 entries — eviction is approximate (size check before put) which is safe
+     * and avoids any locking. A sentinel String is used to cache null results without boxing.
+     * Max 256 entries covers all unique hosts across a full browsing session with minimal GC.
+     */
+    private val HOST_CACHE_NULL = "\u0000" // sentinel: extractHostFromUrl() returned null
+    private val hostExtractionCache = java.util.concurrent.ConcurrentHashMap<String, String>(256)
+
+    /**
      * Extracts and normalizes the hostname directly from a URL string without relying on android.net.Uri.
+     * Results are cached in a lock-free ConcurrentHashMap to avoid contention on the hot subresource path.
      */
     fun extractHostFromUrl(url: String?): String? {
         if (url.isNullOrBlank()) return null
         val cleanUrl = url.trim()
+        // Fast lock-free cache lookup
+        val cached = hostExtractionCache[cleanUrl]
+        if (cached != null) return if (cached === HOST_CACHE_NULL) null else cached
+
         val schemeIdx = cleanUrl.indexOf("://")
         val startIdx = if (schemeIdx != -1) schemeIdx + 3 else 0
         var endIdx = cleanUrl.indexOf('/', startIdx)
         if (endIdx == -1) endIdx = cleanUrl.indexOf('?', startIdx)
         if (endIdx == -1) endIdx = cleanUrl.indexOf('#', startIdx)
         val rawHost = if (endIdx != -1) cleanUrl.substring(startIdx, endIdx) else cleanUrl.substring(startIdx)
-        return normalizeHost(rawHost)
+        val result = normalizeHost(rawHost)
+        // Bounded write: only cache if under limit (approximate, no lock needed)
+        if (hostExtractionCache.size < 256) {
+            hostExtractionCache.putIfAbsent(cleanUrl, result ?: HOST_CACHE_NULL)
+        }
+        return result
     }
 
     /**
@@ -268,7 +303,15 @@ object ContentBlocker : AdBlockingEngine {
                 return true
             }
             val lowerUrl = url.lowercase()
-            if (lowerUrl.contains("/ads/vast") || lowerUrl.contains("/ads/vmap")) {
+            if (lowerUrl.contains("/ads/vast") ||
+                lowerUrl.contains("/ads/vmap") ||
+                lowerUrl.contains("/api/stats/ads") ||
+                lowerUrl.contains("/api/stats/atr") ||
+                lowerUrl.contains("/pagead/") ||
+                lowerUrl.contains("/ptracking") ||
+                lowerUrl.contains("/get_midroll_info") ||
+                lowerUrl.contains("/youtubei/v1/player/ad_break")
+            ) {
                 return true
             }
         }

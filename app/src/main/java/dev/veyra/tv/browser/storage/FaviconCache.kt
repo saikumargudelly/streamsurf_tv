@@ -17,7 +17,9 @@ object FaviconCache {
 
     private const val MAX_MEMORY_ITEMS = 60
     private const val DISK_SUBDIR = "favicons"
-    private val diskExecutor = Executors.newSingleThreadExecutor()
+    private val diskExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "FaviconCache-Disk").also { it.isDaemon = true }
+    }
 
     private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEMORY_ITEMS) {
         override fun sizeOf(key: String, value: Bitmap): Int {
@@ -84,9 +86,10 @@ object FaviconCache {
             memoryCache.put(key, bitmap)
         }
 
+        val appContext = context.applicationContext
         diskExecutor.execute {
             try {
-                val dir = getDiskCacheDir(context)
+                val dir = getDiskCacheDir(appContext)
                 if (!dir.exists()) dir.mkdirs()
                 val file = File(dir, "$key.png")
                 FileOutputStream(file).use { out ->
@@ -100,6 +103,6 @@ object FaviconCache {
     }
 
     private fun getDiskCacheDir(context: Context): File {
-        return File(context.cacheDir, DISK_SUBDIR)
+        return File(context.applicationContext.cacheDir, DISK_SUBDIR)
     }
 }

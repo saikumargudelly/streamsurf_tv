@@ -96,6 +96,17 @@ enum class OttPlatform(
  */
 object OttPlatformRegistry {
 
+    /** Cached list of all platforms to avoid repeated enum array allocation. */
+    private val ALL_PLATFORMS: List<OttPlatform> = OttPlatform.entries
+
+    /**
+     * Per-host lookup cache: maps normalized host → OttPlatform? wrapped in Optional.
+     * Eliminates URI allocation and O(platforms × domains) iteration on every bookmark tile or hero card render.
+     * Bounded by the unique OTT hosts visited (typically ≤ 20 in practice).
+     */
+    private class CachedResult(val platform: OttPlatform?)
+    private val hostCache = java.util.concurrent.ConcurrentHashMap<String, CachedResult>(16)
+
     fun findByUrl(url: String?): OttPlatform? {
         if (url.isNullOrBlank()) return null
         val lowerUrl = url.lowercase().trim()
@@ -115,7 +126,10 @@ object OttPlatformRegistry {
         val host = rawHost.removePrefix("www.").removePrefix("m.")
         val path = uri?.path ?: ""
 
-        for (platform in OttPlatform.values()) {
+        // Fast-path: return cached result (hit or miss) without iterating platforms
+        hostCache[host]?.let { return it.platform }
+
+        for (platform in ALL_PLATFORMS) {
             for (d in platform.domains) {
                 if (d.contains("/")) {
                     val domainHost = d.substringBefore("/")
@@ -123,15 +137,18 @@ object OttPlatformRegistry {
                     val hostMatches = host == domainHost || host.endsWith(".$domainHost")
                     val pathMatches = path.startsWith(domainPath) || (path.isEmpty() && lowerUrl.contains(d))
                     if (hostMatches && pathMatches) {
+                        hostCache[host] = CachedResult(platform)
                         return platform
                     }
                 } else {
                     if (host == d || host.endsWith(".$d")) {
+                        hostCache[host] = CachedResult(platform)
                         return platform
                     }
                 }
             }
         }
+        hostCache[host] = CachedResult(null)
         return null
     }
 
@@ -140,5 +157,5 @@ object OttPlatformRegistry {
         return findByUrl(url)?.iconResId ?: fallbackRes
     }
 
-    fun getAllPlatforms(): List<OttPlatform> = OttPlatform.values().toList()
+    fun getAllPlatforms(): List<OttPlatform> = ALL_PLATFORMS
 }

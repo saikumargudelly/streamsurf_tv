@@ -2,8 +2,6 @@ package dev.veyra.tv.browser.net
 
 import android.util.Log
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
@@ -33,6 +31,7 @@ class NextDnsResolver(val dohEndpointUrl: String) {
         private const val MIN_CACHE_TTL_MS = 60_000L    // 1 minute
         private const val MAX_CACHE_TTL_MS = 600_000L   // 10 minutes
         private const val BLOCKED_CACHE_TTL_MS = 45_000L // 45 seconds
+        private const val MAX_CACHE_ENTRIES = 512
         private const val CONNECT_TIMEOUT_MS = 3_500
         private const val READ_TIMEOUT_MS = 3_500
     }
@@ -44,6 +43,22 @@ class NextDnsResolver(val dohEndpointUrl: String) {
     )
 
     private val cache = ConcurrentHashMap<String, CacheEntry>()
+
+    private fun putInCache(host: String, entry: CacheEntry) {
+        if (cache.size >= MAX_CACHE_ENTRIES) {
+            val now = System.currentTimeMillis()
+            val it = cache.entries.iterator()
+            while (it.hasNext()) {
+                if (it.next().value.expiresAtMs < now) {
+                    it.remove()
+                }
+            }
+            if (cache.size >= MAX_CACHE_ENTRIES) {
+                cache.clear()
+            }
+        }
+        cache[host] = entry
+    }
 
     /**
      * Resolves a hostname using the user's custom NextDNS DoH endpoint.
@@ -91,67 +106,74 @@ class NextDnsResolver(val dohEndpointUrl: String) {
                 instanceFollowRedirects = true
             }
 
-            val responseCode = conn.responseCode
-            if (responseCode == 200) {
-                val reader = BufferedReader(InputStreamReader(conn.inputStream))
-                val jsonText = reader.use { it.readText() }
-                conn.disconnect()
-
-                val json = JSONObject(jsonText)
-                val status = json.optInt("Status", -1)
-                val answers = json.optJSONArray("Answer")
-
-                // NextDNS ad/tracker blocking detection:
-                // Status 3 (NXDOMAIN), or empty answers, or data == 0.0.0.0 / ::
-                var resolvedIp: String? = null
-                var ttlSeconds = 300L
-                var isBlockedByProfile = false
-
-                if (answers != null && answers.length() > 0) {
-                    for (i in 0 until answers.length()) {
-                        val ans = answers.optJSONObject(i) ?: continue
-                        val type = ans.optInt("type", 0)
-                        val data = ans.optString("data", "")
-                        val ttl = ans.optLong("TTL", 300L)
-
-                        if (data == "0.0.0.0" || data == "::") {
-                            isBlockedByProfile = true
-                            break
+            try {
+                val responseCode = conn.responseCode
+                if (responseCode == 200) {
+                    // Read at most 8KB to guard against malformed/huge DoH responses
+                    val jsonText = conn.inputStream.use { stream ->
+                        val bytes = stream.readBytes().let {
+                            if (it.size > 8192) it.copyOf(8192) else it
                         }
-
-                        // Type 1 is DNS 'A' record (IPv4)
-                        if (type == 1 && data.isNotBlank()) {
-                            resolvedIp = data
-                            ttlSeconds = ttl
-                            break
-                        }
+                        bytes.toString(Charsets.UTF_8)
                     }
-                } else if (status == 3) {
-                    isBlockedByProfile = true
-                }
 
-                if (isBlockedByProfile || resolvedIp == null) {
-                    // Cache the block decision so we don't spam DoH
-                    val blockEntry = CacheEntry(
-                        address = null,
-                        isBlocked = isBlockedByProfile,
-                        expiresAtMs = now + BLOCKED_CACHE_TTL_MS
-                    )
-                    cache[cleanHost] = blockEntry
-                    NextDnsResolveResult(address = null, isBlocked = isBlockedByProfile)
+                    val json = JSONObject(jsonText)
+                    val status = json.optInt("Status", -1)
+                    val answers = json.optJSONArray("Answer")
+
+                    // NextDNS ad/tracker blocking detection:
+                    // Status 3 (NXDOMAIN), or empty answers, or data == 0.0.0.0 / ::
+                    var resolvedIp: String? = null
+                    var ttlSeconds = 300L
+                    var isBlockedByProfile = false
+
+                    if (answers != null && answers.length() > 0) {
+                        for (i in 0 until answers.length()) {
+                            val ans = answers.optJSONObject(i) ?: continue
+                            val type = ans.optInt("type", 0)
+                            val data = ans.optString("data", "")
+                            val ttl = ans.optLong("TTL", 300L)
+
+                            if (data == "0.0.0.0" || data == "::") {
+                                isBlockedByProfile = true
+                                break
+                            }
+
+                            // Type 1 is DNS 'A' record (IPv4)
+                            if (type == 1 && data.isNotBlank()) {
+                                resolvedIp = data
+                                ttlSeconds = ttl
+                                break
+                            }
+                        }
+                    } else if (status == 3) {
+                        isBlockedByProfile = true
+                    }
+
+                    if (isBlockedByProfile || resolvedIp == null) {
+                        // Cache the block decision so we don't spam DoH
+                        val blockEntry = CacheEntry(
+                            address = null,
+                            isBlocked = isBlockedByProfile,
+                            expiresAtMs = now + BLOCKED_CACHE_TTL_MS
+                        )
+                        putInCache(cleanHost, blockEntry)
+                        NextDnsResolveResult(address = null, isBlocked = isBlockedByProfile)
+                    } else {
+                        val address = InetAddress.getByName(resolvedIp)
+                        val clampedTtlMs = (ttlSeconds * 1000L).coerceIn(MIN_CACHE_TTL_MS, MAX_CACHE_TTL_MS)
+                        putInCache(cleanHost, CacheEntry(
+                            address = address,
+                            isBlocked = false,
+                            expiresAtMs = now + clampedTtlMs
+                        ))
+                        NextDnsResolveResult(address = address, isBlocked = false)
+                    }
                 } else {
-                    val address = InetAddress.getByName(resolvedIp)
-                    val clampedTtlMs = (ttlSeconds * 1000L).coerceIn(MIN_CACHE_TTL_MS, MAX_CACHE_TTL_MS)
-                    cache[cleanHost] = CacheEntry(
-                        address = address,
-                        isBlocked = false,
-                        expiresAtMs = now + clampedTtlMs
-                    )
-                    NextDnsResolveResult(address = address, isBlocked = false)
+                    fallbackSystemDns(cleanHost, now)
                 }
-            } else {
-                conn.disconnect()
-                fallbackSystemDns(cleanHost, now)
+            } finally {
+                try { conn.disconnect() } catch (_: Throwable) {}
             }
         } catch (t: Throwable) {
             Log.w(TAG, "DoH lookup failed for $cleanHost via NextDNS: ${t.message}. Falling back.")
@@ -162,11 +184,11 @@ class NextDnsResolver(val dohEndpointUrl: String) {
     private fun fallbackSystemDns(cleanHost: String, now: Long): NextDnsResolveResult {
         return try {
             val addr = InetAddress.getByName(cleanHost)
-            cache[cleanHost] = CacheEntry(
+            putInCache(cleanHost, CacheEntry(
                 address = addr,
                 isBlocked = false,
                 expiresAtMs = now + MIN_CACHE_TTL_MS
-            )
+            ))
             NextDnsResolveResult(address = addr, isBlocked = false)
         } catch (_: Throwable) {
             NextDnsResolveResult(address = null, isBlocked = false)
