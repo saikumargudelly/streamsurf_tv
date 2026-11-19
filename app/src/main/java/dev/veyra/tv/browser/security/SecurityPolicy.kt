@@ -48,7 +48,8 @@ object SecurityPolicy {
                         'ytd-banner-promo-renderer, .ytd-banner-promo-renderer, ' +
                         '#player-ads, #masthead-ad, .masthead-ad ' +
                         '{ opacity: 0 !important; pointer-events: none !important; } ' +
-                        '#movie_player.ad-showing video, #movie_player.ad-interrupting video { opacity: 0 !important; }';
+                        '#movie_player.ad-showing video, #movie_player.ad-interrupting video { opacity: 0 !important; } ' +
+                        '.ytp-cued-thumbnail-overlay, .ytp-cued-thumbnail-overlay-image, .ytp-spinner, .ytp-spinner-container { opacity: 1 !important; visibility: visible !important; }';
                     (document.head || document.documentElement).appendChild(st);
                 }
 
@@ -56,9 +57,21 @@ object SecurityPolicy {
                 var origFetch = window.fetch;
                 if (origFetch) {
                     window.fetch = function(input, init) {
-                        var url = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+                        var url = '';
+                        if (typeof input === 'string') {
+                            url = input;
+                        } else if (input && typeof input === 'object') {
+                            if (input.url) {
+                                url = input.url;
+                            } else if (input.href) {
+                                url = input.href;
+                            } else if (typeof input.toString === 'function') {
+                                url = input.toString();
+                            }
+                        }
                         return origFetch.apply(this, arguments).then(function(response) {
-                            if (url && (url.indexOf('/youtubei/v1/player') !== -1 || url.indexOf('/youtubei/v1/next') !== -1)) {
+                            var targetUrl = url || (response && response.url ? response.url : '');
+                            if (targetUrl && (targetUrl.indexOf('/youtubei/v1/player') !== -1 || targetUrl.indexOf('/youtubei/v1/next') !== -1)) {
                                 return response.clone().text().then(function(text) {
                                     try {
                                         if (text) {
@@ -73,11 +86,15 @@ object SecurityPolicy {
                                                     var newHeaders = new Headers(response.headers);
                                                     newHeaders.delete('content-length');
                                                     newHeaders.delete('content-encoding');
-                                                    return new Response(JSON.stringify(data), {
+                                                    var modifiedResp = new Response(JSON.stringify(data), {
                                                         status: response.status,
                                                         statusText: response.statusText,
                                                         headers: newHeaders
                                                     });
+                                                    try {
+                                                        Object.defineProperty(modifiedResp, 'url', { value: response.url });
+                                                    } catch(e) {}
+                                                    return modifiedResp;
                                                 }
                                             }
                                         }
@@ -98,12 +115,13 @@ object SecurityPolicy {
                         var reqUrl = '';
                         var origOpen = xhr.open;
                         xhr.open = function(method, url) {
-                            reqUrl = url ? url.toString() : '';
+                            reqUrl = (url && url.toString) ? url.toString() : (url || '');
                             return origOpen.apply(xhr, arguments);
                         };
                         var origSend = xhr.send;
                         xhr.send = function() {
-                            if (reqUrl.indexOf('/youtubei/v1/player') !== -1 || reqUrl.indexOf('/youtubei/v1/next') !== -1) {
+                            var checkUrl = reqUrl || (xhr.responseURL || '');
+                            if (checkUrl.indexOf('/youtubei/v1/player') !== -1 || checkUrl.indexOf('/youtubei/v1/next') !== -1) {
                                 xhr.addEventListener('readystatechange', function() {
                                     if (xhr.readyState === 4 && xhr.status === 200) {
                                         try {
@@ -135,44 +153,54 @@ object SecurityPolicy {
                     window.XMLHttpRequest = WrappedXHR;
                 }
 
-                // 4. Intercept ytInitialPlayerResponse if set on window
+                // 4. Intercept ytInitialPlayerResponse & ytInitialData on window
+                function cleanPlayerData(data) {
+                    if (!data || typeof data !== 'object') return data;
+                    try {
+                        if (data.adPlacements) data.adPlacements = [];
+                        if (data.playerAds) data.playerAds = [];
+                        if (data.adSlots) data.adSlots = [];
+                        if (data.playerConfig && data.playerConfig.adConfig) delete data.playerConfig.adConfig;
+                    } catch(e) {}
+                    return data;
+                }
+
+                var _ytInitialPlayerResponse = cleanPlayerData(window.ytInitialPlayerResponse);
                 try {
-                    var origDefine = Object.defineProperty.bind(Object);
+                    Object.defineProperty(window, 'ytInitialPlayerResponse', {
+                        get: function() { return _ytInitialPlayerResponse; },
+                        set: function(v) { _ytInitialPlayerResponse = cleanPlayerData(v); },
+                        configurable: true,
+                        enumerable: true
+                    });
+                } catch(e) {}
+
+                var _ytInitialData = cleanPlayerData(window.ytInitialData);
+                try {
+                    Object.defineProperty(window, 'ytInitialData', {
+                        get: function() { return _ytInitialData; },
+                        set: function(v) { _ytInitialData = cleanPlayerData(v); },
+                        configurable: true,
+                        enumerable: true
+                    });
+                } catch(e) {}
+
+                try {
+                    var origDefine = Object.defineProperty;
                     Object.defineProperty = function(obj, prop, desc) {
-                        if (prop === 'ytInitialPlayerResponse' && obj === window) {
-                            var origSet = desc.set;
-                            var origGet = desc.get;
-                            desc = Object.assign({}, desc);
-                            desc.set = function(v) {
-                                try {
-                                    if (v) {
-                                        if (v.adPlacements) v.adPlacements = [];
-                                        if (v.playerAds) v.playerAds = [];
-                                        if (v.adSlots) v.adSlots = [];
-                                    }
-                                } catch(e) {}
-                                if (origSet) return origSet.call(this, v);
-                                return v;
-                            };
-                            desc.get = function() {
-                                var r = origGet ? origGet.call(this) : undefined;
-                                try {
-                                    if (r) {
-                                        if (r.adPlacements) r.adPlacements = [];
-                                        if (r.playerAds) r.playerAds = [];
-                                        if (r.adSlots) r.adSlots = [];
-                                    }
-                                } catch(e) {}
-                                return r;
-                            };
+                        if (obj === window && desc) {
+                            if (prop === 'ytInitialPlayerResponse' || prop === 'ytInitialData') {
+                                if ('value' in desc) {
+                                    desc.value = cleanPlayerData(desc.value);
+                                }
+                                if (desc.set) {
+                                    var origSet = desc.set;
+                                    desc.set = function(v) { return origSet.call(this, cleanPlayerData(v)); };
+                                }
+                            }
                         }
-                        return origDefine(obj, prop, desc);
+                        return origDefine.apply(this, arguments);
                     };
-                    if (window.ytInitialPlayerResponse) {
-                        if (window.ytInitialPlayerResponse.adPlacements) window.ytInitialPlayerResponse.adPlacements = [];
-                        if (window.ytInitialPlayerResponse.playerAds) window.ytInitialPlayerResponse.playerAds = [];
-                        if (window.ytInitialPlayerResponse.adSlots) window.ytInitialPlayerResponse.adSlots = [];
-                    }
                 } catch(e) {}
 
                 // 5. Clean, Zero-Flicker TV Ad Skipper

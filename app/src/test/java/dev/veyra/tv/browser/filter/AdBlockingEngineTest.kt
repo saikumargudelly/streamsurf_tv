@@ -279,11 +279,20 @@ class AdBlockingEngineTest {
         assertEquals("true", corsHeaders["Access-Control-Allow-Credentials"])
         assertEquals("application/vnd.apple.mpegurl; charset=UTF-8", corsHeaders["Content-Type"])
 
-        // 6. Hotstar SSAI on hesads.akamaized.net returns 404 to allow Shaka Player to cleanly drop ad break without stalling
+        // 6. Hotstar SSAI on hesads.akamaized.net returns 200 minimal HLS playlist and minimal MPEG-TS chunk so Shaka Player advances in <50ms without 404 retry loops
         val hesadsUrl = "https://hesads.akamaized.net/ns/12345/master.m3u8"
         val hesadsResponse = filterEngine.shouldInterceptUrl(hesadsUrl, "https://www.hotstar.com")
         assertNotNull(hesadsResponse)
-        assertEquals(404, ContentBlocker.getSynthesizedResponseStatusCode(hesadsUrl))
+        assertEquals(200, ContentBlocker.getSynthesizedResponseStatusCode(hesadsUrl))
+        assertEquals("application/vnd.apple.mpegurl", ContentBlocker.getSynthesizedResponseMimeType(hesadsUrl))
+
+        val hesadsTsUrl = "https://hesads.akamaized.net/ns/12345/empty.ts"
+        assertEquals(200, ContentBlocker.getSynthesizedResponseStatusCode(hesadsTsUrl))
+        assertEquals("video/mp2t", ContentBlocker.getSynthesizedResponseMimeType(hesadsTsUrl))
+
+        val vastAdUrl = "https://videoads.hotstar.com/ads/vast.xml"
+        assertEquals(200, ContentBlocker.getSynthesizedResponseStatusCode(vastAdUrl))
+        assertEquals("application/xml", ContentBlocker.getSynthesizedResponseMimeType(vastAdUrl))
     }
 
     @Test

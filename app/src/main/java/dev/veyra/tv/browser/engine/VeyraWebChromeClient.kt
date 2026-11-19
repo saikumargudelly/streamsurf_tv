@@ -37,8 +37,7 @@ class VeyraWebChromeClient(
 
     override fun onPermissionRequest(request: PermissionRequest?) {
         if (request == null) return
-        // Ensure request.grant() executes safely on the UI thread to satisfy Android WebView threading requirements
-        mainContainer.post {
+        val grantAction = {
             try {
                 val requestedResources = request.resources ?: emptyArray()
                 val grantedResources = mutableListOf<String>()
@@ -60,6 +59,12 @@ class VeyraWebChromeClient(
             } catch (_: Exception) {
                 try { request.deny() } catch (_: Exception) {}
             }
+        }
+
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            grantAction()
+        } else {
+            mainContainer.post(grantAction)
         }
     }
 

@@ -330,8 +330,22 @@ object ContentBlocker : AdBlockingEngine {
                 (lowerHost.contains("google-analytics.com") && (lowerUrl.endsWith("/analytics.js") || lowerUrl.endsWith("/ga.js")))
     }
 
-    const val EMPTY_M3U8 = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-ENDLIST\n"
+    const val EMPTY_M3U8 = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:0.1,\nhttps://hesads.akamaized.net/empty.ts\n#EXT-X-ENDLIST\n"
+    const val EMPTY_HLS_AD_PLAYLIST = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:0.1,\nhttps://hesads.akamaized.net/empty.ts\n#EXT-X-ENDLIST\n"
     const val EMPTY_MPD = """<?xml version="1.0" encoding="UTF-8"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" minBufferTime="PT0S" type="static" mediaPresentationDuration="PT0S"><Period duration="PT0S"/></MPD>"""
+    const val EMPTY_VAST_XML = """<?xml version="1.0" encoding="UTF-8"?><VAST version="3.0"/>"""
+    const val EMPTY_VMAP_XML = """<?xml version="1.0" encoding="UTF-8"?><vmap:VMAP xmlns:vmap="http://www.iab.net/videosuite/vmap" version="1.0"/>"""
+
+    // Valid minimal 376-byte MPEG-TS stream (PAT + PMT) to cleanly satisfy Shaka Player & MSE transmuxers in <50ms without errors
+    val MINIMAL_TS_BYTES: ByteArray = byteArrayOf(
+        0x47, 0x40, 0x00, 0x10, 0x00, 0x00, 0xb0.toByte(), 0x0d,
+        0x00, 0x01, 0xc1.toByte(), 0x00, 0x00, 0x00, 0x01, 0xe1.toByte(),
+        0x00, 0xe8.toByte(), 0xf9.toByte(), 0x5e, 0x7d
+    ) + ByteArray(167) { 0xff.toByte() } + byteArrayOf(
+        0x47, 0x41, 0x00, 0x10, 0x00, 0x02, 0xb0.toByte(), 0x0d,
+        0x00, 0x01, 0xc1.toByte(), 0x00, 0x00, 0xe1.toByte(), 0x00, 0xf0.toByte(),
+        0x00, 0x65, 0xf5.toByte(), 0x1f, 0x37
+    ) + ByteArray(167) { 0xff.toByte() }
 
     /**
      * Builds standard CORS and caching headers for synthesized responses.
@@ -418,6 +432,25 @@ object ContentBlocker : AdBlockingEngine {
     }
 
     /**
+     * Returns an HTTP 200 response with raw bytes and the specified MIME type.
+     */
+    fun createEmptyBytesResponse(
+        mimeType: String,
+        bytes: ByteArray,
+        requestOrigin: String? = null
+    ): WebResourceResponse {
+        val headers = buildResponseHeaders(mimeType, requestOrigin)
+        return WebResourceResponse(
+            mimeType,
+            null,
+            200,
+            "OK",
+            headers,
+            ByteArrayInputStream(bytes)
+        )
+    }
+
+    /**
      * Returns a 1x1 transparent GIF response for image ad placements.
      */
     fun createEmptyImageResponse(requestOrigin: String? = null): WebResourceResponse {
@@ -439,12 +472,14 @@ object ContentBlocker : AdBlockingEngine {
         val lowerUrl = url.lowercase()
         val lowerMethod = method?.uppercase() ?: "GET"
 
-        // Hotstar SSAI on hesads.akamaized.net requires 404 to drop ad segment/playlist cleanly
-        if (lowerUrl.contains("hesads.akamaized.net")) {
-            return 404
-        }
-
-        if (lowerUrl.contains(".m3u8") || lowerUrl.contains("/master.m3u8") || lowerUrl.contains(".mpd")) {
+        // Video ad manifests, segments, and ad config/tag endpoints must return 200 with valid minimal data
+        // to prevent player retry backoff and stalls.
+        if (lowerUrl.contains(".m3u8") || lowerUrl.contains("/master.m3u8") || lowerUrl.contains(".mpd") ||
+            lowerUrl.contains(".ts") || lowerUrl.contains(".m4s") || lowerUrl.contains(".mp4") ||
+            lowerUrl.contains("hesads.akamaized.net") ||
+            lowerUrl.contains("/vast") || lowerUrl.contains("/vmap") || lowerUrl.contains("vast") || lowerUrl.contains("vmap") ||
+            lowerUrl.contains("/settings") || lowerUrl.contains("/config")
+        ) {
             return 200
         }
 
@@ -477,6 +512,18 @@ object ContentBlocker : AdBlockingEngine {
             return "application/dash+xml"
         }
 
+        if (lowerUrl.contains(".ts") || lowerUrl.contains("empty.ts")) {
+            return "video/mp2t"
+        }
+
+        if (lowerUrl.contains(".m4s") || lowerUrl.contains(".mp4")) {
+            return "video/mp4"
+        }
+
+        if (lowerUrl.contains("/vast") || lowerUrl.contains("/vmap") || lowerUrl.contains("vast") || lowerUrl.contains("vmap") || lowerUrl.endsWith(".xml")) {
+            return "application/xml"
+        }
+
         if (lowerMethod == "POST" ||
             lowerUrl.contains("/beacon") ||
             lowerUrl.contains("/ping") ||
@@ -504,7 +551,7 @@ object ContentBlocker : AdBlockingEngine {
             return "text/css"
         }
 
-        if (lowerUrl.endsWith(".json") || lowerUrl.contains("/json")) {
+        if (lowerUrl.endsWith(".json") || lowerUrl.contains("/json") || lowerUrl.contains("/settings") || lowerUrl.contains("/config")) {
             return "application/json"
         }
 
@@ -522,21 +569,28 @@ object ContentBlocker : AdBlockingEngine {
     ): WebResourceResponse {
         val lowerUrl = url.lowercase()
 
-        // 0. Hotstar SSAI on hesads.akamaized.net: return clean HTTP 404 Not Found
-        // so Shaka Player / Hls.js drops the ad break immediately rather than stalling on
-        // an invalid 0-duration manifest (TARGETDURATION:0) or empty 204 media chunk.
-        if (lowerUrl.contains("hesads.akamaized.net")) {
-            return createNotFoundResponse(requestOrigin)
+        // 1. Hotstar SSAI & video ad media segments (.ts / .m4s): return valid minimal chunk so Shaka completes in <50ms
+        if (lowerUrl.contains(".ts") || lowerUrl.contains("empty.ts")) {
+            return createEmptyBytesResponse("video/mp2t", MINIMAL_TS_BYTES, requestOrigin)
         }
 
-        // 1. Terminated empty HLS playlist for video ads (immediate 0-duration playback finish without errors)
+        if (lowerUrl.contains(".m4s") || lowerUrl.contains(".mp4")) {
+            return createEmptyBytesResponse("video/mp4", ByteArray(0), requestOrigin)
+        }
+
+        // 2. Video ad manifests (HLS / DASH): return valid 0.1s ended playlist to prevent parser failure and 404 retries
         if (lowerUrl.contains(".m3u8") || lowerUrl.contains("/master.m3u8") || lowerUrl.contains("/playlist.m3u8")) {
-            return createEmptyResponse("application/vnd.apple.mpegurl", 200, EMPTY_M3U8, requestOrigin)
+            return createEmptyResponse("application/vnd.apple.mpegurl", 200, EMPTY_HLS_AD_PLAYLIST, requestOrigin)
         }
 
-        // 2. Terminated empty DASH manifest for video ads
         if (lowerUrl.contains(".mpd") || lowerUrl.contains("/manifest.mpd")) {
             return createEmptyResponse("application/dash+xml", 200, EMPTY_MPD, requestOrigin)
+        }
+
+        // 3. VAST / VMAP XML video ad tags: return clean empty XML with 0 ads
+        if (lowerUrl.contains("/vast") || lowerUrl.contains("/vmap") || lowerUrl.contains("vast") || lowerUrl.contains("vmap") || lowerUrl.endsWith(".xml")) {
+            val xml = if (lowerUrl.contains("vmap")) EMPTY_VMAP_XML else EMPTY_VAST_XML
+            return createEmptyResponse("application/xml", 200, xml, requestOrigin)
         }
 
         val statusCode = getSynthesizedResponseStatusCode(url, method)
