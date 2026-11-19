@@ -266,7 +266,7 @@ class AdBlockingEngineTest {
         assertEquals("application/json", ContentBlocker.getSynthesizedResponseMimeType(jsonUrl))
 
         // 5. Video Ad M3U8 blocked -> intercepted and returns synthesized 200 application/vnd.apple.mpegurl with empty terminated playlist
-        val m3u8Url = "https://hesads.akamaized.net/ns/12345/master.m3u8"
+        val m3u8Url = "https://videoads.hotstar.com/ns/12345/master.m3u8"
         val m3u8Response = filterEngine.shouldInterceptUrl(m3u8Url, "https://www.hotstar.com")
         assertNotNull(m3u8Response)
         assertEquals(200, ContentBlocker.getSynthesizedResponseStatusCode(m3u8Url))
@@ -278,6 +278,12 @@ class AdBlockingEngineTest {
         assertEquals("https://www.hotstar.com", corsHeaders["Access-Control-Allow-Origin"])
         assertEquals("true", corsHeaders["Access-Control-Allow-Credentials"])
         assertEquals("application/vnd.apple.mpegurl; charset=UTF-8", corsHeaders["Content-Type"])
+
+        // 6. Hotstar SSAI on hesads.akamaized.net returns 404 to allow Shaka Player to cleanly drop ad break without stalling
+        val hesadsUrl = "https://hesads.akamaized.net/ns/12345/master.m3u8"
+        val hesadsResponse = filterEngine.shouldInterceptUrl(hesadsUrl, "https://www.hotstar.com")
+        assertNotNull(hesadsResponse)
+        assertEquals(404, ContentBlocker.getSynthesizedResponseStatusCode(hesadsUrl))
     }
 
     @Test

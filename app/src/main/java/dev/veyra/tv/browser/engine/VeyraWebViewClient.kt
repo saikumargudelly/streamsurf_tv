@@ -117,6 +117,21 @@ class VeyraWebViewClient(
                 // Intercept network ads, surrogates, and tracking requests using filter engine
                 val blockedResponse = ContentBlocker.shouldIntercept(view, request, currentMainUrl)
                 if (blockedResponse != null) {
+                    if (DEBUG_AD_SKIP) {
+                        val lowerUrl = url.lowercase()
+                        if (lowerUrl.contains("youtube") ||
+                            lowerUrl.contains("googlevideo") ||
+                            lowerUrl.contains("doubleclick") ||
+                            lowerUrl.contains("hotstar") ||
+                            lowerUrl.contains("akamai") ||
+                            lowerUrl.contains(".m3u8") ||
+                            lowerUrl.contains(".mpd") ||
+                            lowerUrl.contains(".ts") ||
+                            lowerUrl.contains(".m4s")
+                        ) {
+                            android.util.Log.d("[ADBLOCK-NET]", "BLOCKED: method=${request.method} status=${blockedResponse.statusCode} mime=${blockedResponse.mimeType} url=$url")
+                        }
+                    }
                     return blockedResponse
                 }
 
@@ -139,6 +154,21 @@ class VeyraWebViewClient(
                 val host = ContentBlocker.extractHostFromUrl(url) ?: ""
                 val blockedResponse = ContentBlocker.shouldInterceptUrl(url, currentMainUrl)
                 if (blockedResponse != null) {
+                    if (DEBUG_AD_SKIP) {
+                        val lowerUrl = url.lowercase()
+                        if (lowerUrl.contains("youtube") ||
+                            lowerUrl.contains("googlevideo") ||
+                            lowerUrl.contains("doubleclick") ||
+                            lowerUrl.contains("hotstar") ||
+                            lowerUrl.contains("akamai") ||
+                            lowerUrl.contains(".m3u8") ||
+                            lowerUrl.contains(".mpd") ||
+                            lowerUrl.contains(".ts") ||
+                            lowerUrl.contains(".m4s")
+                        ) {
+                            android.util.Log.d("[ADBLOCK-NET]", "BLOCKED: status=${blockedResponse.statusCode} mime=${blockedResponse.mimeType} url=$url")
+                        }
+                    }
                     return blockedResponse
                 }
 
@@ -153,6 +183,7 @@ class VeyraWebViewClient(
     }
 
     companion object {
+        const val DEBUG_AD_SKIP = true
         /**
          * Returns true if the given URL string belongs to a known OTT streaming platform.
          * Used internally for streaming protection decisions and tested by unit tests.

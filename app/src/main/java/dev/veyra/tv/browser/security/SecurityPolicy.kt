@@ -42,12 +42,13 @@ object SecurityPolicy {
                         '[class*="companion"], [class*="ad-badge"], [class*="sponsored"], ' +
                         '[class*="action-companion"], [class*="qr-container"], ' +
                         '[aria-label*="advertisement" i], [aria-label*="sponsored" i], ' +
-                        '.ytp-ad-module, .ytp-ad-player-overlay, .ytp-ad-overlay-container, ' +
+                        '.ytp-ad-overlay-container, ' +
                         '.ytp-ad-skip-button-container, .ytp-ad-text-overlay, .ytp-ad-image-overlay, ' +
-                        '.video-ads, ytd-ad-slot-renderer, .ytd-ad-slot-renderer, ' +
+                        'ytd-ad-slot-renderer, .ytd-ad-slot-renderer, ' +
                         'ytd-banner-promo-renderer, .ytd-banner-promo-renderer, ' +
                         '#player-ads, #masthead-ad, .masthead-ad ' +
-                        '{ display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; width: 0 !important; height: 0 !important; }';
+                        '{ opacity: 0 !important; pointer-events: none !important; } ' +
+                        '#movie_player.ad-showing video, #movie_player.ad-interrupting video { opacity: 0 !important; }';
                     (document.head || document.documentElement).appendChild(st);
                 }
 
@@ -60,18 +61,24 @@ object SecurityPolicy {
                             if (url && (url.indexOf('/youtubei/v1/player') !== -1 || url.indexOf('/youtubei/v1/next') !== -1)) {
                                 return response.clone().text().then(function(text) {
                                     try {
-                                        if (text && (text.indexOf('adPlacements') !== -1 || text.indexOf('playerAds') !== -1 || text.indexOf('adSlots') !== -1)) {
+                                        if (text) {
                                             var data = JSON.parse(text);
                                             if (data) {
-                                                if (data.adPlacements) data.adPlacements = [];
-                                                if (data.playerAds) data.playerAds = [];
-                                                if (data.adSlots) data.adSlots = [];
-                                                if (data.playerConfig && data.playerConfig.adConfig) delete data.playerConfig.adConfig;
-                                                return new Response(JSON.stringify(data), {
-                                                    status: response.status,
-                                                    statusText: response.statusText,
-                                                    headers: response.headers
-                                                });
+                                                var modified = false;
+                                                if (data.adPlacements) { data.adPlacements = []; modified = true; }
+                                                if (data.playerAds) { data.playerAds = []; modified = true; }
+                                                if (data.adSlots) { data.adSlots = []; modified = true; }
+                                                if (data.playerConfig && data.playerConfig.adConfig) { delete data.playerConfig.adConfig; modified = true; }
+                                                if (modified) {
+                                                    var newHeaders = new Headers(response.headers);
+                                                    newHeaders.delete('content-length');
+                                                    newHeaders.delete('content-encoding');
+                                                    return new Response(JSON.stringify(data), {
+                                                        status: response.status,
+                                                        statusText: response.statusText,
+                                                        headers: newHeaders
+                                                    });
+                                                }
                                             }
                                         }
                                     } catch(e) {}
@@ -101,15 +108,19 @@ object SecurityPolicy {
                                     if (xhr.readyState === 4 && xhr.status === 200) {
                                         try {
                                             var text = xhr.responseText;
-                                            if (text && (text.indexOf('adPlacements') !== -1 || text.indexOf('playerAds') !== -1 || text.indexOf('adSlots') !== -1)) {
+                                            if (text) {
                                                 var data = JSON.parse(text);
                                                 if (data) {
-                                                    if (data.adPlacements) data.adPlacements = [];
-                                                    if (data.playerAds) data.playerAds = [];
-                                                    if (data.adSlots) data.adSlots = [];
-                                                    var cleaned = JSON.stringify(data);
-                                                    Object.defineProperty(xhr, 'responseText', { value: cleaned, configurable: true });
-                                                    Object.defineProperty(xhr, 'response', { value: cleaned, configurable: true });
+                                                    var modified = false;
+                                                    if (data.adPlacements) { data.adPlacements = []; modified = true; }
+                                                    if (data.playerAds) { data.playerAds = []; modified = true; }
+                                                    if (data.adSlots) { data.adSlots = []; modified = true; }
+                                                    if (data.playerConfig && data.playerConfig.adConfig) { delete data.playerConfig.adConfig; modified = true; }
+                                                    if (modified) {
+                                                        var cleaned = JSON.stringify(data);
+                                                        Object.defineProperty(xhr, 'responseText', { value: cleaned, configurable: true });
+                                                        Object.defineProperty(xhr, 'response', { value: cleaned, configurable: true });
+                                                    }
                                                 }
                                             }
                                         } catch(e) {}
@@ -164,82 +175,97 @@ object SecurityPolicy {
                     }
                 } catch(e) {}
 
-                // 5. Active Ad Skipper & Speedup (runs every 100ms and on DOM mutations)
+                // 5. Clean, Zero-Flicker TV Ad Skipper
                 var adWasPlaying = false;
+                var lastAdSeekTime = 0;
+                var adStartTime = 0;
+
                 function scanAndSkipAds() {
                     try {
                         var video = document.querySelector('video');
                         if (!video) return;
 
-                        // Detect ad via DOM classes (Desktop & TV Leanback)
-                        var hasAdClass = document.querySelector(
-                            '.ad-showing, .ad-interrupting, .video-ads, ' +
-                            '[class*="ytp-ad"], [class*="ad-badge"], [class*="ad-container"], ' +
-                            '[class*="companion"], [aria-label*="advertisement" i], [aria-label*="sponsored" i]'
-                        ) !== null;
+                        attachVideoTriggers(video);
+                        setupPlayerObserver();
 
-                        // Detect ad via TV UI on-screen indicators ("Sponsored", "Send to phone", "Visit advertiser")
-                        var hasAdText = false;
-                        var bodyText = document.body ? document.body.innerText : '';
-                        if (bodyText) {
-                            if (bodyText.indexOf('Sponsored') !== -1 ||
-                                bodyText.indexOf('Send to phone') !== -1 ||
-                                bodyText.indexOf('Visit advertiser') !== -1 ||
-                                bodyText.indexOf('Ad 1 of') !== -1 ||
-                                bodyText.indexOf('Ad 2 of') !== -1) {
-                                hasAdText = true;
-                            }
+                        var player = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+                        var hasAdClass = player ? (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')) : false;
+                        if (!hasAdClass) {
+                            hasAdClass = document.querySelector('.ad-showing, .ad-interrupting, [class*="ytp-ad-player-overlay"]') !== null;
                         }
 
-                        // Player API skip (desktop)
-                        var mp = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
-                        if (mp && typeof mp.skipAd === 'function') {
-                            try { mp.skipAd(); } catch(e) {}
-                        }
-
-                        // Click all skip buttons
-                        var buttons = document.querySelectorAll(
+                        // Skip button check (targeted selectors only; no generic button/div scanning)
+                        var skipBtn = document.querySelector(
                             '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, ' +
-                            '.videoAdUiSkipButton, [id*="skip-button"], button[class*="skipButton"], ' +
-                            'button, div[role="button"]'
+                            '.videoAdUiSkipButton, [id*="skip-button"], button[class*="skipButton"]'
                         );
-                        for (var i = 0; i < buttons.length; i++) {
-                            var b = buttons[i];
-                            var txt = (b.innerText || b.getAttribute('aria-label') || '').toLowerCase();
-                            if (txt.indexOf('skip') !== -1 && txt.indexOf('skip to') === -1) {
-                                try { b.click(); } catch(e) {}
-                            }
+                        if (skipBtn) {
+                            try { skipBtn.click(); } catch(e) {}
                         }
 
-                        if (hasAdClass || hasAdText) {
+                        if (player && typeof player.skipAd === 'function') {
+                            try { player.skipAd(); } catch(e) {}
+                        }
+
+                        if (hasAdClass) {
                             adWasPlaying = true;
                             video.muted = true;
-                            video.playbackRate = 16.0;
-                            try {
-                                if (video.duration && isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration) {
-                                    video.currentTime = video.duration;
+                            if (!adStartTime) adStartTime = Date.now();
+
+                            // Fail-safe Reveal: if ad-showing ever gets stuck for > 1.5s, force opacity back to 1
+                            if (Date.now() - adStartTime > 1500) {
+                                video.style.setProperty('opacity', '1', 'important');
+                            }
+
+                            // Clean ended event trigger:
+                            // Safe, single-shot seek to Math.max(0, video.duration - 0.05) when readyState >= 2 and not already seeking
+                            var now = Date.now();
+                            if (!video.seeking && video.readyState >= 2 && Number.isFinite(video.duration) && video.duration > 0) {
+                                var targetTime = Math.max(0, video.duration - 0.05);
+                                if (now - lastAdSeekTime > 600 && video.currentTime < targetTime) {
+                                    lastAdSeekTime = now;
+                                    video.currentTime = targetTime;
                                 }
-                            } catch(e) {}
+                            }
                         } else if (adWasPlaying) {
                             adWasPlaying = false;
-                            video.playbackRate = 1.0;
+                            lastAdSeekTime = 0;
+                            adStartTime = 0;
                             video.muted = false;
+                            video.playbackRate = 1.0;
+                            video.style.removeProperty('opacity');
                         }
                     } catch(e) {}
                 }
 
-                setInterval(scanAndSkipAds, 100);
-
-                try {
-                    var observer = new MutationObserver(scanAndSkipAds);
-                    if (document.body) {
-                        observer.observe(document.body, { childList: true, subtree: true });
-                    } else {
-                        document.addEventListener('DOMContentLoaded', function() {
-                            if (document.body) observer.observe(document.body, { childList: true, subtree: true });
-                        });
+                function attachVideoTriggers(v) {
+                    if (!v || v.__veyra_triggers_attached) return;
+                    v.__veyra_triggers_attached = true;
+                    var events = ['loadedmetadata', 'loadeddata', 'canplay', 'playing'];
+                    for (var i = 0; i < events.length; i++) {
+                        v.addEventListener(events[i], scanAndSkipAds, true);
                     }
-                } catch(e) {}
+                }
+
+                function setupPlayerObserver() {
+                    var player = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+                    if (player && !player.__veyra_obs_attached) {
+                        player.__veyra_obs_attached = true;
+                        try {
+                            var obs = new MutationObserver(function(mutations) {
+                                for (var i = 0; i < mutations.length; i++) {
+                                    if (mutations[i].attributeName === 'class') {
+                                        scanAndSkipAds();
+                                        break;
+                                    }
+                                }
+                            });
+                            obs.observe(player, { attributes: true, attributeFilter: ['class'] });
+                        } catch(e) {}
+                    }
+                }
+
+                setInterval(scanAndSkipAds, 250);
 
             } catch(e) {}
         })();
@@ -454,8 +480,45 @@ object SecurityPolicy {
                 if ((document.head || document.documentElement) && !document.getElementById('veyra-tv-desktop-style')) {
                     var st = document.createElement('style');
                     st.id = 'veyra-tv-desktop-style';
-                    st.textContent = '::-webkit-scrollbar { width: 6px; height: 6px; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3); border-radius: 3px; } * { -webkit-font-smoothing: antialiased; } div[class*="overlay-ad"], div[class*="ad-banner"], div[class*="ad-container"], div[class*="adsbygoogle"], ins.adsbygoogle, iframe[src*="doubleclick"], iframe[src*="popads"], iframe[src*="propellerads"], .ad-placement, .advertisement, a[href*="popads.net"], a[href*="propellerads.com"], a[href*="bet365.com"], .ad-showing, .video-ads, [class*="companion-ad"], .interstitial-ad, [class*="freezer"], [class*="byaml"], [class*="fyaml"], [class*="inpage-push"], [class*="in-page-push"], [class*="video-push"], iframe[srcdoc], div[style*="214748364"], [data-cl-overlay], div[data-cl-overlay], .overdiv, .vvad, .over_player_msg, [id^="adbd"], [data-testid*="ad-"], [class*="adContainer"], [class*="ad-slot"], [class*="masthead-ad"], [aria-label*="Advertisement"] { display: none !important; visibility: hidden !important; pointer-events: none !important; width: 0 !important; height: 0 !important; }';
+                    st.textContent = '::-webkit-scrollbar { width: 6px; height: 6px; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3); border-radius: 3px; } * { -webkit-font-smoothing: antialiased; } div[class*="overlay-ad"], div[class*="ad-banner"], div[class*="ad-container"], div[class*="adsbygoogle"], ins.adsbygoogle, iframe[src*="doubleclick"], iframe[src*="popads"], iframe[src*="propellerads"], .ad-placement, .advertisement, a[href*="popads.net"], a[href*="propellerads.com"], a[href*="bet365.com"], [class*="companion-ad"], .interstitial-ad, [class*="freezer"], [class*="byaml"], [class*="fyaml"], [class*="inpage-push"], [class*="in-page-push"], [class*="video-push"], iframe[srcdoc], div[style*="214748364"], [data-cl-overlay], div[data-cl-overlay], .overdiv, .vvad, .over_player_msg, [id^="adbd"], [data-testid*="ad-"], [class*="adContainer"], [class*="ad-slot"], [class*="masthead-ad"], [aria-label*="Advertisement"] { display: none !important; visibility: hidden !important; pointer-events: none !important; width: 0 !important; height: 0 !important; }';
                     (document.head || document.documentElement).appendChild(st);
+                }
+
+                // 9. Diagnostic Logger for Video Lifecycle (Step 3: guarded by DEBUG_AD_SKIP = true)
+                var DEBUG_AD_SKIP = true;
+                if (DEBUG_AD_SKIP && !window.__veyra_video_logger_installed) {
+                    window.__veyra_video_logger_installed = true;
+                    var loggedEvents = ['emptied', 'waiting', 'stalled', 'seeking', 'seeked', 'playing', 'pause', 'error'];
+                    function attachVideoLogger(v) {
+                        if (!v || v.__veyra_logged) return;
+                        v.__veyra_logged = true;
+                        for (var k = 0; k < loggedEvents.length; k++) {
+                            (function(evName) {
+                                v.addEventListener(evName, function() {
+                                    var isAdActive = !!(
+                                        document.querySelector('.ad-showing, .ad-interrupting, .video-ads, [class*="ytp-ad"], [class*="ad-badge"], [class*="ad-container"]') ||
+                                        (document.body && (document.body.innerText.indexOf('Sponsored') !== -1 || document.body.innerText.indexOf('Ad 1 of') !== -1 || document.body.innerText.indexOf('Ad 2 of') !== -1))
+                                    );
+                                    console.log('[ADSKIP-JS] Event:' + evName + ' | readyState:' + v.readyState + ' | currentTime:' + v.currentTime + ' | duration:' + v.duration + ' | adActive:' + isAdActive + ' | paused:' + v.paused + ' | seeking:' + v.seeking + ' | rate:' + v.playbackRate);
+                                }, true);
+                            })(loggedEvents[k]);
+                        }
+                    }
+                    var vids = document.getElementsByTagName('video');
+                    for (var i = 0; i < vids.length; i++) attachVideoLogger(vids[i]);
+                    try {
+                        var videoObserver = new MutationObserver(function() {
+                            var vs = document.getElementsByTagName('video');
+                            for (var j = 0; j < vs.length; j++) attachVideoLogger(vs[j]);
+                        });
+                        if (document.body) {
+                            videoObserver.observe(document.body, { childList: true, subtree: true });
+                        } else {
+                            document.addEventListener('DOMContentLoaded', function() {
+                                if (document.body) videoObserver.observe(document.body, { childList: true, subtree: true });
+                            });
+                        }
+                    } catch(e) {}
                 }
 
         })();

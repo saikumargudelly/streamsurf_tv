@@ -132,6 +132,17 @@ class VeyraWebChromeClient(
         onTitleReceivedCallback(title)
     }
 
+    override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
+        if (consoleMessage != null && VeyraWebViewClient.DEBUG_AD_SKIP) {
+            val msg = consoleMessage.message() ?: ""
+            if (msg.contains("[ADSKIP-JS]")) {
+                android.util.Log.d("[ADSKIP-JS]", "${consoleMessage.sourceId()}:${consoleMessage.lineNumber()} - $msg")
+                return true
+            }
+        }
+        return super.onConsoleMessage(consoleMessage)
+    }
+
     override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
         if (customView != null) {
             callback?.onCustomViewHidden()

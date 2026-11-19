@@ -330,7 +330,7 @@ object ContentBlocker : AdBlockingEngine {
                 (lowerHost.contains("google-analytics.com") && (lowerUrl.endsWith("/analytics.js") || lowerUrl.endsWith("/ga.js")))
     }
 
-    const val EMPTY_M3U8 = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:0\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-ENDLIST\n"
+    const val EMPTY_M3U8 = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-ENDLIST\n"
     const val EMPTY_MPD = """<?xml version="1.0" encoding="UTF-8"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" minBufferTime="PT0S" type="static" mediaPresentationDuration="PT0S"><Period duration="PT0S"/></MPD>"""
 
     /**
@@ -380,6 +380,23 @@ object ContentBlocker : AdBlockingEngine {
     }
 
     /**
+     * Produces a clean HTTP 404 Not Found response for blocked video ad manifests/segments (e.g. Hotstar SSAI on hesads.akamaized.net).
+     * Tells adaptive streaming players (Shaka Player / Hls.js) that the ad asset is unavailable,
+     * prompting them to cleanly drop the ad break and resume content playback without stalling.
+     */
+    fun createNotFoundResponse(requestOrigin: String? = null): WebResourceResponse {
+        val headers = buildResponseHeaders(requestOrigin = requestOrigin, maxAgeSeconds = 0)
+        return WebResourceResponse(
+            "text/plain",
+            "UTF-8",
+            404,
+            "Not Found",
+            headers,
+            ByteArrayInputStream(ByteArray(0))
+        )
+    }
+
+    /**
      * Returns an empty 200 HTTP response with the specified MIME type.
      */
     fun createEmptyResponse(
@@ -421,6 +438,11 @@ object ContentBlocker : AdBlockingEngine {
     fun getSynthesizedResponseStatusCode(url: String, method: String? = "GET"): Int {
         val lowerUrl = url.lowercase()
         val lowerMethod = method?.uppercase() ?: "GET"
+
+        // Hotstar SSAI on hesads.akamaized.net requires 404 to drop ad segment/playlist cleanly
+        if (lowerUrl.contains("hesads.akamaized.net")) {
+            return 404
+        }
 
         if (lowerUrl.contains(".m3u8") || lowerUrl.contains("/master.m3u8") || lowerUrl.contains(".mpd")) {
             return 200
@@ -499,6 +521,13 @@ object ContentBlocker : AdBlockingEngine {
         requestOrigin: String? = null
     ): WebResourceResponse {
         val lowerUrl = url.lowercase()
+
+        // 0. Hotstar SSAI on hesads.akamaized.net: return clean HTTP 404 Not Found
+        // so Shaka Player / Hls.js drops the ad break immediately rather than stalling on
+        // an invalid 0-duration manifest (TARGETDURATION:0) or empty 204 media chunk.
+        if (lowerUrl.contains("hesads.akamaized.net")) {
+            return createNotFoundResponse(requestOrigin)
+        }
 
         // 1. Terminated empty HLS playlist for video ads (immediate 0-duration playback finish without errors)
         if (lowerUrl.contains(".m3u8") || lowerUrl.contains("/master.m3u8") || lowerUrl.contains("/playlist.m3u8")) {
