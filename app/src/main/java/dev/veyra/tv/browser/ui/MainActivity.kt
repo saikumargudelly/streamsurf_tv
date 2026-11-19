@@ -193,6 +193,7 @@ class MainActivity : AppCompatActivity() {
                     binding.tvCursorView.visibility = View.GONE
                     hideNavToolbar()
                 } else {
+                    showNavToolbar()
                     if (pointerController.isPointerModeActive) {
                         binding.tvCursorView.visibility = View.VISIBLE
                     } else {
@@ -835,17 +836,10 @@ class MainActivity : AppCompatActivity() {
             controller.loadUrl(resolved)
         }
 
-        // For TV apps (YouTube TV, etc.), hide the toolbar and transfer focus to the web content
-        // so remote control OK/D-pad interacts directly with the TV UI (profiles, videos, player)
-        // instead of triggering address bar clicks.
-        if (isTvAppUrl(resolved)) {
-            hideNavToolbar()
-            binding.tvCurrentUrl.clearFocus()
-            controller.webView?.requestFocus()
-        } else {
-            showNavToolbar()
-            controller.webView?.requestFocus()
-        }
+        // Keep the navigation toolbar visible so search bar, controls, and options are readily accessible
+        showNavToolbar()
+        binding.tvCurrentUrl.clearFocus()
+        controller.webView?.requestFocus()
     }
 
     fun showHomeScreen() {
@@ -1210,7 +1204,7 @@ class MainActivity : AppCompatActivity() {
 
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    // Down Arrow: Hide header address bar and transfer focus to web content
+                    // Down Arrow: Hide header address bar automatically and transfer focus to web content (same like hotstar)
                     if (binding.browserContainer.visibility == View.VISIBLE) {
                         if (isNavToolbarVisible) {
                             hideNavToolbar()
@@ -1222,7 +1216,7 @@ class MainActivity : AppCompatActivity() {
                             val wv = controller.webView
                             val currentUrl = wv?.url ?: ""
                             if (isTvAppUrl(currentUrl)) {
-                                if (tvContentNavDepth < 50) {
+                                if (tvContentNavDepth < 5) {
                                     tvContentNavDepth++
                                 }
                             }
@@ -1230,28 +1224,37 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> {
-                    // Top Arrow: Show header address bar when at the very top of content (and not in fullscreen)
-                    if (binding.browserContainer.visibility == View.VISIBLE && !isNavToolbarVisible && !webChromeClient.isFullscreen) {
+                    // Top Arrow: Keep toolbar visible and allow focus into Home / search bar when at top
+                    if (binding.browserContainer.visibility == View.VISIBLE && !webChromeClient.isFullscreen) {
+                        if (!isNavToolbarVisible) {
+                            showNavToolbar()
+                        }
                         val wv = controller.webView
                         val currentUrl = wv?.url ?: ""
                         val isTvApp = isTvAppUrl(currentUrl)
 
-                        if (!isTvApp) {
-                            // Standard desktop web page scroll check: show toolbar when at the top of the page
-                            if (wv == null || !wv.canScrollVertically(-1)) {
-                                showNavToolbar()
+                        if (isTvApp) {
+                            if (tvContentNavDepth > 0) {
+                                // User is navigating back up through content; let UP pass to webView
+                                tvContentNavDepth--
+                            } else if (event.repeatCount == 0 && !binding.navToolbar.hasFocus()) {
+                                // Reached top ceiling of TV app and user pressed UP: focus Home button on top toolbar
+                                binding.btnNavHome.requestFocus()
+                                consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
+                                return true
+                            }
+                        } else {
+                            val canScrollUp = wv?.canScrollVertically(-1) ?: false
+                            if (!canScrollUp && !binding.navToolbar.hasFocus()) {
                                 binding.btnNavHome.requestFocus()
                                 consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
                                 return true
                             }
                         }
-                        // In 10-foot TV interfaces (YouTube TV, Netflix, Prime Video), DPAD_UP navigates
-                        // the TV app's UI (categories, profile/account selector, search, rows).
-                        // Let UP pass directly to webView so user can select accounts and navigate menus.
                     }
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    if (binding.browserContainer.visibility == View.VISIBLE && !isNavToolbarVisible) {
+                    if (binding.browserContainer.visibility == View.VISIBLE && !binding.navToolbar.hasFocus()) {
                         val currentUrl = controller.webView?.url ?: ""
                         if (isTvAppUrl(currentUrl)) {
                             tvContentNavDepth = 0
@@ -1261,8 +1264,7 @@ class MainActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_MENU -> {
                     // Menu Key: Toggle address header bar
                     if (binding.browserContainer.visibility == View.VISIBLE) {
-                        if (isNavToolbarVisible) {
-                            hideNavToolbar()
+                        if (binding.navToolbar.hasFocus()) {
                             controller.webView?.requestFocus()
                         } else {
                             showNavToolbar()
