@@ -82,6 +82,12 @@ The compiled APK will be output to `dist/streamsurf-tv-release.apk`.
 
 ---
 
+## Changelog
+
+Detailed release notes and version history are documented in [CHANGELOG.md](CHANGELOG.md).
+
+---
+
 ## License
 
 Released under the [Apache License 2.0](LICENSE). Built purely with native AndroidX and Kotlin without proprietary tracking frameworks or third-party cloud SDKs.
