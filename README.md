@@ -88,6 +88,12 @@ Detailed release notes and version history are documented in [CHANGELOG.md](CHAN
 
 ---
 
+## Contributing
+
+Contributions, bug reports, and pull/merge requests are welcome! Please check out [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, testing on TV devices, and submission guidelines.
+
+---
+
 ## License
 
 Released under the [Apache License 2.0](LICENSE). Built purely with native AndroidX and Kotlin without proprietary tracking frameworks or third-party cloud SDKs.
