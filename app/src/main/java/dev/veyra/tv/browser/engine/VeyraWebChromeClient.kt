@@ -24,9 +24,14 @@ class VeyraWebChromeClient(
 
     private var customView: View? = null
     private var customViewCallback: CustomViewCallback? = null
+    private val transparentVideoPoster: android.graphics.Bitmap by lazy {
+        android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+    }
 
     val isFullscreen: Boolean
         get() = customView != null
+
+    override fun getDefaultVideoPoster(): android.graphics.Bitmap? = transparentVideoPoster
 
     override fun onReceivedIcon(view: WebView?, icon: android.graphics.Bitmap?) {
         super.onReceivedIcon(view, icon)
@@ -161,6 +166,7 @@ class VeyraWebChromeClient(
         // Setting the host WebView or its parent container to GONE signals Chromium's compositor
         // that the page is hidden, which suspends media decoding and causes video freezing or black screens.
         // Instead, bring fullscreenContainer to the front directly over the WebView.
+        fullscreenContainer.setBackgroundColor(android.graphics.Color.BLACK)
         fullscreenContainer.visibility = View.VISIBLE
         fullscreenContainer.bringToFront()
         fullscreenContainer.removeAllViews()

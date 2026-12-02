@@ -13,6 +13,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -45,10 +46,13 @@ object HeroThumbnailCache {
         }
     }
 
+    private val inFlightDiskLoads = ConcurrentHashMap.newKeySet<String>()
+
     /**
-     * Retrieve clean, high-resolution program thumbnail from memory cache, falling back to disk cache.
+     * Retrieve clean, high-resolution program thumbnail from memory cache.
+     * On memory cache miss, loads asynchronously from disk on workerExecutor without blocking the Main thread.
      */
-    fun get(context: Context, url: String?): Bitmap? {
+    fun get(context: Context, url: String?, onLoaded: ((Bitmap) -> Unit)? = null): Bitmap? {
         if (url.isNullOrBlank()) return null
         val key = hashKey(url)
 
@@ -59,20 +63,29 @@ object HeroThumbnailCache {
             }
         }
 
-        return try {
-            val file = File(getDiskDir(context), "$key.png")
-            if (file.exists() && file.length() > 0) {
-                val bitmap = BitmapFactory.decodeFile(file.absolutePath)
-                if (bitmap != null) {
-                    synchronized(memoryCache) {
-                        memoryCache.put(key, bitmap)
+        val appContext = context.applicationContext
+        if (inFlightDiskLoads.add(key)) {
+            workerExecutor.execute {
+                try {
+                    val file = File(getDiskDir(appContext), "$key.png")
+                    if (file.exists() && file.length() > 0) {
+                        val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+                        if (bitmap != null) {
+                            synchronized(memoryCache) {
+                                memoryCache.put(key, bitmap)
+                            }
+                            if (onLoaded != null) {
+                                mainHandler.post { onLoaded(bitmap) }
+                            }
+                        }
                     }
-                    bitmap
-                } else null
-            } else null
-        } catch (_: Exception) {
-            null
+                } catch (_: Exception) {
+                } finally {
+                    inFlightDiskLoads.remove(key)
+                }
+            }
         }
+        return null
     }
 
     /**

@@ -46,6 +46,9 @@ class VeyraWebViewController(
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             SecurityPolicy.applySecurityDefaults(wv, isDesktopMode)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            }
             wv.isFocusable = true
             wv.isFocusableInTouchMode = true
             wv.addJavascriptInterface(object {

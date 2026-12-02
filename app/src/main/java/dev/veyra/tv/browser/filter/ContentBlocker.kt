@@ -29,7 +29,6 @@ object ContentBlocker : AdBlockingEngine {
         "videoads.hotstar.com",
         "ads.hotstar.com",
         "campaigns.hotstar.com",
-        "hesads.akamaized.net",
         "events-analytics.hotstar.com",
         "fp-analytics.hotstar.com",
         "hb-analytics.hotstar.com",
@@ -330,8 +329,8 @@ object ContentBlocker : AdBlockingEngine {
                 (lowerHost.contains("google-analytics.com") && (lowerUrl.endsWith("/analytics.js") || lowerUrl.endsWith("/ga.js")))
     }
 
-    const val EMPTY_M3U8 = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:0.1,\nhttps://hesads.akamaized.net/empty.ts\n#EXT-X-ENDLIST\n"
-    const val EMPTY_HLS_AD_PLAYLIST = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:0.1,\nhttps://hesads.akamaized.net/empty.ts\n#EXT-X-ENDLIST\n"
+    const val EMPTY_M3U8 = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-ENDLIST\n"
+    const val EMPTY_HLS_AD_PLAYLIST = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-ENDLIST\n"
     const val EMPTY_MPD = """<?xml version="1.0" encoding="UTF-8"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" minBufferTime="PT0S" type="static" mediaPresentationDuration="PT0S"><Period duration="PT0S"/></MPD>"""
     const val EMPTY_VAST_XML = """<?xml version="1.0" encoding="UTF-8"?><VAST version="3.0"/>"""
     const val EMPTY_VMAP_XML = """<?xml version="1.0" encoding="UTF-8"?><vmap:VMAP xmlns:vmap="http://www.iab.net/videosuite/vmap" version="1.0"/>"""
@@ -575,7 +574,7 @@ object ContentBlocker : AdBlockingEngine {
         }
 
         if (lowerUrl.contains(".m4s") || lowerUrl.contains(".mp4")) {
-            return createEmptyBytesResponse("video/mp4", ByteArray(0), requestOrigin)
+            return createEmptyResponse("video/mp4", 404, "", requestOrigin)
         }
 
         // 2. Video ad manifests (HLS / DASH): return valid 0.1s ended playlist to prevent parser failure and 404 retries
@@ -591,6 +590,18 @@ object ContentBlocker : AdBlockingEngine {
         if (lowerUrl.contains("/vast") || lowerUrl.contains("/vmap") || lowerUrl.contains("vast") || lowerUrl.contains("vmap") || lowerUrl.endsWith(".xml")) {
             val xml = if (lowerUrl.contains("vmap")) EMPTY_VMAP_XML else EMPTY_VAST_XML
             return createEmptyResponse("application/xml", 200, xml, requestOrigin)
+        }
+
+        // 4. Hotstar / JioHotstar / Conviva blocked endpoints: return 200 {} JSON so fetch().json() resolves immediately
+        val parsedUri = try { android.net.Uri.parse(lowerUrl) } catch (_: Exception) { null }
+        val host = parsedUri?.host.orEmpty()
+        val path = parsedUri?.path.orEmpty()
+        val isHotstarGroupHost = host == "hotstar.com" || host.endsWith(".hotstar.com") ||
+            host == "jiohotstar.com" || host.endsWith(".jiohotstar.com") ||
+            host == "conviva.com" || host.endsWith(".conviva.com")
+        val isAssetExtension = path.endsWith(".js") || path.endsWith(".css") || path.endsWith(".gif")
+        if (isHotstarGroupHost && !isAssetExtension) {
+            return createEmptyResponse("application/json", 200, "{}", requestOrigin)
         }
 
         val statusCode = getSynthesizedResponseStatusCode(url, method)

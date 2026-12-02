@@ -114,6 +114,14 @@ class VeyraWebViewClient(
                 val url = request.url?.toString() ?: ""
                 val requestHost = request.url?.host?.lowercase() ?: ""
 
+                // O(1) fast-path for trusted static JS/CSS/thumbnail chunks (skip EasyList evaluation)
+                if (url.contains("/_next/static/") ||
+                    url.contains("/assets-x/") ||
+                    requestHost.endsWith(".ytimg.com")
+                ) {
+                    return null
+                }
+
                 // Intercept network ads, surrogates, and tracking requests using filter engine
                 val blockedResponse = ContentBlocker.shouldIntercept(view, request, currentMainUrl)
                 if (blockedResponse != null) {
@@ -152,6 +160,12 @@ class VeyraWebViewClient(
         try {
             if (url != null) {
                 val host = ContentBlocker.extractHostFromUrl(url) ?: ""
+                if (url.contains("/_next/static/") ||
+                    url.contains("/assets-x/") ||
+                    host.endsWith(".ytimg.com")
+                ) {
+                    return null
+                }
                 val blockedResponse = ContentBlocker.shouldInterceptUrl(url, currentMainUrl)
                 if (blockedResponse != null) {
                     if (DEBUG_AD_SKIP) {
@@ -183,7 +197,7 @@ class VeyraWebViewClient(
     }
 
     companion object {
-        const val DEBUG_AD_SKIP = true
+        const val DEBUG_AD_SKIP = false
         /**
          * Returns true if the given URL string belongs to a known OTT streaming platform.
          * Used internally for streaming protection decisions and tested by unit tests.
@@ -211,6 +225,8 @@ class VeyraWebViewClient(
         ContentBlocker.applyCosmeticRules(view, url)
         if (url?.contains("youtube.com") == true) {
             view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
+        } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
+            view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
         }
     }
 
@@ -219,7 +235,10 @@ class VeyraWebViewClient(
         if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "onPageFinished: $url")
         if (url?.contains("youtube.com") == true) {
             view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
+        } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
+            view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
         }
+        android.webkit.CookieManager.getInstance().flush()
         url?.let { onPageFinishedCallback(it) }
     }
 

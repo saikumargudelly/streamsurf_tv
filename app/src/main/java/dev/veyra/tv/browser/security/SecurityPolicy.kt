@@ -22,7 +22,7 @@ import androidx.webkit.WebViewFeature
 object SecurityPolicy {
 
     const val DESKTOP_USER_AGENT =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
 
     const val TV_LEANBACK_USER_AGENT =
         "Mozilla/5.0 (Linux; GoogleTV 14; BRAVIA 4K UR2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36 SmartTV/10.0"
@@ -53,79 +53,61 @@ object SecurityPolicy {
                     (document.head || document.documentElement).appendChild(st);
                 }
 
-                // 2. Intercept window.fetch for /youtubei/v1/player and /youtubei/v1/next
-                var origFetch = window.fetch;
-                if (origFetch) {
-                    window.fetch = function(input, init) {
-                        var url = '';
-                        if (typeof input === 'string') {
-                            url = input;
-                        } else if (input && typeof input === 'object') {
-                            if (input.url) {
-                                url = input.url;
-                            } else if (input.href) {
-                                url = input.href;
-                            } else if (typeof input.toString === 'function') {
-                                url = input.toString();
-                            }
+                // 8b. Hide Chromium's native shadow-DOM video play/loader overlay on OTT players
+                if (/(^|\.)((jio)?hotstar\.(com|in)|youtube\.com)$/i.test(location.hostname)) {
+                    (function() {
+                        function injectOverlayHideStyle() {
+                            var target = document.head || document.documentElement;
+                            if (!target || document.getElementById('veyra-hide-native-video-overlay')) return;
+                            var s = document.createElement('style');
+                            s.id = 'veyra-hide-native-video-overlay';
+                            s.textContent = 'video::-webkit-media-controls-overlay-play-button, video::-webkit-media-controls-start-playback-button { display: none !important; opacity: 0 !important; pointer-events: none !important; -webkit-appearance: none !important; }';
+                            target.appendChild(s);
                         }
-                        return origFetch.apply(this, arguments).then(function(response) {
-                            var targetUrl = url || (response && response.url ? response.url : '');
-                            if (targetUrl && (targetUrl.indexOf('/youtubei/v1/player') !== -1 || targetUrl.indexOf('/youtubei/v1/next') !== -1)) {
-                                return response.clone().text().then(function(text) {
-                                    try {
-                                        if (text) {
-                                            var data = JSON.parse(text);
-                                            if (data) {
-                                                var modified = false;
-                                                if (data.adPlacements) { data.adPlacements = []; modified = true; }
-                                                if (data.playerAds) { data.playerAds = []; modified = true; }
-                                                if (data.adSlots) { data.adSlots = []; modified = true; }
-                                                if (data.playerConfig && data.playerConfig.adConfig) { delete data.playerConfig.adConfig; modified = true; }
-                                                if (modified) {
-                                                    var newHeaders = new Headers(response.headers);
-                                                    newHeaders.delete('content-length');
-                                                    newHeaders.delete('content-encoding');
-                                                    var modifiedResp = new Response(JSON.stringify(data), {
-                                                        status: response.status,
-                                                        statusText: response.statusText,
-                                                        headers: newHeaders
-                                                    });
-                                                    try {
-                                                        Object.defineProperty(modifiedResp, 'url', { value: response.url });
-                                                    } catch(e) {}
-                                                    return modifiedResp;
-                                                }
-                                            }
-                                        }
-                                    } catch(e) {}
-                                    return response;
-                                }).catch(function() { return response; });
-                            }
-                            return response;
-                        });
-                    };
+                        injectOverlayHideStyle();
+                        if (!document.getElementById('veyra-hide-native-video-overlay')) {
+                            document.addEventListener('DOMContentLoaded', injectOverlayHideStyle, { once: true });
+                        }
+                    })();
                 }
 
-                // 3. Intercept window.XMLHttpRequest for /youtubei/v1/player
-                var OrigXHR = window.XMLHttpRequest;
-                if (OrigXHR) {
-                    function WrappedXHR() {
-                        var xhr = new OrigXHR();
-                        var reqUrl = '';
-                        var origOpen = xhr.open;
-                        xhr.open = function(method, url) {
-                            reqUrl = (url && url.toString) ? url.toString() : (url || '');
-                            return origOpen.apply(xhr, arguments);
-                        };
-                        var origSend = xhr.send;
-                        xhr.send = function() {
-                            var checkUrl = reqUrl || (xhr.responseURL || '');
-                            if (checkUrl.indexOf('/youtubei/v1/player') !== -1 || checkUrl.indexOf('/youtubei/v1/next') !== -1) {
-                                xhr.addEventListener('readystatechange', function() {
-                                    if (xhr.readyState === 4 && xhr.status === 200) {
+                // 2. Brave-Style Pre-Parse JSON Ad Pruning (fetch, XHR, and ytInitialPlayerResponse)
+                if (!window.__veyra_json_prune_installed) {
+                    window.__veyra_json_prune_installed = true;
+
+                    function cleanPlayerData(data) {
+                        if (!data || typeof data !== 'object') return data;
+                        try {
+                            if (data.adPlacements) data.adPlacements = [];
+                            if (data.playerAds) data.playerAds = [];
+                            if (data.adSlots) data.adSlots = [];
+                            if (data.adBreakHeartbeatParams) delete data.adBreakHeartbeatParams;
+                            if (data.playerConfig && data.playerConfig.adConfig) delete data.playerConfig.adConfig;
+                        } catch(e) {}
+                        return data;
+                    }
+
+                    // 2a. Intercept window.fetch for /youtubei/v1/player and /youtubei/v1/next
+                    var origFetch = window.fetch;
+                    if (origFetch) {
+                        window.fetch = function(input, init) {
+                            var url = '';
+                            if (typeof input === 'string') {
+                                url = input;
+                            } else if (input && typeof input === 'object') {
+                                if (input.url) {
+                                    url = input.url;
+                                } else if (input.href) {
+                                    url = input.href;
+                                } else if (typeof input.toString === 'function') {
+                                    url = input.toString();
+                                }
+                            }
+                            return origFetch.apply(this, arguments).then(function(response) {
+                                var targetUrl = url || (response && response.url ? response.url : '');
+                                if (targetUrl && (targetUrl.indexOf('/youtubei/v1/player') !== -1 || targetUrl.indexOf('/youtubei/v1/next') !== -1)) {
+                                    return response.clone().text().then(function(text) {
                                         try {
-                                            var text = xhr.responseText;
                                             if (text) {
                                                 var data = JSON.parse(text);
                                                 if (data) {
@@ -133,80 +115,122 @@ object SecurityPolicy {
                                                     if (data.adPlacements) { data.adPlacements = []; modified = true; }
                                                     if (data.playerAds) { data.playerAds = []; modified = true; }
                                                     if (data.adSlots) { data.adSlots = []; modified = true; }
+                                                    if (data.adBreakHeartbeatParams) { delete data.adBreakHeartbeatParams; modified = true; }
                                                     if (data.playerConfig && data.playerConfig.adConfig) { delete data.playerConfig.adConfig; modified = true; }
                                                     if (modified) {
-                                                        var cleaned = JSON.stringify(data);
-                                                        Object.defineProperty(xhr, 'responseText', { value: cleaned, configurable: true });
-                                                        Object.defineProperty(xhr, 'response', { value: cleaned, configurable: true });
+                                                        var newHeaders = new Headers(response.headers);
+                                                        newHeaders.delete('content-length');
+                                                        newHeaders.delete('content-encoding');
+                                                        var modifiedResp = new Response(JSON.stringify(data), {
+                                                            status: response.status,
+                                                            statusText: response.statusText,
+                                                            headers: newHeaders
+                                                        });
+                                                        try {
+                                                            Object.defineProperty(modifiedResp, 'url', { value: response.url });
+                                                        } catch(e) {}
+                                                        return modifiedResp;
                                                     }
                                                 }
                                             }
                                         } catch(e) {}
-                                    }
-                                });
-                            }
-                            return origSend.apply(xhr, arguments);
+                                        return response;
+                                    }).catch(function() { return response; });
+                                }
+                                return response;
+                            });
                         };
-                        return xhr;
                     }
-                    WrappedXHR.prototype = OrigXHR.prototype;
-                    window.XMLHttpRequest = WrappedXHR;
-                }
 
-                // 4. Intercept ytInitialPlayerResponse & ytInitialData on window
-                function cleanPlayerData(data) {
-                    if (!data || typeof data !== 'object') return data;
-                    try {
-                        if (data.adPlacements) data.adPlacements = [];
-                        if (data.playerAds) data.playerAds = [];
-                        if (data.adSlots) data.adSlots = [];
-                        if (data.playerConfig && data.playerConfig.adConfig) delete data.playerConfig.adConfig;
-                    } catch(e) {}
-                    return data;
-                }
-
-                var _ytInitialPlayerResponse = cleanPlayerData(window.ytInitialPlayerResponse);
-                try {
-                    Object.defineProperty(window, 'ytInitialPlayerResponse', {
-                        get: function() { return _ytInitialPlayerResponse; },
-                        set: function(v) { _ytInitialPlayerResponse = cleanPlayerData(v); },
-                        configurable: true,
-                        enumerable: true
-                    });
-                } catch(e) {}
-
-                var _ytInitialData = cleanPlayerData(window.ytInitialData);
-                try {
-                    Object.defineProperty(window, 'ytInitialData', {
-                        get: function() { return _ytInitialData; },
-                        set: function(v) { _ytInitialData = cleanPlayerData(v); },
-                        configurable: true,
-                        enumerable: true
-                    });
-                } catch(e) {}
-
-                try {
-                    var origDefine = Object.defineProperty;
-                    Object.defineProperty = function(obj, prop, desc) {
-                        if (obj === window && desc) {
-                            if (prop === 'ytInitialPlayerResponse' || prop === 'ytInitialData') {
-                                if ('value' in desc) {
-                                    desc.value = cleanPlayerData(desc.value);
+                    // 2b. Intercept window.XMLHttpRequest for /youtubei/v1/player and /youtubei/v1/next
+                    var OrigXHR = window.XMLHttpRequest;
+                    if (OrigXHR) {
+                        function WrappedXHR() {
+                            var xhr = new OrigXHR();
+                            var reqUrl = '';
+                            var origOpen = xhr.open;
+                            xhr.open = function(method, url) {
+                                reqUrl = (url && url.toString) ? url.toString() : (url || '');
+                                return origOpen.apply(xhr, arguments);
+                            };
+                            var origSend = xhr.send;
+                            xhr.send = function() {
+                                var checkUrl = reqUrl || (xhr.responseURL || '');
+                                if (checkUrl.indexOf('/youtubei/v1/player') !== -1 || checkUrl.indexOf('/youtubei/v1/next') !== -1) {
+                                    xhr.addEventListener('readystatechange', function() {
+                                        if (xhr.readyState === 4 && xhr.status === 200) {
+                                            try {
+                                                var text = xhr.responseText;
+                                                if (text) {
+                                                    var data = JSON.parse(text);
+                                                    if (data) {
+                                                        var modified = false;
+                                                        if (data.adPlacements) { data.adPlacements = []; modified = true; }
+                                                        if (data.playerAds) { data.playerAds = []; modified = true; }
+                                                        if (data.adSlots) { data.adSlots = []; modified = true; }
+                                                        if (data.adBreakHeartbeatParams) { delete data.adBreakHeartbeatParams; modified = true; }
+                                                        if (data.playerConfig && data.playerConfig.adConfig) { delete data.playerConfig.adConfig; modified = true; }
+                                                        if (modified) {
+                                                            var cleaned = JSON.stringify(data);
+                                                            Object.defineProperty(xhr, 'responseText', { value: cleaned, configurable: true });
+                                                            Object.defineProperty(xhr, 'response', { value: cleaned, configurable: true });
+                                                        }
+                                                    }
+                                                }
+                                            } catch(e) {}
+                                        }
+                                    });
                                 }
-                                if (desc.set) {
-                                    var origSet = desc.set;
-                                    desc.set = function(v) { return origSet.call(this, cleanPlayerData(v)); };
+                                return origSend.apply(xhr, arguments);
+                            };
+                            return xhr;
+                        }
+                        WrappedXHR.prototype = OrigXHR.prototype;
+                        window.XMLHttpRequest = WrappedXHR;
+                    }
+
+                    // 2c. Intercept ytInitialPlayerResponse & ytInitialData on window
+                    var _ytInitialPlayerResponse = cleanPlayerData(window.ytInitialPlayerResponse);
+                    try {
+                        Object.defineProperty(window, 'ytInitialPlayerResponse', {
+                            get: function() { return _ytInitialPlayerResponse; },
+                            set: function(v) { _ytInitialPlayerResponse = cleanPlayerData(v); },
+                            configurable: true,
+                            enumerable: true
+                        });
+                    } catch(e) {}
+
+                    var _ytInitialData = cleanPlayerData(window.ytInitialData);
+                    try {
+                        Object.defineProperty(window, 'ytInitialData', {
+                            get: function() { return _ytInitialData; },
+                            set: function(v) { _ytInitialData = cleanPlayerData(v); },
+                            configurable: true,
+                            enumerable: true
+                        });
+                    } catch(e) {}
+
+                    try {
+                        var origDefine = Object.defineProperty;
+                        Object.defineProperty = function(obj, prop, desc) {
+                            if (obj === window && desc) {
+                                if (prop === 'ytInitialPlayerResponse' || prop === 'ytInitialData') {
+                                    if ('value' in desc) {
+                                        desc.value = cleanPlayerData(desc.value);
+                                    }
+                                    if (desc.set) {
+                                        var origSet = desc.set;
+                                        desc.set = function(v) { return origSet.call(this, cleanPlayerData(v)); };
+                                    }
                                 }
                             }
-                        }
-                        return origDefine.apply(this, arguments);
-                    };
-                } catch(e) {}
+                            return origDefine.apply(this, arguments);
+                        };
+                    } catch(e) {}
+                }
 
                 // 5. Clean, Zero-Flicker TV Ad Skipper
                 var adWasPlaying = false;
-                var lastAdSeekTime = 0;
-                var adStartTime = 0;
 
                 function scanAndSkipAds() {
                     try {
@@ -238,30 +262,51 @@ object SecurityPolicy {
                         if (hasAdClass) {
                             adWasPlaying = true;
                             video.muted = true;
-                            if (!adStartTime) adStartTime = Date.now();
-
-                            // Fail-safe Reveal: if ad-showing ever gets stuck for > 1.5s, force opacity back to 1
-                            if (Date.now() - adStartTime > 1500) {
-                                video.style.setProperty('opacity', '1', 'important');
-                            }
 
                             // Clean ended event trigger:
-                            // Safe, single-shot seek to Math.max(0, video.duration - 0.05) when readyState >= 2 and not already seeking
-                            var now = Date.now();
+                            // Seek once per ad signature when readyState >= 2 and not already seeking
                             if (!video.seeking && video.readyState >= 2 && Number.isFinite(video.duration) && video.duration > 0) {
+                                var adSig = (video.currentSrc || '') + '|' + Math.round(video.duration * 100);
                                 var targetTime = Math.max(0, video.duration - 0.05);
-                                if (now - lastAdSeekTime > 600 && video.currentTime < targetTime) {
-                                    lastAdSeekTime = now;
+                                if (video.__veyraLastAdSig !== adSig && video.currentTime < targetTime) {
+                                    video.__veyraLastAdSig = adSig;
                                     video.currentTime = targetTime;
                                 }
                             }
                         } else if (adWasPlaying) {
                             adWasPlaying = false;
-                            lastAdSeekTime = 0;
-                            adStartTime = 0;
+                            video.__veyraLastAdSig = null;
                             video.muted = false;
                             video.playbackRate = 1.0;
-                            video.style.removeProperty('opacity');
+
+                            var revealed = false;
+                            var revealFallbackTimer = null;
+                            function revealVideo() {
+                                if (revealed) return;
+                                revealed = true;
+                                if (revealFallbackTimer) {
+                                    clearTimeout(revealFallbackTimer);
+                                    revealFallbackTimer = null;
+                                }
+                                video.removeEventListener('playing', onReadyToReveal, true);
+                                video.removeEventListener('canplay', onReadyToReveal, true);
+                                video.style.removeProperty('opacity');
+                            }
+                            function onReadyToReveal() {
+                                requestAnimationFrame(revealVideo);
+                            }
+                            function waitForReadyFrame() {
+                                if (revealed) return;
+                                if (video.readyState >= 3 && !video.paused) {
+                                    revealVideo();
+                                } else {
+                                    requestAnimationFrame(waitForReadyFrame);
+                                }
+                            }
+                            video.addEventListener('playing', onReadyToReveal, true);
+                            video.addEventListener('canplay', onReadyToReveal, true);
+                            revealFallbackTimer = setTimeout(revealVideo, 350);
+                            requestAnimationFrame(waitForReadyFrame);
                         }
                     } catch(e) {}
                 }
@@ -332,23 +377,23 @@ object SecurityPolicy {
                     }, true);
                     // 1. Touch points and desktop platform spoofing
                     Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 0, configurable: true });
-                    Object.defineProperty(navigator, 'platform', { get: () => 'Win32', configurable: true });
+                    Object.defineProperty(navigator, 'platform', { get: () => 'Linux x86_64', configurable: true });
 
                     var brandsList = [
-                        { brand: 'Google Chrome', version: '131' },
-                        { brand: 'Chromium', version: '131' },
+                        { brand: 'Google Chrome', version: '158' },
+                        { brand: 'Chromium', version: '158' },
                         { brand: 'Not_A Brand', version: '24' }
                     ];
                     var fullVersions = [
-                        { brand: 'Google Chrome', version: '131.0.6778.86' },
-                        { brand: 'Chromium', version: '131.0.6778.86' },
+                        { brand: 'Google Chrome', version: '158.0.0.0' },
+                        { brand: 'Chromium', version: '158.0.0.0' },
                         { brand: 'Not_A Brand', version: '24.0.0.0' }
                     ];
 
                     var uaData = {
                         brands: brandsList,
                         mobile: false,
-                        platform: 'Windows',
+                        platform: 'Linux',
                         getHighEntropyValues: function(hints) {
                             return Promise.resolve({
                                 architecture: 'x86',
@@ -357,16 +402,16 @@ object SecurityPolicy {
                                 fullVersionList: fullVersions,
                                 mobile: false,
                                 model: '',
-                                platform: 'Windows',
-                                platformVersion: '15.0.0',
-                                uaFullVersion: '131.0.6778.86'
+                                platform: 'Linux',
+                                platformVersion: '6.6.0',
+                                uaFullVersion: '158.0.0.0'
                             });
                         },
                         toJSON: function() {
                             return {
                                 brands: brandsList,
                                 mobile: false,
-                                platform: 'Windows'
+                                platform: 'Linux'
                             };
                         }
                     };
@@ -375,7 +420,7 @@ object SecurityPolicy {
                         try {
                             Object.defineProperty(navigator.userAgentData, 'brands', { get: () => brandsList, configurable: true });
                             Object.defineProperty(navigator.userAgentData, 'mobile', { get: () => false, configurable: true });
-                            Object.defineProperty(navigator.userAgentData, 'platform', { get: () => 'Windows', configurable: true });
+                            Object.defineProperty(navigator.userAgentData, 'platform', { get: () => 'Linux', configurable: true });
                             navigator.userAgentData.getHighEntropyValues = uaData.getHighEntropyValues;
                         } catch (e) {
                             try {
@@ -392,11 +437,22 @@ object SecurityPolicy {
                 // 2. Widevine EME Hardware Robustness Fallback & HDCP Policy Shim for Hotstar/OTT Playback
                 if (navigator.requestMediaKeySystemAccess) {
                     var origRequestMediaKeySystemAccess = navigator.requestMediaKeySystemAccess.bind(navigator);
+                    var emeFallbackAttempted = {};
                     navigator.requestMediaKeySystemAccess = function(keySystem, configs) {
                         return origRequestMediaKeySystemAccess(keySystem, configs).catch(function(err) {
-                            // If strict hardware robustness (HW_SECURE_ALL) is rejected on Android WebView,
-                            // fall back to relaxed / software-decode Widevine capabilities
-                            if (keySystem === 'com.widevine.alpha' && Array.isArray(configs)) {
+                            // Only fall back once per unique keySystem when the request explicitly asked for
+                            // strict hardware robustness (HW_SECURE_ALL / HW_SECURE_DECODE).
+                            if (keySystem === 'com.widevine.alpha' && Array.isArray(configs) && !emeFallbackAttempted[keySystem]) {
+                                var hasStrictHwRobustness = configs.some(function(c) {
+                                    var caps = (c.videoCapabilities || []).concat(c.audioCapabilities || []);
+                                    return caps.some(function(cap) {
+                                        return cap && (cap.robustness === 'HW_SECURE_ALL' || cap.robustness === 'HW_SECURE_DECODE');
+                                    });
+                                });
+                                if (!hasStrictHwRobustness) {
+                                    return Promise.reject(err);
+                                }
+                                emeFallbackAttempted[keySystem] = true;
                                 var relaxedConfigs = configs.map(function(c) {
                                     var clone = Object.assign({}, c);
                                     if (clone.videoCapabilities) {
@@ -437,6 +493,258 @@ object SecurityPolicy {
                             });
                         };
                     }
+                }
+
+                // 2b. Hotstar / JioHotstar JSON Intervention Pruner & Shaka Player fast-start tuning
+                if (/(^|\.)(jio)?hotstar\.(com|in)$/i.test(location.hostname)) {
+                    (function() {
+                        if (!window.__veyra_hs_json_prune_installed) {
+                            window.__veyra_hs_json_prune_installed = true;
+
+                            function isHotstarJsonUrl(rawUrl) {
+                                try {
+                                    var u = new URL(String(rawUrl || location.href), location.href);
+                                    return /(^|\.)(jio)?hotstar\.(com|in)$/i.test(u.hostname);
+                                } catch (e) {
+                                    return false;
+                                }
+                            }
+
+                            function pruneInterventions(node) {
+                                if (!node || typeof node !== 'object') return false;
+                                var changed = false;
+                                if (Array.isArray(node)) {
+                                    for (var i = 0; i < node.length; i++) {
+                                        if (pruneInterventions(node[i])) changed = true;
+                                    }
+                                    return changed;
+                                }
+                                if (Object.prototype.hasOwnProperty.call(node, 'intervention_data')) {
+                                    delete node.intervention_data;
+                                    changed = true;
+                                }
+                                if (Object.prototype.hasOwnProperty.call(node, 'interventionData')) {
+                                    delete node.interventionData;
+                                    changed = true;
+                                }
+                                var keys = Object.keys(node);
+                                for (var k = 0; k < keys.length; k++) {
+                                    if (pruneInterventions(node[keys[k]])) changed = true;
+                                }
+                                return changed;
+                            }
+
+                            if (window.fetch) {
+                                var origFetch = window.fetch;
+                                window.fetch = function(input, init) {
+                                    var reqUrl = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+                                    return origFetch.apply(this, arguments).then(function(response) {
+                                        try {
+                                            if (!response || response.status === 204) return response;
+                                            var targetUrl = response.url || reqUrl;
+                                            if (!isHotstarJsonUrl(targetUrl)) return response;
+                                            var ct = (response.headers && response.headers.get('content-type')) || '';
+                                            if (ct.toLowerCase().indexOf('json') === -1) return response;
+                                            return response.clone().text().then(function(text) {
+                                                if (!text || (text.indexOf('intervention_data') === -1 && text.indexOf('interventionData') === -1)) {
+                                                    return response;
+                                                }
+                                                try {
+                                                    var data = JSON.parse(text);
+                                                    if (pruneInterventions(data)) {
+                                                        return new Response(JSON.stringify(data), {
+                                                            status: response.status,
+                                                            statusText: response.statusText,
+                                                            headers: response.headers
+                                                        });
+                                                    }
+                                                } catch (e) {}
+                                                return response;
+                                            }).catch(function() {
+                                                return response;
+                                            });
+                                        } catch (e) {
+                                            return response;
+                                        }
+                                    });
+                                };
+                            }
+
+                            if (window.XMLHttpRequest && XMLHttpRequest.prototype) {
+                                var origXhrOpen = XMLHttpRequest.prototype.open;
+                                XMLHttpRequest.prototype.open = function(method, url) {
+                                    this.__veyra_xhr_url = url;
+                                    this.__veyra_pruned_text = undefined;
+                                    this.__veyra_pruned_obj = false;
+                                    return origXhrOpen.apply(this, arguments);
+                                };
+
+                                var respTextDesc = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'responseText');
+                                if (respTextDesc && respTextDesc.get && respTextDesc.configurable) {
+                                    Object.defineProperty(XMLHttpRequest.prototype, 'responseText', {
+                                        configurable: true,
+                                        enumerable: respTextDesc.enumerable,
+                                        get: function() {
+                                            var val = respTextDesc.get.call(this);
+                                            try {
+                                                if (this.readyState === 4 && isHotstarJsonUrl(this.__veyra_xhr_url) &&
+                                                    typeof val === 'string' &&
+                                                    (val.indexOf('intervention_data') !== -1 || val.indexOf('interventionData') !== -1)) {
+                                                    if (this.__veyra_pruned_text !== undefined) return this.__veyra_pruned_text;
+                                                    var parsed = JSON.parse(val);
+                                                    if (pruneInterventions(parsed)) {
+                                                        this.__veyra_pruned_text = JSON.stringify(parsed);
+                                                        return this.__veyra_pruned_text;
+                                                    }
+                                                }
+                                            } catch (e) {}
+                                            return val;
+                                        }
+                                    });
+                                }
+
+                                var respDesc = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'response');
+                                if (respDesc && respDesc.get && respDesc.configurable) {
+                                    Object.defineProperty(XMLHttpRequest.prototype, 'response', {
+                                        configurable: true,
+                                        enumerable: respDesc.enumerable,
+                                        get: function() {
+                                            var val = respDesc.get.call(this);
+                                            try {
+                                                if (this.readyState === 4 && isHotstarJsonUrl(this.__veyra_xhr_url)) {
+                                                    var rt = this.responseType;
+                                                    if (rt === 'json' && val && typeof val === 'object') {
+                                                        if (!this.__veyra_pruned_obj) {
+                                                            this.__veyra_pruned_obj = true;
+                                                            pruneInterventions(val);
+                                                        }
+                                                        return val;
+                                                    } else if ((rt === '' || rt === 'text') && typeof val === 'string' &&
+                                                        (val.indexOf('intervention_data') !== -1 || val.indexOf('interventionData') !== -1)) {
+                                                        if (this.__veyra_pruned_text !== undefined) return this.__veyra_pruned_text;
+                                                        var parsed = JSON.parse(val);
+                                                        if (pruneInterventions(parsed)) {
+                                                            this.__veyra_pruned_text = JSON.stringify(parsed);
+                                                            return this.__veyra_pruned_text;
+                                                        }
+                                                    }
+                                                }
+                                            } catch (e) {}
+                                            return val;
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                    })();
+                    (function() {
+                        if (window.__veyra_hs_auto_fs_installed) return;
+                        window.__veyra_hs_auto_fs_installed = true;
+
+                        var autoFsVideos = typeof WeakSet === 'function' ? new WeakSet() : null;
+                        var lastManualExitAt = 0;
+
+                        document.addEventListener('fullscreenchange', function() {
+                            if (!document.fullscreenElement) {
+                                lastManualExitAt = Date.now();
+                            }
+                        }, true);
+
+                        document.addEventListener('playing', function(event) {
+                            try {
+                                if (document.fullscreenElement) return;
+                                var video = event && event.target;
+                                if (!video || video.tagName !== 'VIDEO') return;
+                                if (Date.now() - lastManualExitAt < 4000) return;
+                                if (autoFsVideos) {
+                                    if (autoFsVideos.has(video)) return;
+                                    autoFsVideos.add(video);
+                                }
+                                var target = (video.closest && video.closest('[class*="player"], [id*="player"]')) || video.parentElement || video;
+                                if (target && target.requestFullscreen) {
+                                    Promise.resolve(target.requestFullscreen()).catch(function() {
+                                        if (target !== video && video.requestFullscreen) {
+                                            Promise.resolve(video.requestFullscreen()).catch(function() {});
+                                        }
+                                    });
+                                } else if (video.requestFullscreen) {
+                                    Promise.resolve(video.requestFullscreen()).catch(function() {});
+                                }
+                            } catch (e) {}
+                        }, true);
+                    })();
+                    (function() {
+                        function patchShakaPlayer(shakaObj) {
+                            if (!shakaObj) return;
+                            function wrapConfigure(PlayerCtor) {
+                                if (!PlayerCtor || !PlayerCtor.prototype || !PlayerCtor.prototype.configure) return;
+                                if (PlayerCtor.prototype.configure.__veyra_shaka_tuned) return;
+                                var origConfigure = PlayerCtor.prototype.configure;
+                                var wrappedConfigure = function(config) {
+                                    if (config && typeof config === 'object' && !Array.isArray(config)) {
+                                        var merged = Object.assign({}, config, {
+                                            streaming: Object.assign({}, config.streaming || {}, {
+                                                rebufferingGoal: 1.0,
+                                                bufferingGoal: 8
+                                            }),
+                                            abr: Object.assign({}, config.abr || {}, {
+                                                defaultBandwidthEstimate: 850000
+                                            })
+                                        });
+                                        this.__veyra_shaka_tuned = true;
+                                        return origConfigure.call(this, merged);
+                                    }
+                                    var res = origConfigure.apply(this, arguments);
+                                    if (!this.__veyra_shaka_tuned) {
+                                        this.__veyra_shaka_tuned = true;
+                                        try {
+                                            origConfigure.call(this, {
+                                                streaming: { rebufferingGoal: 1.0, bufferingGoal: 8 },
+                                                abr: { defaultBandwidthEstimate: 850000 }
+                                            });
+                                        } catch(e) {}
+                                    }
+                                    return res;
+                                };
+                                wrappedConfigure.__veyra_shaka_tuned = true;
+                                PlayerCtor.prototype.configure = wrappedConfigure;
+                            }
+
+                            if (shakaObj.Player) {
+                                wrapConfigure(shakaObj.Player);
+                            } else {
+                                try {
+                                    var _playerVal = shakaObj.Player;
+                                    Object.defineProperty(shakaObj, 'Player', {
+                                        configurable: true,
+                                        enumerable: true,
+                                        get: function() { return _playerVal; },
+                                        set: function(v) {
+                                            _playerVal = v;
+                                            wrapConfigure(v);
+                                        }
+                                    });
+                                } catch(e) {}
+                            }
+                        }
+
+                        if (window.shaka) {
+                            patchShakaPlayer(window.shaka);
+                        } else {
+                            try {
+                                var _shakaVal = window.shaka;
+                                Object.defineProperty(window, 'shaka', {
+                                    configurable: true,
+                                    enumerable: true,
+                                    get: function() { return _shakaVal; },
+                                    set: function(v) {
+                                        _shakaVal = v;
+                                        patchShakaPlayer(v);
+                                    }
+                                });
+                            } catch(e) {}
+                        }
+                    })();
                 }
 
                 // 3. Anti-Popup & Clickjack Neutralization
@@ -512,9 +820,27 @@ object SecurityPolicy {
                     (document.head || document.documentElement).appendChild(st);
                 }
 
-                // 9. Diagnostic Logger for Video Lifecycle (Step 3: guarded by DEBUG_AD_SKIP = true)
-                var DEBUG_AD_SKIP = true;
-                if (DEBUG_AD_SKIP && !window.__veyra_video_logger_installed) {
+                // 8b. Hide Chromium's native shadow-DOM video play/loader overlay on OTT players
+                if (/(^|\.)((jio)?hotstar\.(com|in)|youtube\.com)$/i.test(location.hostname)) {
+                    (function() {
+                        function injectOverlayHideStyle() {
+                            var target = document.head || document.documentElement;
+                            if (!target || document.getElementById('veyra-hide-native-video-overlay')) return;
+                            var s = document.createElement('style');
+                            s.id = 'veyra-hide-native-video-overlay';
+                            s.textContent = 'video::-webkit-media-controls-overlay-play-button, video::-webkit-media-controls-start-playback-button { display: none !important; opacity: 0 !important; pointer-events: none !important; -webkit-appearance: none !important; }';
+                            target.appendChild(s);
+                        }
+                        injectOverlayHideStyle();
+                        if (!document.getElementById('veyra-hide-native-video-overlay')) {
+                            document.addEventListener('DOMContentLoaded', injectOverlayHideStyle, { once: true });
+                        }
+                    })();
+                }
+
+                // 9. Diagnostic Logger for Video Lifecycle (skip Hotstar/JioHotstar to avoid DOM observer overhead during hydration)
+                var DEBUG_AD_SKIP = false;
+                if (DEBUG_AD_SKIP && !/(^|\.)(jio)?hotstar\.(com|in)$/i.test(location.hostname) && !window.__veyra_video_logger_installed) {
                     window.__veyra_video_logger_installed = true;
                     var loggedEvents = ['emptied', 'waiting', 'stalled', 'seeking', 'seeked', 'playing', 'pause', 'error'];
                     function attachVideoLogger(v) {
@@ -523,10 +849,7 @@ object SecurityPolicy {
                         for (var k = 0; k < loggedEvents.length; k++) {
                             (function(evName) {
                                 v.addEventListener(evName, function() {
-                                    var isAdActive = !!(
-                                        document.querySelector('.ad-showing, .ad-interrupting, .video-ads, [class*="ytp-ad"], [class*="ad-badge"], [class*="ad-container"]') ||
-                                        (document.body && (document.body.innerText.indexOf('Sponsored') !== -1 || document.body.innerText.indexOf('Ad 1 of') !== -1 || document.body.innerText.indexOf('Ad 2 of') !== -1))
-                                    );
+                                    var isAdActive = !!document.querySelector('.ad-showing, .ad-interrupting, .video-ads, [class*="ytp-ad"], [class*="ad-badge"], [class*="ad-container"]');
                                     console.log('[ADSKIP-JS] Event:' + evName + ' | readyState:' + v.readyState + ' | currentTime:' + v.currentTime + ' | duration:' + v.duration + ' | adActive:' + isAdActive + ' | paused:' + v.paused + ' | seeking:' + v.seeking + ' | rate:' + v.playbackRate);
                                 }, true);
                             })(loggedEvents[k]);
@@ -548,7 +871,7 @@ object SecurityPolicy {
                         }
                     } catch(e) {}
                 }
-
+            } catch(e) {}
         })();
     """
 
@@ -559,8 +882,8 @@ object SecurityPolicy {
         val isDebuggable = (webView.context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         WebView.setWebContentsDebuggingEnabled(isDebuggable)
 
-        // 1. Hardware-accelerated layer
-        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        // 1. Rely on Activity-level hardware acceleration (View.LAYER_TYPE_NONE default)
+        // to avoid extra offscreen GPU FBO composition over video SurfaceView/TextureView.
 
         // 2. Offscreen pre-rasterization disabled (default false) to conserve graphics memory on TV devices
         settings.setOffscreenPreRaster(false)
@@ -583,7 +906,7 @@ object SecurityPolicy {
                 WebViewCompat.addDocumentStartJavaScript(
                     webView,
                     DESKTOP_INJECTION_SCRIPT.trimIndent(),
-                    setOf("*")
+                    setOf("https://*", "http://*")
                 )
                 WebViewCompat.addDocumentStartJavaScript(
                     webView,

@@ -34,9 +34,9 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import dev.veyra.tv.browser.R
-import dev.veyra.tv.browser.net.NextDnsConfig
-import dev.veyra.tv.browser.net.NextDnsController
 import dev.veyra.tv.browser.databinding.ActivityMainBinding
 import dev.veyra.tv.browser.engine.VeyraWebChromeClient
 import dev.veyra.tv.browser.engine.VeyraWebViewController
@@ -116,6 +116,15 @@ class MainActivity : AppCompatActivity() {
             controller.onPause()
         }
         handleIncomingIntent(intent)
+
+        // Defer Safe Browsing initialization until after the first frame is rendered for fast cold boot
+        window.decorView.post {
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
+                    WebViewCompat.startSafeBrowsing(applicationContext) { _ -> }
+                }
+            } catch (_: Throwable) {}
+        }
     }
 
     private fun setupPointerController() {
@@ -149,6 +158,15 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
+
+        // Defer Safe Browsing initialization until after the first frame is rendered for fast cold boot
+        window.decorView.post {
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
+                    WebViewCompat.startSafeBrowsing(applicationContext) { _ -> }
+                }
+            } catch (_: Throwable) {}
+        }
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -372,10 +390,6 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
 
-        binding.btnTileDns.setOnClickListener {
-            showNextDnsDialog()
-        }
-
         binding.btnTileSignInCode.setOnClickListener {
             handleQrLoginAction()
         }
@@ -427,13 +441,11 @@ class MainActivity : AppCompatActivity() {
         TvMotionHelper.attachTvFocusAnimation(binding.btnHeroNewTab, scaleFactor = 1.05f, elevationDp = 0f, parentVerticalScroll = binding.homeContainer)
         TvMotionHelper.attachTvFocusAnimation(binding.btnTileShield, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
         TvMotionHelper.attachTvFocusAnimation(binding.btnTilePointer, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTileDns, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
         TvMotionHelper.attachTvFocusAnimation(binding.btnGo, scaleFactor = 1.06f, parentVerticalScroll = binding.homeContainer)
         TvMotionHelper.attachTvFocusAnimation(binding.btnClearSearch, scaleFactor = 1.06f, parentVerticalScroll = binding.homeContainer)
 
         selectNavPill(binding.btnNavPillHome)
         updateShieldStatusUI(ContentBlocker.isEnabled)
-        updateNextDnsStatusUI()
         updatePointerStatusUI(pointerController.isPointerModeActive)
         refreshBookmarksShelf()
         binding.homeContainer.scrollTo(0, 0)
@@ -471,7 +483,6 @@ class MainActivity : AppCompatActivity() {
             binding.btnNavPillTabs.nextFocusDownId = R.id.inputUrlOrSearch
             binding.btnTileShield.nextFocusDownId = R.id.inputUrlOrSearch
             binding.btnTilePointer.nextFocusDownId = R.id.inputUrlOrSearch
-            binding.btnTileDns.nextFocusDownId = R.id.inputUrlOrSearch
 
             binding.inputUrlOrSearch.nextFocusUpId = R.id.btnTopSearch
             binding.inputUrlOrSearch.nextFocusDownId = R.id.btnHeroResume
@@ -491,7 +502,6 @@ class MainActivity : AppCompatActivity() {
             binding.btnTopSearch.nextFocusDownId = R.id.btnClearHistory
             binding.btnTileShield.nextFocusDownId = R.id.btnClearHistory
             binding.btnTilePointer.nextFocusDownId = R.id.btnClearHistory
-            binding.btnTileDns.nextFocusDownId = R.id.btnClearHistory
 
             binding.btnClearHistory.nextFocusUpId = R.id.btnNavPillHistory
         } else if (binding.layoutTabsPage.visibility == View.VISIBLE) {
@@ -503,7 +513,6 @@ class MainActivity : AppCompatActivity() {
             binding.btnTopSearch.nextFocusDownId = R.id.btnTabsNewTab
             binding.btnTileShield.nextFocusDownId = R.id.btnTabsNewTab
             binding.btnTilePointer.nextFocusDownId = R.id.btnTabsNewTab
-            binding.btnTileDns.nextFocusDownId = R.id.btnTabsNewTab
 
             binding.btnTabsNewTab.nextFocusUpId = R.id.btnNavPillTabs
             binding.btnTabsCloseAll.nextFocusUpId = R.id.btnNavPillTabs
@@ -518,7 +527,6 @@ class MainActivity : AppCompatActivity() {
             binding.btnTopSearch.nextFocusDownId = R.id.btnHeroResume
             binding.btnTileShield.nextFocusDownId = R.id.btnHeroResume
             binding.btnTilePointer.nextFocusDownId = R.id.btnHeroResume
-            binding.btnTileDns.nextFocusDownId = R.id.btnHeroResume
 
             binding.btnHeroResume.nextFocusUpId = R.id.btnNavPillHome
             binding.btnHeroNewTab.nextFocusUpId = R.id.btnTopSearch
@@ -539,8 +547,6 @@ class MainActivity : AppCompatActivity() {
         binding.btnTileShield.nextFocusLeftId = R.id.btnTopSearch
         binding.btnTileShield.nextFocusRightId = R.id.btnTilePointer
         binding.btnTilePointer.nextFocusLeftId = R.id.btnTileShield
-        binding.btnTilePointer.nextFocusRightId = R.id.btnTileDns
-        binding.btnTileDns.nextFocusLeftId = R.id.btnTilePointer
 
         binding.btnHeroResume.nextFocusRightId = R.id.btnHeroNewTab
         binding.btnHeroNewTab.nextFocusLeftId = R.id.btnHeroResume
@@ -631,11 +637,6 @@ class MainActivity : AppCompatActivity() {
             toggleShield()
         }
 
-        // NextDNS Configuration Action
-        binding.btnNavNextDns.setOnClickListener {
-            showNextDnsDialog()
-        }
-
         // Easy Phone QR & TV Code Sign-in Action
         binding.btnNavQrLogin.setOnClickListener {
             handleQrLoginAction()
@@ -669,7 +670,6 @@ class MainActivity : AppCompatActivity() {
             binding.btnNavVolumeDown,
             binding.btnNavVolumeUp,
             binding.btnNavShield,
-            binding.btnNavNextDns,
             binding.btnNavQrLogin,
             binding.btnNavBookmark,
             binding.tvCurrentUrl
@@ -1574,132 +1574,6 @@ class MainActivity : AppCompatActivity() {
         binding.btnTileShield.imageTintList = tint
         binding.btnNavShield.imageTintList = tint
         binding.chipHeroShield.text = if (enabled) "Ad blocking on" else "Ad blocking off"
-    }
-
-    private fun updateNextDnsStatusUI() {
-        val enabled = BrowserPreferences.isNextDnsEnabled(this)
-        binding.btnNavNextDns.isSelected = enabled
-        binding.btnTileDns.isSelected = enabled
-        val tint = ContextCompat.getColorStateList(this, if (enabled) R.color.icon_active else R.color.icon_default)
-        binding.btnTileDns.imageTintList = tint
-        binding.btnNavNextDns.imageTintList = tint
-    }
-
-    private fun showNextDnsDialog() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_nextdns, null)
-        val chkEnable = dialogView.findViewById<CheckBox>(R.id.chkEnableNextDns)
-        val editInput = dialogView.findViewById<EditText>(R.id.editNextDnsInput)
-        val tvDoHPreview = dialogView.findViewById<TextView>(R.id.tvDoHPreview)
-        val tvDotPreview = dialogView.findViewById<TextView>(R.id.tvDotPreview)
-        val btnOpenSettings = dialogView.findViewById<Button>(R.id.btnOpenSystemSettings)
-        val tvTestStatus = dialogView.findViewById<TextView>(R.id.tvTestStatus)
-        val btnTest = dialogView.findViewById<Button>(R.id.btnTestNextDns)
-        val btnDisable = dialogView.findViewById<Button>(R.id.btnDisableNextDns)
-        val btnSave = dialogView.findViewById<Button>(R.id.btnSaveNextDns)
-        val btnClose = dialogView.findViewById<Button>(R.id.btnCloseNextDns)
-
-        val currentEnabled = BrowserPreferences.isNextDnsEnabled(this)
-        val currentInput = BrowserPreferences.getNextDnsInput(this)
-
-        chkEnable.isChecked = currentEnabled
-        editInput.setText(currentInput)
-
-        fun updatePreviews(text: String) {
-            tvDoHPreview.text = "DoH Endpoint: ${NextDnsConfig.buildDoHUrl(text)}"
-            tvDotPreview.text = "Android TV Hostname: ${NextDnsConfig.buildDotHostname(text)}"
-        }
-        updatePreviews(currentInput)
-
-        editInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                updatePreviews(s?.toString() ?: "")
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-
-        btnOpenSettings.setOnClickListener {
-            try {
-                startActivity(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS))
-            } catch (_: Throwable) {
-                try {
-                    startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
-                } catch (_: Throwable) {
-                    try {
-                        startActivity(Intent(Settings.ACTION_SETTINGS))
-                    } catch (_: Throwable) {
-                        Toast.makeText(this, "Could not open TV Network Settings directly", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        }
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogView)
-            .create()
-
-        btnTest.setOnClickListener {
-            val input = editInput.text.toString().trim()
-            tvTestStatus.visibility = View.VISIBLE
-            tvTestStatus.text = "Testing NextDNS resolution..."
-            tvTestStatus.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
-
-            val dohUrl = NextDnsConfig.buildDoHUrl(input)
-            Thread {
-                val resolver = dev.veyra.tv.browser.net.NextDnsResolver(dohUrl)
-                val result = resolver.testConnection()
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    if (result.success) {
-                        tvTestStatus.text = "✓ ${result.message}"
-                        tvTestStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
-                    } else {
-                        tvTestStatus.text = "✗ ${result.message}"
-                        tvTestStatus.setTextColor(ContextCompat.getColor(this, R.color.danger))
-                    }
-                }
-            }.start()
-        }
-
-        btnDisable.setOnClickListener {
-            BrowserPreferences.setNextDnsEnabled(this, false)
-            NextDnsController.stop(this)
-            updateNextDnsStatusUI()
-            Toast.makeText(this, "NextDNS Disabled", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
-        }
-
-        btnSave.setOnClickListener {
-            val input = editInput.text.toString().trim()
-            val enable = chkEnable.isChecked || input.isNotEmpty()
-
-            BrowserPreferences.setNextDnsInput(this, input)
-            BrowserPreferences.setNextDnsEnabled(this, enable)
-
-            if (enable) {
-                val started = NextDnsController.start(this)
-                val profileId = NextDnsConfig.extractProfileId(input)
-                if (started) {
-                    Toast.makeText(this, "NextDNS Activated (Profile: $profileId)", Toast.LENGTH_LONG).show()
-                } else {
-                    Toast.makeText(this, "Saved, but proxy override failed on this device", Toast.LENGTH_SHORT).show()
-                }
-            } else {
-                NextDnsController.stop(this)
-                Toast.makeText(this, "NextDNS Deactivated", Toast.LENGTH_SHORT).show()
-            }
-            updateNextDnsStatusUI()
-            dialog.dismiss()
-        }
-
-        btnClose.setOnClickListener {
-            dialog.dismiss()
-        }
-
-        dialog.show()
-        editInput.post {
-            editInput.requestFocus()
-        }
     }
 
     private fun showDeleteBookmarkDialog(bm: Bookmark) {

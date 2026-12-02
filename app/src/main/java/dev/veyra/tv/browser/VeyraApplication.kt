@@ -3,7 +3,7 @@ package dev.veyra.tv.browser
 import android.app.Application
 import android.util.Log
 import android.webkit.WebView
-import androidx.webkit.WebViewCompat
+import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import java.io.File
 
@@ -24,32 +24,23 @@ class VeyraApplication : Application() {
         // 1. Install global uncaught exception handler to prevent silent native/runtime termination
         installCrashHandler()
 
-        // 2. Safe Browsing: guarded defensively against TV ROMs lacking Google Play Services or Chromium provider
-        try {
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
-                WebViewCompat.startSafeBrowsing(this) { success ->
-                    Log.i(TAG, "Safe Browsing initialized (success=$success)")
-                }
-            }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Safe Browsing initialization skipped on this device: ${t.message}")
-        }
-
-        // 3. Initialize persistent ContentBlocker preferences and allowlist
+        // 2. Initialize persistent ContentBlocker preferences and allowlist (synchronous ESSENTIAL_RULES)
         try {
             dev.veyra.tv.browser.filter.ContentBlocker.initialize(this)
         } catch (t: Throwable) {
             Log.e(TAG, "Error initializing ContentBlocker: ${t.message}", t)
         }
 
-        // 4. Initialize NextDNS DoH loopback proxy if enabled by user
+        // 3. Ensure WebView uses native Chromium networking and system DNS directly
         try {
-            dev.veyra.tv.browser.net.NextDnsController.initialize(this)
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                ProxyController.getInstance().clearProxyOverride({}, {})
+            }
         } catch (t: Throwable) {
-            Log.e(TAG, "Error initializing NextDnsController: ${t.message}", t)
+            Log.w(TAG, "Failed to clear proxy override: ${t.message}")
         }
 
-        // 5. Safe web contents debugging toggle
+        // 4. Safe web contents debugging toggle
         try {
             val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
             WebView.setWebContentsDebuggingEnabled(isDebuggable)

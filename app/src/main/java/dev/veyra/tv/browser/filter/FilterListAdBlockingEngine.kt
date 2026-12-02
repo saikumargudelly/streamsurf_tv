@@ -140,7 +140,12 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
                     lowerUrl.contains("/hls/") ||
                     lowerUrl.contains("widevine") ||
                     lowerUrl.contains("license") ||
+                    lowerUrl.contains("/drm/") ||
                     lowerUrl.contains("nflxvideo.net") ||
+                    lowerHost.endsWith(".cdn.hotstar.com") ||
+                    lowerHost.endsWith(".jiohotstar.com") ||
+                    lowerHost.contains("cloudfront.net") ||
+                    lowerHost.contains("fastly.net") ||
                     (lowerHost.contains("akamaized.net") && !lowerHost.contains("hesads")) ||
                     lowerHost.contains("boltdns.net")
         }
@@ -407,19 +412,19 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
             return null
         }
 
-        // 6. Match against blocked domains
+        // 6. Protect essential streaming and media resources (including googlevideo.com and byte-range chunk requests)
+        if (isOttStreamingResource(requestUrl, requestHost, mainUrl, request)) {
+            return null
+        }
+
+        // 7. Match against blocked domains
         if (isDomainBlocked(requestHost, mainUrl)) {
             return recordBlockedRequest(requestUrl, requestMethod, requestOrigin)
         }
 
-        // 7. Match against URL filter substrings
+        // 8. Match against URL filter substrings
         if (matchesUrlRules(requestUrl)) {
             return recordBlockedRequest(requestUrl, requestMethod, requestOrigin)
-        }
-
-        // 8. Protect essential streaming and media resources (including googlevideo.com and byte-range chunk requests)
-        if (isOttStreamingResource(requestUrl, requestHost, mainUrl, request)) {
-            return null
         }
 
         return null

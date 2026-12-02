@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.3] - 2026-12-02
+
+### Added
+- **JioHotstar JSON Intervention Pruner**: Added Brave/uBlock-style `fetch` and `XMLHttpRequest` JSON pruning for `hotstar.com` / `jiohotstar.com` responses to strip `intervention_data` / `interventionData` before player initialization.
+- **JioHotstar Auto-Fullscreen**: Automatically enters fullscreen on playback start (`playing`) with a `WeakSet` guard and 4-second manual-exit cooldown.
+- **Native Video Poster & Overlay Cleanup**: Overrode `WebChromeClient.getDefaultVideoPoster()` with a 1x1 transparent bitmap and hid Chromium's shadow-DOM play/loader overlay on OTT players.
+
+### Changed
+- **Playback & Hydration Speed**: Enabled `WebView.RENDERER_PRIORITY_IMPORTANT`, added an O(1) `shouldInterceptRequest()` fast-path for `/_next/static/`, `/assets-x/`, and `.ytimg.com`, tuned Shaka Player fast-start goals, flushed cookies on `onPageFinished()`, and returned empty 200 `{}` JSON for blocked Hotstar/Conviva endpoints.
+- **Desktop User-Agent & Client Hints**: Updated `DESKTOP_USER_AGENT` and `navigator.userAgentData` to Linux x86_64 Chrome 158 to match the WebView Chromium version.
+- **Ad-Blocking & Cleanup**: Removed legacy NextDNS proxy/config code and disabled verbose ad-skip logging in release builds.
+
+---
+
 ## [0.2.2] - 2026-11-30
 
 ### Fixed
