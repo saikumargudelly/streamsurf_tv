@@ -19,7 +19,8 @@ class VeyraWebChromeClient(
     private val onProgressChangedCallback: (progress: Int) -> Unit,
     private val onTitleReceivedCallback: (title: String?) -> Unit,
     private val onFullscreenStateChanged: (isFullscreen: Boolean) -> Unit,
-    private val onFaviconReceivedCallback: ((favicon: android.graphics.Bitmap) -> Unit)? = null
+    private val onFaviconReceivedCallback: ((favicon: android.graphics.Bitmap) -> Unit)? = null,
+    private val onCloseWindowCallback: (() -> Unit)? = null
 ) : WebChromeClient() {
 
     private var customView: View? = null
@@ -81,6 +82,10 @@ class VeyraWebChromeClient(
     ): Boolean {
         // Unsolicited popups and script-initiated popunders are blocked immediately
         if (!isUserGesture) {
+            return false
+        }
+        // In 10-foot YouTube TV Leanback mode, block target="_blank" / window.open() traps
+        if (view?.url?.contains("youtube.com/tv") == true) {
             return false
         }
 
@@ -204,5 +209,10 @@ class VeyraWebChromeClient(
         customViewCallback = null
 
         onFullscreenStateChanged(false)
+    }
+
+    override fun onCloseWindow(window: WebView?) {
+        super.onCloseWindow(window)
+        onCloseWindowCallback?.invoke()
     }
 }

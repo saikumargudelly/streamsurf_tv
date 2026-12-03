@@ -28,6 +28,13 @@ class VeyraWebViewController(
 
     var currentUrl: String? = null
         private set
+    var lastTvEntryUrl: String? = null
+        private set
+    private var onExitToHomeRequested: (() -> Unit)? = null
+
+    fun setOnExitToHomeRequested(callback: () -> Unit) {
+        onExitToHomeRequested = callback
+    }
     private var cachedClient: VeyraWebViewClient? = null
     private var cachedChromeClient: VeyraWebChromeClient? = null
 
@@ -76,6 +83,13 @@ class VeyraWebViewController(
                         AudioManager.ADJUST_LOWER,
                         AudioManager.FLAG_SHOW_UI
                     )
+                }
+
+                @JavascriptInterface
+                fun exitToBrowserHome() {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        onExitToHomeRequested?.invoke()
+                    }
                 }
             }, "VeyraBridge")
             container.addView(wv)
@@ -233,6 +247,11 @@ class VeyraWebViewController(
 
     fun loadUrl(url: String) {
         currentUrl = url
+        if (url.contains("youtube.com/tv")) {
+            lastTvEntryUrl = url
+        } else if (!isAuthOrTrapUrl(url)) {
+            lastTvEntryUrl = null
+        }
         cachedClient?.setCurrentMainUrl(url)
         webView?.let { wv ->
             try { wv.stopLoading() } catch (_: Exception) {}
@@ -256,6 +275,59 @@ class VeyraWebViewController(
         } else {
             false
         }
+    }
+
+    fun isAuthOrTrapUrl(url: String?): Boolean {
+        val lower = url?.lowercase() ?: return false
+        return lower.contains("accounts.google.com") ||
+               lower.contains("myaccount.google.com") ||
+               lower.contains("consent.youtube.com") ||
+               lower.contains("support.google.com") ||
+               lower.contains("policies.google.com")
+    }
+
+    fun goBackSkippingAuth(): Boolean {
+        val wv = webView ?: return false
+        val list = wv.copyBackForwardList()
+        for (i in (list.currentIndex - 1) downTo 0) {
+            val itemUrl = list.getItemAtIndex(i)?.url ?: continue
+            if (!isAuthOrTrapUrl(itemUrl)) {
+                wv.goBackOrForward(i - list.currentIndex)
+                return true
+            }
+        }
+        return false
+    }
+
+    fun handleBackOrExitInWebView(onFallbackNotHandled: (() -> Unit)? = null) {
+        val wv = webView ?: run {
+            onFallbackNotHandled?.invoke()
+            return
+        }
+        wv.evaluateJavascript(
+            "window.__veyraHandleBackOrExit ? window.__veyraHandleBackOrExit() : false;"
+        ) { result ->
+            if (result != "true") {
+                onFallbackNotHandled?.invoke()
+            }
+        }
+    }
+
+    fun dispatchEscapeToWebView(onResult: ((handled: Boolean) -> Unit)? = null) {
+        val wv = webView ?: run {
+            onResult?.invoke(false)
+            return
+        }
+        wv.evaluateJavascript(
+            "window.__veyraDispatchEscape ? window.__veyraDispatchEscape() : false;"
+        ) { result ->
+            onResult?.invoke(result == "true")
+        }
+    }
+
+    fun dispatchMediaKeyToWebView(key: String, code: String, keyCode: Int, shiftKey: Boolean = false) {
+        val js = "window.__veyraDispatchMediaKey && window.__veyraDispatchMediaKey('$key', '$code', $keyCode, $shiftKey);"
+        webView?.evaluateJavascript(js, null)
     }
 
     fun goForward(): Boolean {
@@ -307,6 +379,11 @@ class VeyraWebViewController(
         val targetClient = client ?: cachedClient ?: return
         val targetChromeClient = chromeClient ?: cachedChromeClient ?: return
         val lastUrl = currentUrl ?: webView?.url
+        val restoreUrl = if (isAuthOrTrapUrl(lastUrl) && !lastTvEntryUrl.isNullOrBlank()) {
+            lastTvEntryUrl
+        } else {
+            lastUrl
+        }
 
         val now = System.currentTimeMillis()
         if (now - lastCrashTimestamp < 30_000L) {
@@ -322,8 +399,8 @@ class VeyraWebViewController(
         if (consecutiveCrashCount > 2) {
             consecutiveCrashCount = 0
             onRepeatedCrash?.invoke()
-        } else if (!lastUrl.isNullOrEmpty()) {
-            loadUrl(lastUrl)
+        } else if (!restoreUrl.isNullOrEmpty()) {
+            loadUrl(restoreUrl)
         }
     }
 

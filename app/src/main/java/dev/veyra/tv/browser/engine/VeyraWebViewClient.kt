@@ -31,8 +31,35 @@ class VeyraWebViewClient(
     @Volatile
     private var currentMainUrl: String? = null
 
+    @Volatile
+    private var isTvSession: Boolean = false
+
     fun setCurrentMainUrl(url: String?) {
         currentMainUrl = url
+        if (url?.contains("youtube.com/tv") == true) {
+            isTvSession = true
+        } else if (url != null && !isYouTubeOrAuthHost(ContentBlocker.extractHostFromUrl(url))) {
+            isTvSession = false
+        }
+    }
+
+    private fun isYouTubeOrAuthHost(host: String?): Boolean {
+        val h = host?.lowercase() ?: return false
+        return h == "youtube.com" || h.endsWith(".youtube.com") ||
+               h == "youtu.be" || h == "accounts.google.com"
+    }
+
+    private fun isNonTvProfileTrapHost(host: String?): Boolean {
+        val h = host?.lowercase() ?: return false
+        return h == "myaccount.google.com" ||
+               h == "support.google.com" ||
+               h == "policies.google.com"
+    }
+
+    private fun isFastPathMediaHost(host: String): Boolean {
+        return host == "googlevideo.com" || host.endsWith(".googlevideo.com") ||
+               host == "ytimg.com" || host.endsWith(".ytimg.com") ||
+               host == "ggpht.com" || host.endsWith(".ggpht.com")
     }
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -57,10 +84,32 @@ class VeyraWebViewClient(
             return true
         }
 
+        val targetHost = ContentBlocker.extractHostFromUrl(url)
+
+        if (isTvSession) {
+            if (isNonTvProfileTrapHost(targetHost)) {
+                return true
+            }
+            val lowerUrl = url.lowercase()
+            val isYoutubeHost = targetHost?.lowercase()?.let { it == "youtube.com" || it.endsWith(".youtube.com") } == true
+            if (isYoutubeHost &&
+                !lowerUrl.contains("youtube.com/tv") &&
+                !lowerUrl.contains("/signin") &&
+                !lowerUrl.contains("/logout") &&
+                !lowerUrl.contains("consent.youtube.com")
+            ) {
+                val tvUrl = "https://www.youtube.com/tv"
+                currentMainUrl = tvUrl
+                view?.post {
+                    view.settings.userAgentString = SecurityPolicy.TV_LEANBACK_USER_AGENT
+                    view.loadUrl(tvUrl)
+                }
+                return true
+            }
+        }
+
         // UA is authoritatively set by VeyraWebViewController.loadUrl() and onPageStarted().
         // No UA mutation here to avoid triple-assignment per navigation.
-
-        val targetHost = ContentBlocker.extractHostFromUrl(url)
 
         // Block navigation if target host or URL is a known ad, popup, tracker, or scam redirect domain
         if (ContentBlocker.isEnabled) {
@@ -89,7 +138,14 @@ class VeyraWebViewClient(
         super.onPageStarted(view, url, favicon)
         if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "onPageStarted: $url")
         currentMainUrl = url
-        val targetUa = if (url?.contains("youtube.com/tv") == true) {
+        if (url?.contains("youtube.com/tv") == true) {
+            isTvSession = true
+        } else if (url != null && !isYouTubeOrAuthHost(ContentBlocker.extractHostFromUrl(url))) {
+            isTvSession = false
+        }
+        val targetUa = if (url?.contains("youtube.com/tv") == true ||
+            (isTvSession && url?.contains("youtube.com") == true && url.contains("/signin") != true && url.contains("/logout") != true)
+        ) {
             SecurityPolicy.TV_LEANBACK_USER_AGENT
         } else if (isDesktopModeSupplier()) {
             SecurityPolicy.DESKTOP_USER_AGENT
@@ -114,10 +170,10 @@ class VeyraWebViewClient(
                 val url = request.url?.toString() ?: ""
                 val requestHost = request.url?.host?.lowercase() ?: ""
 
-                // O(1) fast-path for trusted static JS/CSS/thumbnail chunks (skip EasyList evaluation)
-                if (url.contains("/_next/static/") ||
-                    url.contains("/assets-x/") ||
-                    requestHost.endsWith(".ytimg.com")
+                // O(1) fast-path for high-frequency media CDNs and trusted static JS/CSS/thumbnail chunks
+                if (isFastPathMediaHost(requestHost) ||
+                    url.contains("/_next/static/") ||
+                    url.contains("/assets-x/")
                 ) {
                     return null
                 }
@@ -160,9 +216,9 @@ class VeyraWebViewClient(
         try {
             if (url != null) {
                 val host = ContentBlocker.extractHostFromUrl(url) ?: ""
-                if (url.contains("/_next/static/") ||
-                    url.contains("/assets-x/") ||
-                    host.endsWith(".ytimg.com")
+                if (isFastPathMediaHost(host) ||
+                    url.contains("/_next/static/") ||
+                    url.contains("/assets-x/")
                 ) {
                     return null
                 }

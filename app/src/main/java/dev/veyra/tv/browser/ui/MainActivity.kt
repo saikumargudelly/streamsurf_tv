@@ -100,7 +100,6 @@ class MainActivity : AppCompatActivity() {
 
         // Modern Android TV renders RGBA_8888 by default; keep window background dark obsidian
         window.setBackgroundDrawableResource(android.R.color.black)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         setupController()
         setupPointerController()
@@ -180,6 +179,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupController() {
         controller = VeyraWebViewController(this, binding.webViewContainer)
+        controller.setOnExitToHomeRequested {
+            if (binding.browserContainer.visibility == View.VISIBLE) {
+                showHomeScreen()
+            }
+        }
 
         webChromeClient = VeyraWebChromeClient(
             fullscreenContainer = binding.fullscreenContainer,
@@ -208,10 +212,15 @@ class MainActivity : AppCompatActivity() {
             },
             onFullscreenStateChanged = { isFullscreen ->
                 if (isFullscreen) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     binding.tvCursorView.visibility = View.GONE
                     hideNavToolbar()
                 } else {
-                    showNavToolbar()
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    val inTv = isTvAppUrl(controller.webView?.url ?: "")
+                    if (!inTv) {
+                        showNavToolbar()
+                    }
                     if (pointerController.isPointerModeActive) {
                         binding.tvCursorView.visibility = View.VISIBLE
                     } else {
@@ -224,6 +233,9 @@ class MainActivity : AppCompatActivity() {
                 if (!currentUrl.isNullOrBlank()) {
                     FaviconCache.put(this, currentUrl, favicon)
                 }
+            },
+            onCloseWindowCallback = {
+                showHomeScreen()
             }
         )
 
@@ -836,14 +848,23 @@ class MainActivity : AppCompatActivity() {
             controller.loadUrl(resolved)
         }
 
-        // Keep the navigation toolbar visible so search bar, controls, and options are readily accessible
-        showNavToolbar()
+        // Keep the navigation toolbar visible on regular sites, hidden in 10-foot TV apps
+        if (isTvAppUrl(resolved)) {
+            hideNavToolbar()
+        } else {
+            showNavToolbar()
+        }
         binding.tvCurrentUrl.clearFocus()
         controller.webView?.requestFocus()
     }
 
     fun showHomeScreen() {
-        val currentUrl = controller.webView?.url
+        val rawUrl = controller.webView?.url
+        val currentUrl = if (controller.isAuthOrTrapUrl(rawUrl) && !controller.lastTvEntryUrl.isNullOrBlank()) {
+            controller.lastTvEntryUrl
+        } else {
+            rawUrl
+        }
         if (!currentUrl.isNullOrBlank()) {
             controller.webView?.let { wv ->
                 if (HeroThumbnailCache.get(this, currentUrl) == null) {
@@ -852,7 +873,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            updateLastVisited(currentUrl, controller.webView?.title)
+            updateLastVisited(currentUrl, if (currentUrl == rawUrl) controller.webView?.title else "YouTube TV")
         }
         tvContentNavDepth = 0
         binding.browserContainer.visibility = View.GONE
@@ -871,7 +892,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateLastVisited(url: String?, title: String?) {
-        if (url.isNullOrBlank() || url == "about:blank" || url.startsWith("data:") || url.startsWith("javascript:")) {
+        if (url.isNullOrBlank() || url == "about:blank" || url.startsWith("data:") || url.startsWith("javascript:") || controller.isAuthOrTrapUrl(url)) {
             return
         }
 
@@ -1194,88 +1215,77 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val currentBrowserUrl = controller.webView?.url ?: ""
+        val inTvApp = binding.browserContainer.visibility == View.VISIBLE && isTvAppUrl(currentBrowserUrl)
+
         if (event.action == KeyEvent.ACTION_DOWN) {
-            // Quick Remote Toggle: Hold OK/Enter (~600ms) to toggle Virtual Pointer Mode
+            // Quick Remote Toggle: Hold OK/Enter (~600ms) to toggle Virtual Pointer Mode (works in TV apps too)
             if (binding.browserContainer.visibility == View.VISIBLE && event.repeatCount == 12 &&
                 (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
                 togglePointerMode()
+                consumedActionDownKey = event.keyCode
+                return true
+            }
+
+            // Prevent intermediate key-repeat double-taps on OK/Enter inside 10-foot TV apps
+            if (inTvApp && event.repeatCount in 1..11 &&
+                (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
                 return true
             }
 
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    // Down Arrow: Hide header address bar automatically and transfer focus to web content (same like hotstar)
+                    // Down Arrow: Hide header address bar automatically and transfer focus to web content
                     if (binding.browserContainer.visibility == View.VISIBLE) {
-                        if (isNavToolbarVisible) {
+                        if (isNavToolbarVisible && (!inTvApp || binding.navToolbar.hasFocus())) {
                             hideNavToolbar()
                             controller.webView?.requestFocus()
                             tvContentNavDepth = 0
                             consumedActionDownKey = KeyEvent.KEYCODE_DPAD_DOWN
                             return true
-                        } else {
-                            val wv = controller.webView
-                            val currentUrl = wv?.url ?: ""
-                            if (isTvAppUrl(currentUrl)) {
-                                if (tvContentNavDepth < 5) {
-                                    tvContentNavDepth++
-                                }
-                            }
+                        } else if (!inTvApp) {
+                            tvContentNavDepth = 0
                         }
                     }
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> {
-                    // Top Arrow: Keep toolbar visible and allow focus into Home / search bar when at top
-                    if (binding.browserContainer.visibility == View.VISIBLE && !webChromeClient.isFullscreen) {
+                    // In 10-foot TV apps (youtube.com/tv), pass DPAD_UP directly to WebView (use MENU for toolbar)
+                    if (binding.browserContainer.visibility == View.VISIBLE && !webChromeClient.isFullscreen && !inTvApp) {
                         if (!isNavToolbarVisible) {
                             showNavToolbar()
                         }
                         val wv = controller.webView
-                        val currentUrl = wv?.url ?: ""
-                        val isTvApp = isTvAppUrl(currentUrl)
-
-                        if (isTvApp) {
-                            if (tvContentNavDepth > 0) {
-                                // User is navigating back up through content; let UP pass to webView
-                                tvContentNavDepth--
-                            } else if (event.repeatCount == 0 && !binding.navToolbar.hasFocus()) {
-                                // Reached top ceiling of TV app and user pressed UP: focus Home button on top toolbar
-                                binding.btnNavHome.requestFocus()
-                                consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
-                                return true
-                            }
-                        } else {
-                            val canScrollUp = wv?.canScrollVertically(-1) ?: false
-                            if (!canScrollUp && !binding.navToolbar.hasFocus()) {
-                                binding.btnNavHome.requestFocus()
-                                consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
-                                return true
-                            }
+                        val canScrollUp = wv?.canScrollVertically(-1) ?: false
+                        if (!canScrollUp && !binding.navToolbar.hasFocus()) {
+                            binding.btnNavHome.requestFocus()
+                            consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
+                            return true
                         }
                     }
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     if (binding.browserContainer.visibility == View.VISIBLE && !binding.navToolbar.hasFocus()) {
-                        val currentUrl = controller.webView?.url ?: ""
-                        if (isTvAppUrl(currentUrl)) {
+                        if (inTvApp) {
                             tvContentNavDepth = 0
                         }
                     }
                 }
-                KeyEvent.KEYCODE_MENU -> {
-                    // Menu Key: Toggle address header bar
+                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_BOOKMARK -> {
+                    // Menu / Bookmark Key: Toggle address header bar
                     if (binding.browserContainer.visibility == View.VISIBLE) {
-                        if (binding.navToolbar.hasFocus()) {
+                        if (binding.navToolbar.hasFocus() || isNavToolbarVisible) {
+                            hideNavToolbar()
                             controller.webView?.requestFocus()
                         } else {
                             showNavToolbar()
                             binding.btnNavHome.requestFocus()
                         }
-                        consumedActionDownKey = KeyEvent.KEYCODE_MENU
+                        consumedActionDownKey = event.keyCode
                         return true
                     }
                 }
                 KeyEvent.KEYCODE_BACK -> {
-                    if (webChromeClient.isFullscreen) {
+                    if (webChromeClient.isFullscreen && !inTvApp) {
                         webChromeClient.onHideCustomView()
                         return true
                     }
@@ -1291,18 +1301,67 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (binding.browserContainer.visibility == View.VISIBLE) {
                         tvContentNavDepth = 0
+                        if (binding.navToolbar.hasFocus()) {
+                            hideNavToolbar()
+                            controller.webView?.requestFocus()
+                            return true
+                        }
+                        if (inTvApp) {
+                            if (event.isLongPress) {
+                                showNavToolbar()
+                                binding.btnNavHome.requestFocus()
+                                return true
+                            }
+                            if (event.repeatCount == 0) {
+                                val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                                if (imm?.isAcceptingText == true) {
+                                    controller.webView?.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
+                                    controller.webView?.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+                                }
+                                controller.handleBackOrExitInWebView {
+                                    if (binding.browserContainer.visibility == View.VISIBLE) {
+                                        showHomeScreen()
+                                    }
+                                }
+                            }
+                            return true
+                        }
                         if (isNavToolbarVisible) {
                             hideNavToolbar()
                             controller.webView?.requestFocus()
                             return true
                         }
-                        if (controller.canGoBack()) {
-                            controller.goBack()
+                        if (controller.isAuthOrTrapUrl(currentBrowserUrl) && !controller.lastTvEntryUrl.isNullOrBlank()) {
+                            showHomeScreen()
+                            return true
+                        }
+                        if (controller.goBackSkippingAuth()) {
                             return true
                         } else {
                             showHomeScreen()
                             return true
                         }
+                    }
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    if (inTvApp) {
+                        if (event.repeatCount == 0) controller.dispatchMediaKeyToWebView("k", "KeyK", 75)
+                        consumedActionDownKey = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    if (inTvApp) {
+                        if (event.repeatCount == 0) controller.dispatchMediaKeyToWebView("N", "KeyN", 78, shiftKey = true)
+                        consumedActionDownKey = KeyEvent.KEYCODE_MEDIA_NEXT
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    if (inTvApp) {
+                        if (event.repeatCount == 0) controller.dispatchMediaKeyToWebView("P", "KeyP", 80, shiftKey = true)
+                        consumedActionDownKey = KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                        return true
                     }
                 }
                 KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
@@ -1335,9 +1394,19 @@ class MainActivity : AppCompatActivity() {
                     if (performZoomOut()) return true
                 }
                 KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    if (inTvApp) {
+                        if (event.repeatCount == 0) controller.dispatchMediaKeyToWebView("l", "KeyL", 76)
+                        consumedActionDownKey = KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                        return true
+                    }
                     if (!webChromeClient.isFullscreen && performZoomIn()) return true
                 }
                 KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                    if (inTvApp) {
+                        if (event.repeatCount == 0) controller.dispatchMediaKeyToWebView("j", "KeyJ", 74)
+                        consumedActionDownKey = KeyEvent.KEYCODE_MEDIA_REWIND
+                        return true
+                    }
                     if (!webChromeClient.isFullscreen && performZoomOut()) return true
                 }
                 KeyEvent.KEYCODE_WINDOW,
@@ -1386,6 +1455,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         controller.onPause()
     }
 
@@ -1404,8 +1474,10 @@ class MainActivity : AppCompatActivity() {
                     controller.onPause()
                 }
             }
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
-                // Foreground device memory is critically constrained: commit cookies in case of imminent LMK termination
+                // Foreground device memory is constrained: clear RAM-backed cache & commit cookies
+                controller.webView?.clearCache(false)
                 SecurityPolicy.flushCookies()
             }
         }

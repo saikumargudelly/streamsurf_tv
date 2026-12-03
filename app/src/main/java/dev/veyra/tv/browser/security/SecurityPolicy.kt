@@ -87,6 +87,195 @@ object SecurityPolicy {
                         return data;
                     }
 
+                    // 1b. Definitive Back/Exit, History Route Guard, Profile Auto-Bypass & Media Key Bridge
+                    var userRequestedAccountSwitch = false;
+                    var lastSeenHash = location.hash || '';
+
+                    function markAccountSwitchIntent(target) {
+                        try {
+                            if (!target || !target.closest) return;
+                            var item = target.closest('[role="button"], button, ytlr-guide-entry-renderer, ytlr-button-renderer');
+                            if (!item) return;
+                            var label = ((item.getAttribute('aria-label') || '') + ' ' + (item.textContent || '')).toLowerCase();
+                            if (label.indexOf('switch account') !== -1 || (label.indexOf('accounts') !== -1 && !!item.closest('ytlr-guide, [id*="guide"]'))) {
+                                userRequestedAccountSwitch = true;
+                                window.__veyra_profile_auto_selected = false;
+                            }
+                        } catch(e) {}
+                    }
+
+                    document.addEventListener('click', function(e) {
+                        markAccountSwitchIntent(e && e.target);
+                    }, true);
+                    document.addEventListener('keydown', function(e) {
+                        if (e && (e.key === 'Enter' || e.keyCode === 13)) {
+                            markAccountSwitchIntent(document.activeElement || e.target);
+                        }
+                    }, true);
+
+                    function handleProfileRouteGuard(nextUrlOrHash) {
+                        try {
+                            var s = String(nextUrlOrHash || location.hash || '').toLowerCase();
+                            if (!userRequestedAccountSwitch && s.indexOf('who-is-watching') !== -1) {
+                                // Only intercept Back-triggered redirects back to who-is-watching after Home was already seen
+                                if (window.__veyra_yt_home_seen && window.VeyraBridge && window.VeyraBridge.exitToBrowserHome) {
+                                    window.VeyraBridge.exitToBrowserHome();
+                                    return true;
+                                }
+                            }
+                            var h = (location.hash || '').toLowerCase();
+                            if (h === '#/' || h.indexOf('#/browse') === 0 || h.indexOf('c=fewhat_to_watch') !== -1) {
+                                window.__veyra_yt_home_seen = true;
+                            }
+                        } catch(e) {}
+                        return false;
+                    }
+
+                    try {
+                        var origPushState = history.pushState;
+                        history.pushState = function(state, title, url) {
+                            if (handleProfileRouteGuard(url)) return;
+                            return origPushState.apply(this, arguments);
+                        };
+                        var origReplaceState = history.replaceState;
+                        history.replaceState = function(state, title, url) {
+                            if (handleProfileRouteGuard(url)) return;
+                            return origReplaceState.apply(this, arguments);
+                        };
+                    } catch(e) {}
+
+                    function scrubProfileHistory() {
+                        try {
+                            var curHash = location.hash || '';
+                            if (handleProfileRouteGuard(curHash)) return;
+                            if (lastSeenHash.indexOf('who-is-watching') !== -1 && curHash.indexOf('who-is-watching') === -1) {
+                                history.replaceState(null, '', location.pathname + (curHash || '#/'));
+                            }
+                            lastSeenHash = curHash;
+                        } catch(e) {}
+                    }
+                    window.addEventListener('hashchange', scrubProfileHistory, true);
+                    window.addEventListener('popstate', scrubProfileHistory, true);
+
+                    function tryAutoBypassProfilePicker() {
+                        try {
+                            if (userRequestedAccountSwitch || window.__veyra_profile_auto_selected) return false;
+                            var h = (location.hash || '').toLowerCase();
+                            var pickerRoot = document.querySelector('ytlr-who-is-watching, ytlr-account-selector');
+                            if (h.indexOf('who-is-watching') === -1 && !pickerRoot) return false;
+                            var scope = pickerRoot || document;
+                            var candidates = scope.querySelectorAll('ytlr-avatar-lockup-renderer, ytlr-button-renderer, [role="button"], button');
+                            for (var i = 0; i < candidates.length; i++) {
+                                var el = candidates[i];
+                                if (!el || el.offsetWidth === 0 || el.offsetHeight === 0) continue;
+                                var txt = ((el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')).toLowerCase().trim();
+                                if (!txt) continue;
+                                if (txt.indexOf('add account') !== -1 || txt.indexOf('guest') !== -1 ||
+                                    txt.indexOf('signed out') !== -1 || txt.indexOf('sign in') !== -1) {
+                                    continue;
+                                }
+                                window.__veyra_profile_auto_selected = true;
+                                try { el.focus(); } catch(e) {}
+                                try {
+                                    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+                                    el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+                                } catch(e) {}
+                                try { el.click(); } catch(e) {}
+                                return true;
+                            }
+                        } catch(e) {}
+                        return false;
+                    }
+
+                    // Continuous MutationObserver + 500ms retry up to 8s on initial boot for async ytlr-who-is-watching
+                    (function startProfileObserver() {
+                        try {
+                            var obsStopAt = Date.now() + 8000;
+                            var profileObs = new MutationObserver(function() {
+                                if (tryAutoBypassProfilePicker() || Date.now() > obsStopAt) {
+                                    try { profileObs.disconnect(); } catch(e) {}
+                                }
+                            });
+                            var rootTarget = document.documentElement || document.body;
+                            if (rootTarget) {
+                                profileObs.observe(rootTarget, { childList: true, subtree: true });
+                            }
+                            var retryTimer = setInterval(function() {
+                                if (tryAutoBypassProfilePicker() || Date.now() > obsStopAt) {
+                                    clearInterval(retryTimer);
+                                    try { profileObs.disconnect(); } catch(e) {}
+                                }
+                            }, 500);
+                        } catch(e) {}
+                    })();
+
+                    // Inverted Back Heuristic: ONLY dispatch Escape when unambiguously inside an active sub-view;
+                    // in ALL other states (Home, browse, who-is-watching, left nav rail), exit directly to Browser Home.
+                    window.__veyraHandleBackOrExit = function() {
+                        try {
+                            var h = (location.hash || '').toLowerCase();
+                            var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+                            var v = p ? p.querySelector('video') : document.querySelector('video');
+                            var isVideoVisible = !!(p && p.offsetWidth > 300 && v && v.getBoundingClientRect && v.getBoundingClientRect().width > 300);
+                            var isActiveWatch = h.indexOf('#/watch') === 0 || isVideoVisible;
+
+                            var activeEl = document.activeElement;
+                            var activeTag = activeEl && activeEl.tagName ? activeEl.tagName.toUpperCase() : '';
+                            var isSearch = h.indexOf('#/search') === 0 || h.indexOf('#/results') === 0 ||
+                                activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+
+                            var isDeepSubPage = h.indexOf('#/channel') === 0 || h.indexOf('#/playlist') === 0 || h.indexOf('#/settings') === 0;
+                            var dialog = document.querySelector('ytlr-dialog-renderer, [role="dialog"]');
+                            var isModalOpen = !!(dialog && dialog.offsetWidth > 0 && dialog.offsetHeight > 0);
+
+                            if (isActiveWatch || isSearch || isDeepSubPage || isModalOpen) {
+                                var target = activeEl || document.body || document.documentElement;
+                                if (target) {
+                                    ['keydown', 'keyup'].forEach(function(type) {
+                                        target.dispatchEvent(new KeyboardEvent(type, {
+                                            key: 'Escape',
+                                            code: 'Escape',
+                                            keyCode: 27,
+                                            which: 27,
+                                            bubbles: true,
+                                            cancelable: true
+                                        }));
+                                    });
+                                }
+                                return true;
+                            }
+
+                            if (window.VeyraBridge && window.VeyraBridge.exitToBrowserHome) {
+                                window.VeyraBridge.exitToBrowserHome();
+                            }
+                            return true;
+                        } catch(e) {
+                            if (window.VeyraBridge && window.VeyraBridge.exitToBrowserHome) {
+                                window.VeyraBridge.exitToBrowserHome();
+                            }
+                            return true;
+                        }
+                    };
+                    window.__veyraDispatchEscape = window.__veyraHandleBackOrExit;
+
+                    window.__veyraDispatchMediaKey = function(key, code, keyCode, shiftKey) {
+                        try {
+                            var target = document.activeElement || document.body || document.documentElement;
+                            if (!target) return;
+                            ['keydown', 'keyup'].forEach(function(type) {
+                                target.dispatchEvent(new KeyboardEvent(type, {
+                                    key: key,
+                                    code: code,
+                                    keyCode: keyCode,
+                                    which: keyCode,
+                                    shiftKey: !!shiftKey,
+                                    bubbles: true,
+                                    cancelable: true
+                                }));
+                            });
+                        } catch(e) {}
+                    };
+
                     // 2a. Intercept window.fetch for /youtubei/v1/player and /youtubei/v1/next
                     var origFetch = window.fetch;
                     if (origFetch) {
@@ -234,6 +423,8 @@ object SecurityPolicy {
 
                 function scanAndSkipAds() {
                     try {
+                        scrubProfileHistory();
+                        tryAutoBypassProfilePicker();
                         var video = document.querySelector('video');
                         if (!video) return;
 
@@ -392,6 +583,9 @@ object SecurityPolicy {
                         player.__veyra_obs_attached = true;
                         try {
                             var obs = new MutationObserver(function(mutations) {
+                                var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+                                var hasAd = !!(p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')));
+                                if (!hasAd && !adWasPlaying) return;
                                 for (var i = 0; i < mutations.length; i++) {
                                     var m = mutations[i];
                                     if (m.attributeName === 'class' || (m.type === 'childList' && m.addedNodes && m.addedNodes.length > 0)) {
