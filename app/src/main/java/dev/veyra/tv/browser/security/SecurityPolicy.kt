@@ -261,6 +261,10 @@ object SecurityPolicy {
 
                         if (hasAdClass) {
                             adWasPlaying = true;
+                            if (typeof video.__veyraCancelReveal === 'function') {
+                                try { video.__veyraCancelReveal(); } catch(e) {}
+                            }
+                            video.style.setProperty('opacity', '0', 'important');
                             video.muted = true;
 
                             // Clean ended event trigger:
@@ -276,37 +280,99 @@ object SecurityPolicy {
                         } else if (adWasPlaying) {
                             adWasPlaying = false;
                             video.__veyraLastAdSig = null;
+                            video.style.setProperty('opacity', '0', 'important');
                             video.muted = false;
                             video.playbackRate = 1.0;
 
                             var revealed = false;
                             var revealFallbackTimer = null;
-                            function revealVideo() {
+                            var frameAdvanceTimer = null;
+                            var rvfcId = null;
+                            var initialPresented = null;
+
+                            function isAdActiveNow() {
+                                var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+                                return !!(p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')));
+                            }
+
+                            function cleanupReveal(keepHidden) {
                                 if (revealed) return;
                                 revealed = true;
                                 if (revealFallbackTimer) {
                                     clearTimeout(revealFallbackTimer);
                                     revealFallbackTimer = null;
                                 }
-                                video.removeEventListener('playing', onReadyToReveal, true);
-                                video.removeEventListener('canplay', onReadyToReveal, true);
-                                video.style.removeProperty('opacity');
-                            }
-                            function onReadyToReveal() {
-                                requestAnimationFrame(revealVideo);
-                            }
-                            function waitForReadyFrame() {
-                                if (revealed) return;
-                                if (video.readyState >= 3 && !video.paused) {
-                                    revealVideo();
-                                } else {
-                                    requestAnimationFrame(waitForReadyFrame);
+                                if (frameAdvanceTimer) {
+                                    clearTimeout(frameAdvanceTimer);
+                                    frameAdvanceTimer = null;
+                                }
+                                if (rvfcId !== null && typeof video.cancelVideoFrameCallback === 'function') {
+                                    try { video.cancelVideoFrameCallback(rvfcId); } catch(e) {}
+                                    rvfcId = null;
+                                }
+                                video.removeEventListener('playing', onFreshMediaEvent, true);
+                                video.removeEventListener('loadeddata', onFreshMediaEvent, true);
+                                video.removeEventListener('canplay', onFreshMediaEvent, true);
+                                video.__veyraCancelReveal = null;
+                                if (!keepHidden) {
+                                    video.style.removeProperty('opacity');
                                 }
                             }
-                            video.addEventListener('playing', onReadyToReveal, true);
-                            video.addEventListener('canplay', onReadyToReveal, true);
-                            revealFallbackTimer = setTimeout(revealVideo, 350);
-                            requestAnimationFrame(waitForReadyFrame);
+
+                            function revealVideo() {
+                                cleanupReveal(isAdActiveNow());
+                            }
+
+                            video.__veyraCancelReveal = function() {
+                                cleanupReveal(true);
+                            };
+
+                            function waitOneDecodedFrame() {
+                                if (revealed || isAdActiveNow()) return;
+                                if (typeof video.requestVideoFrameCallback === 'function') {
+                                    if (!frameAdvanceTimer) {
+                                        frameAdvanceTimer = setTimeout(revealVideo, 150);
+                                    }
+                                    rvfcId = video.requestVideoFrameCallback(function() {
+                                        revealVideo();
+                                    });
+                                } else {
+                                    requestAnimationFrame(revealVideo);
+                                }
+                            }
+
+                            function onFreshMediaEvent() {
+                                if (revealed || isAdActiveNow()) return;
+                                if (video.readyState >= 3 && !video.paused) {
+                                    waitOneDecodedFrame();
+                                }
+                            }
+
+                            function watchFrameAdvance() {
+                                if (revealed || isAdActiveNow()) return;
+                                if (typeof video.requestVideoFrameCallback === 'function') {
+                                    rvfcId = video.requestVideoFrameCallback(function(now, meta) {
+                                        if (revealed || isAdActiveNow()) return;
+                                        var pf = (meta && typeof meta.presentedFrames === 'number') ? meta.presentedFrames : null;
+                                        if (initialPresented === null) {
+                                            initialPresented = pf;
+                                            watchFrameAdvance();
+                                            return;
+                                        }
+                                        if ((pf === null || pf > initialPresented) && video.readyState >= 3 && !video.paused) {
+                                            revealVideo();
+                                        } else {
+                                            watchFrameAdvance();
+                                        }
+                                    });
+                                }
+                            }
+
+                            video.addEventListener('playing', onFreshMediaEvent, true);
+                            video.addEventListener('loadeddata', onFreshMediaEvent, true);
+                            video.addEventListener('canplay', onFreshMediaEvent, true);
+                            revealFallbackTimer = setTimeout(revealVideo, 2500);
+                            watchFrameAdvance();
                         }
                     } catch(e) {}
                 }
@@ -327,13 +393,14 @@ object SecurityPolicy {
                         try {
                             var obs = new MutationObserver(function(mutations) {
                                 for (var i = 0; i < mutations.length; i++) {
-                                    if (mutations[i].attributeName === 'class') {
+                                    var m = mutations[i];
+                                    if (m.attributeName === 'class' || (m.type === 'childList' && m.addedNodes && m.addedNodes.length > 0)) {
                                         scanAndSkipAds();
                                         break;
                                     }
                                 }
                             });
-                            obs.observe(player, { attributes: true, attributeFilter: ['class'] });
+                            obs.observe(player, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
                         } catch(e) {}
                     }
                 }

@@ -45,6 +45,7 @@ class VeyraWebViewController(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+            wv.setBackgroundColor(android.graphics.Color.BLACK)
             SecurityPolicy.applySecurityDefaults(wv, isDesktopMode)
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
