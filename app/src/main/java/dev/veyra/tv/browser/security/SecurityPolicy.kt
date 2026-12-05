@@ -1,12 +1,19 @@
 package dev.veyra.tv.browser.security
 
+import android.app.ActivityManager
+import android.content.Context
 import android.os.Build
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.webkit.ServiceWorkerClientCompat
+import androidx.webkit.ServiceWorkerControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import dev.veyra.tv.browser.filter.ContentBlocker
 
 /**
  * Enforces security hardening and hardware acceleration on Android System WebView.
@@ -1164,8 +1171,16 @@ object SecurityPolicy {
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
 
         // 6. Early document-start injection for desktop spoofing, OTT DRM capability hints & popup shield
+        val shouldCap1080p = shouldCapDisplayTo1080p(webView.context)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
+                if (shouldCap1080p) {
+                    WebViewCompat.addDocumentStartJavaScript(
+                        webView,
+                        CAP_1080P_DPR_SCRIPT.trimIndent(),
+                        setOf("https://*.youtube.com", "https://youtube.com")
+                    )
+                }
                 WebViewCompat.addDocumentStartJavaScript(
                     webView,
                     DESKTOP_INJECTION_SCRIPT.trimIndent(),
@@ -1180,6 +1195,9 @@ object SecurityPolicy {
                 android.util.Log.w("SecurityPolicy", "Failed to register document start script: ${t.message}")
             }
         }
+
+        // 6b. Service Worker request interception through ContentBlocker
+        configureServiceWorkerBlocker()
 
         // 7. JavaScript and DOM storage for OTT web apps
         settings.javaScriptEnabled = true
@@ -1221,6 +1239,57 @@ object SecurityPolicy {
      * and performs disk I/O. It should only be invoked on lifecycle transitions (such as onPause),
      * never on high-frequency rendering or navigation callbacks.
      */
+    private const val CAP_1080P_DPR_SCRIPT = """
+        (function() {
+            try {
+                if (window.__veyra_dpr_capped) return;
+                window.__veyra_dpr_capped = true;
+                Object.defineProperty(window, 'devicePixelRatio', {
+                    get: function() { return 1; },
+                    configurable: true
+                });
+            } catch(e) {}
+        })();
+    """
+
+    @Volatile
+    private var serviceWorkerConfigured = false
+
+    fun shouldCapDisplayTo1080p(context: Context): Boolean {
+        val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        if (am?.isLowRamDevice == true) return true
+        val dm = context.resources.displayMetrics
+        return maxOf(dm.widthPixels, dm.heightPixels) <= 1920
+    }
+
+    private fun configureServiceWorkerBlocker() {
+        if (serviceWorkerConfigured) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)
+        ) {
+            return
+        }
+        try {
+            serviceWorkerConfigured = true
+            ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(
+                object : ServiceWorkerClientCompat() {
+                    override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+                        val host = request.url?.host?.lowercase() ?: ""
+                        if (host == "googlevideo.com" || host.endsWith(".googlevideo.com") ||
+                            host == "ytimg.com" || host.endsWith(".ytimg.com") ||
+                            host == "ggpht.com" || host.endsWith(".ggpht.com")
+                        ) {
+                            return null
+                        }
+                        return ContentBlocker.shouldIntercept(null, request, null)
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            android.util.Log.w("SecurityPolicy", "ServiceWorkerClient setup skipped: ${t.message}")
+        }
+    }
+
     fun flushCookies() {
         try {
             CookieManager.getInstance().flush()

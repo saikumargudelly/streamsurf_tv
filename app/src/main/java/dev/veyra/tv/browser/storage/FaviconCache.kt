@@ -1,29 +1,51 @@
 package dev.veyra.tv.browser.storage
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
 import android.util.LruCache
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
  * Thread-safe two-level cache (LruCache in memory + disk storage) for website favicons.
- * Ensures zero-latency offline thumbnail rendering for non-OTT bookmarks and recent items.
+ * Decodes disk favicons asynchronously with inSampleSize downsampling to avoid main-thread stalls.
  */
 object FaviconCache {
 
-    private const val MAX_MEMORY_ITEMS = 60
+    private const val TARGET_PX = 96
+    private const val DEFAULT_MAX_BYTES_KB = 2 * 1024 // 2 MB
     private const val DISK_SUBDIR = "favicons"
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val diskExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "FaviconCache-Disk").also { it.isDaemon = true }
     }
+    private val inFlightDiskLoads = ConcurrentHashMap.newKeySet<String>()
 
-    private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEMORY_ITEMS) {
-        override fun sizeOf(key: String, value: Bitmap): Int {
-            return 1 // Item count based caching
+    @Volatile
+    private var memoryCache: LruCache<String, Bitmap>? = null
+
+    private fun getMemoryCache(context: Context): LruCache<String, Bitmap> {
+        memoryCache?.let { return it }
+        synchronized(this) {
+            memoryCache?.let { return it }
+            val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val maxCacheKb = if (am?.isLowRamDevice == true) {
+                ((Runtime.getRuntime().maxMemory() / 1024L) / 16L).toInt().coerceIn(512, DEFAULT_MAX_BYTES_KB)
+            } else {
+                DEFAULT_MAX_BYTES_KB
+            }
+            return object : LruCache<String, Bitmap>(maxCacheKb) {
+                override fun sizeOf(key: String, value: Bitmap): Int {
+                    return (value.allocationByteCount / 1024).coerceAtLeast(1)
+                }
+            }.also { memoryCache = it }
         }
     }
 
@@ -44,34 +66,43 @@ object FaviconCache {
     }
 
     /**
-     * Retrieve favicon from memory cache, falling back to disk cache.
+     * Retrieve favicon from memory cache; on miss, decode asynchronously from disk.
      */
-    fun get(context: Context, urlOrHost: String?): Bitmap? {
+    fun get(context: Context, urlOrHost: String?, onLoaded: ((Bitmap) -> Unit)? = null): Bitmap? {
         val key = normalizeKey(urlOrHost)
         if (key.isBlank()) return null
+        val cache = getMemoryCache(context)
 
-        synchronized(memoryCache) {
-            val cached = memoryCache.get(key)
+        synchronized(cache) {
+            val cached = cache.get(key)
             if (cached != null && !cached.isRecycled) {
                 return cached
             }
         }
 
-        // Check persistent disk cache
-        return try {
-            val file = File(getDiskCacheDir(context), "$key.png")
-            if (file.exists() && file.length() > 0) {
-                val bitmap = BitmapFactory.decodeFile(file.absolutePath)
-                if (bitmap != null) {
-                    synchronized(memoryCache) {
-                        memoryCache.put(key, bitmap)
+        val appContext = context.applicationContext
+        if (inFlightDiskLoads.add(key)) {
+            diskExecutor.execute {
+                try {
+                    val file = File(getDiskCacheDir(appContext), "$key.png")
+                    if (file.exists() && file.length() > 0) {
+                        val bitmap = decodeSampledBitmap(file.absolutePath, TARGET_PX, TARGET_PX)
+                        if (bitmap != null) {
+                            synchronized(cache) {
+                                cache.put(key, bitmap)
+                            }
+                            if (onLoaded != null) {
+                                mainHandler.post { onLoaded(bitmap) }
+                            }
+                        }
                     }
-                    bitmap
-                } else null
-            } else null
-        } catch (_: Exception) {
-            null
+                } catch (_: Exception) {
+                } finally {
+                    inFlightDiskLoads.remove(key)
+                }
+            }
         }
+        return null
     }
 
     /**
@@ -81,9 +112,10 @@ object FaviconCache {
         if (bitmap == null || bitmap.isRecycled) return
         val key = normalizeKey(urlOrHost)
         if (key.isBlank()) return
+        val cache = getMemoryCache(context)
 
-        synchronized(memoryCache) {
-            memoryCache.put(key, bitmap)
+        synchronized(cache) {
+            cache.put(key, bitmap)
         }
 
         val appContext = context.applicationContext
@@ -100,6 +132,21 @@ object FaviconCache {
                 // Silently ignore disk write issues
             }
         }
+    }
+
+    private fun decodeSampledBitmap(path: String, reqWidth: Int, reqHeight: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var inSampleSize = 1
+        while ((bounds.outHeight / inSampleSize) > reqHeight && (bounds.outWidth / inSampleSize) > reqWidth) {
+            inSampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+        }
+        return BitmapFactory.decodeFile(path, opts)
     }
 
     private fun getDiskCacheDir(context: Context): File {

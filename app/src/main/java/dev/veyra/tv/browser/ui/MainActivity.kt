@@ -28,6 +28,8 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
+import java.net.InetAddress
+import java.util.concurrent.Executors
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -47,6 +49,7 @@ import dev.veyra.tv.browser.navigation.UrlHandler
 import dev.veyra.tv.browser.security.SecurityPolicy
 import dev.veyra.tv.browser.storage.Bookmark
 import dev.veyra.tv.browser.storage.BrowserPreferences
+import dev.veyra.tv.browser.storage.CacheManager
 import dev.veyra.tv.browser.storage.FaviconCache
 import dev.veyra.tv.browser.storage.HeroThumbnailCache
 import dev.veyra.tv.browser.storage.HistoryItem
@@ -72,6 +75,21 @@ class MainActivity : AppCompatActivity() {
     private var consumedActionDownKey: Int = KeyEvent.KEYCODE_UNKNOWN
     private var pendingReleaseUpdate: GitHubUpdateChecker.ReleaseInfo? = null
     private var isDownloadingUpdate: Boolean = false
+    private var isActivityResumed: Boolean = false
+    private var pendingRendererRecovery: Boolean = false
+    private var pendingRendererCrashDidCrash: Boolean = false
+    private var lastProgressUiValue: Int = -1
+    private var lastProgressUiUpdateMs: Long = 0L
+    private val dnsExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "VeyraDnsPrewarm").apply { isDaemon = true }
+    }
+    private val idleParkRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && binding.browserContainer.visibility != View.VISIBLE) {
+            controller.parkIdleWebView {
+                !isFinishing && !isDestroyed && binding.browserContainer.visibility != View.VISIBLE
+            }
+        }
+    }
 
     fun showNavToolbar() {
         isNavToolbarVisible = true
@@ -120,13 +138,35 @@ class MainActivity : AppCompatActivity() {
         }
         handleIncomingIntent(intent)
 
-        // Defer Safe Browsing & throttled GitHub update check until after the first frame is rendered
+        // Defer WebView warm-up, Safe Browsing, auto-trim, & GitHub update check until after first Home frame
         window.decorView.post {
+            if (controller.webView == null && !isFinishing && !isDestroyed) {
+                if (controller.initializeWebView(webViewClient, webChromeClient) == null) {
+                    showHomeScreen()
+                } else if (binding.browserContainer.visibility != View.VISIBLE) {
+                    controller.onPause()
+                }
+            }
             try {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
                     WebViewCompat.startSafeBrowsing(applicationContext) { _ -> }
                 }
             } catch (_: Throwable) {}
+
+            CacheManager.autoTrimIfNeeded(
+                this,
+                webViewProvider = { controller.webView },
+                isFullscreenPlaying = { webChromeClient.isFullscreen }
+            )
+
+            dnsExecutor.execute {
+                val hosts = listOf("www.youtube.com", "i.ytimg.com", "googlevideo.com")
+                for (host in hosts) {
+                    try {
+                        InetAddress.getByName(host)
+                    } catch (_: Throwable) {}
+                }
+            }
 
             GitHubUpdateChecker.checkForUpdateOnStartup(this) { release ->
                 if (!isFinishing && !isDestroyed) {
@@ -170,13 +210,35 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         handleIncomingIntent(intent)
 
-        // Defer Safe Browsing & throttled GitHub update check until after the first frame is rendered
+        // Defer WebView warm-up, Safe Browsing, auto-trim, & GitHub update check until after first Home frame
         window.decorView.post {
+            if (controller.webView == null && !isFinishing && !isDestroyed) {
+                if (controller.initializeWebView(webViewClient, webChromeClient) == null) {
+                    showHomeScreen()
+                } else if (binding.browserContainer.visibility != View.VISIBLE) {
+                    controller.onPause()
+                }
+            }
             try {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
                     WebViewCompat.startSafeBrowsing(applicationContext) { _ -> }
                 }
             } catch (_: Throwable) {}
+
+            CacheManager.autoTrimIfNeeded(
+                this,
+                webViewProvider = { controller.webView },
+                isFullscreenPlaying = { webChromeClient.isFullscreen }
+            )
+
+            dnsExecutor.execute {
+                val hosts = listOf("www.youtube.com", "i.ytimg.com", "googlevideo.com")
+                for (host in hosts) {
+                    try {
+                        InetAddress.getByName(host)
+                    } catch (_: Throwable) {}
+                }
+            }
 
             GitHubUpdateChecker.checkForUpdateOnStartup(this) { release ->
                 if (!isFinishing && !isDestroyed) {
@@ -209,11 +271,22 @@ class MainActivity : AppCompatActivity() {
             fullscreenContainer = binding.fullscreenContainer,
             mainContainer = binding.browserContainer,
             onProgressChangedCallback = { progress ->
+                val now = SystemClock.uptimeMillis()
                 if (progress in 1..99) {
-                    binding.pageProgressBar.visibility = View.VISIBLE
-                    binding.pageProgressBar.alpha = 1f
-                    binding.pageProgressBar.setProgress(progress, true)
+                    if (progress != lastProgressUiValue &&
+                        (progress - lastProgressUiValue >= 5 || now - lastProgressUiUpdateMs >= 60L)
+                    ) {
+                        lastProgressUiValue = progress
+                        lastProgressUiUpdateMs = now
+                        if (binding.pageProgressBar.visibility != View.VISIBLE) {
+                            binding.pageProgressBar.visibility = View.VISIBLE
+                            binding.pageProgressBar.alpha = 1f
+                        }
+                        binding.pageProgressBar.setProgress(progress, true)
+                    }
                 } else {
+                    lastProgressUiValue = -1
+                    lastProgressUiUpdateMs = now
                     binding.pageProgressBar.animate()
                         .alpha(0f)
                         .setDuration(250)
@@ -266,21 +339,33 @@ class MainActivity : AppCompatActivity() {
                 updateBookmarkButtonState(url)
             },
             onPageFinishedCallback = { url ->
-                tvContentNavDepth = 0
-                binding.tvCurrentUrl.text = url
-                updateToolbarNavigationState()
-                controller.applyZoom()
-                updateBookmarkButtonState(url)
-                updateLastVisited(url, controller.webView?.title)
+                if (url == "about:blank") {
+                    controller.onIdleBlankCommitted {
+                        !isFinishing && !isDestroyed && binding.browserContainer.visibility != View.VISIBLE
+                    }
+                } else {
+                    tvContentNavDepth = 0
+                    binding.tvCurrentUrl.text = url
+                    updateToolbarNavigationState()
+                    controller.applyZoom()
+                    updateBookmarkButtonState(url)
+                    updateLastVisited(url, controller.webView?.title)
+                }
             },
             onSslErrorCallback = { url, error ->
                 showSslWarningDialog(url, error)
             },
             onRendererCrashCallback = { didCrash ->
-                Toast.makeText(this, getString(R.string.renderer_crashed_message), Toast.LENGTH_LONG).show()
-                controller.recoverRenderer(webViewClient, webChromeClient) {
-                    showHomeScreen()
-                    Toast.makeText(this, "Page stopped responding due to system memory or decoder limits.", Toast.LENGTH_LONG).show()
+                controller.clearDeadWebViewReference()
+                if (!isActivityResumed) {
+                    pendingRendererRecovery = true
+                    pendingRendererCrashDidCrash = didCrash
+                } else {
+                    Toast.makeText(this, getString(R.string.renderer_crashed_message), Toast.LENGTH_LONG).show()
+                    controller.recoverRenderer(webViewClient, webChromeClient, didCrash = didCrash) {
+                        showHomeScreen()
+                        Toast.makeText(this, "Page stopped responding due to system memory or decoder limits.", Toast.LENGTH_LONG).show()
+                    }
                 }
             },
             isDesktopModeSupplier = { controller.isDesktopMode },
@@ -290,12 +375,18 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        if (controller.initializeWebView(webViewClient, webChromeClient) == null) {
-            showHomeScreen()
+        // WebView is lazily initialized after the first Home frame (or immediately in loadWebPage)
+        if (intent?.action == Intent.ACTION_VIEW) {
+            if (controller.initializeWebView(webViewClient, webChromeClient) == null) {
+                showHomeScreen()
+            }
         }
     }
 
     private fun setupHomeActions() {
+        binding.btnTileCache.setOnClickListener {
+            showCacheManagerDialog()
+        }
         binding.btnHomeUpdate.setOnClickListener {
             val release = pendingReleaseUpdate ?: return@setOnClickListener
             if (isDownloadingUpdate) {
@@ -863,6 +954,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun loadWebPage(url: String) {
+        handler.removeCallbacks(idleParkRunnable)
+        controller.cancelIdleParking()
         if (controller.webView == null && controller.initializeWebView(webViewClient, webChromeClient) == null) {
             showHomeScreen()
             return
@@ -947,6 +1040,8 @@ class MainActivity : AppCompatActivity() {
             binding.btnHeroResume.requestFocus()
         }
         showNavToolbar()
+        handler.removeCallbacks(idleParkRunnable)
+        handler.postDelayed(idleParkRunnable, 75_000L)
     }
 
     private fun updateLastVisited(url: String?, title: String?) {
@@ -1106,7 +1201,12 @@ class MainActivity : AppCompatActivity() {
             imgView.setImageResource(ott.iconResId)
             imgView.imageTintList = null
         } else {
-            val favicon = FaviconCache.get(this, url)
+            val favicon = FaviconCache.get(this, url) { loaded ->
+                if (!isFinishing && !isDestroyed && !loaded.isRecycled) {
+                    imgView.setImageBitmap(loaded)
+                    imgView.imageTintList = null
+                }
+            }
             if (favicon != null && !favicon.isRecycled) {
                 imgView.setImageBitmap(favicon)
                 imgView.imageTintList = null
@@ -1504,21 +1604,41 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onStart() {
+        super.onStart()
+        controller.webView?.resumeTimers()
+        if (binding.browserContainer.visibility == View.VISIBLE) {
+            controller.onResume()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
-        if (binding.browserContainer.visibility == View.VISIBLE) {
+        isActivityResumed = true
+        if (pendingRendererRecovery) {
+            val crashed = pendingRendererCrashDidCrash
+            pendingRendererRecovery = false
+            pendingRendererCrashDidCrash = false
+            controller.recoverRenderer(webViewClient, webChromeClient, didCrash = crashed) {
+                showHomeScreen()
+                Toast.makeText(this, "Page stopped responding due to system memory or decoder limits.", Toast.LENGTH_LONG).show()
+            }
+        } else if (binding.browserContainer.visibility == View.VISIBLE) {
             controller.onResume()
         }
     }
 
     override fun onPause() {
         super.onPause()
+        isActivityResumed = false
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         controller.onPause()
     }
 
     override fun onStop() {
         super.onStop()
+        controller.webView?.onPause()
+        controller.webView?.pauseTimers()
         SecurityPolicy.flushCookies()
     }
 
@@ -1534,8 +1654,10 @@ class MainActivity : AppCompatActivity() {
             }
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
-                // Foreground device memory is constrained: clear RAM-backed cache & commit cookies
-                controller.webView?.clearCache(false)
+                // Foreground device memory is constrained: skip cache eviction during active fullscreen video
+                if (!webChromeClient.isFullscreen) {
+                    controller.webView?.clearCache(false)
+                }
                 SecurityPolicy.flushCookies()
             }
         }
@@ -1553,6 +1675,44 @@ class MainActivity : AppCompatActivity() {
         zoomOverlayRunnable = null
         pointerController.destroy()
         controller.destroyWebView()
+    }
+
+    private fun showCacheManagerDialog() {
+        val currentSize = CacheManager.formatSize(CacheManager.measureTotalCacheBytes(this))
+        AlertDialog.Builder(this)
+            .setTitle("Storage & Cache ($currentSize)")
+            .setMessage(
+                "• Clear Cache frees temporary WebView & thumbnail files while keeping all YouTube and OTT logins.\n\n" +
+                    "• Reset All Site Data signs out of all websites and wipes cookies & local storage."
+            )
+            .setPositiveButton("Clear Cache (Keep Logins)") { _, _ ->
+                CacheManager.clearSafeCache(
+                    context = this,
+                    webView = controller.webView,
+                    isFullscreenPlaying = { webChromeClient.isFullscreen }
+                ) { freedBytes ->
+                    val freedText = CacheManager.formatSize(freedBytes)
+                    Toast.makeText(this, "Cleared $freedText cache (logins preserved)", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNeutralButton("Reset All Site Data") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("Sign Out Everywhere?")
+                    .setMessage("This will sign you out of YouTube, Hotstar, Prime Video, and all other websites, and wipe all site data.")
+                    .setPositiveButton("Reset Everything") { _, _ ->
+                        CacheManager.resetAllSiteData(
+                            context = this,
+                            webView = controller.webView,
+                            isFullscreenPlaying = { webChromeClient.isFullscreen }
+                        ) {
+                            Toast.makeText(this, "All site data and logins cleared", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // --- Bookmarks Feature Implementation ---

@@ -234,6 +234,22 @@
                         android:src="@drawable/ic_ref_pointer"
                         app:tint="@color/icon_default"
                         android:nextFocusLeft="@+id/btnTileShield"
+                        android:nextFocusRight="@+id/btnTileCache"
+                        android:nextFocusDown="@+id/btnHeroResume" />
+
+                    <!-- Storage & Cache Manager Button -->
+                    <ImageButton
+                        android:id="@+id/btnTileCache"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_circle_icon_button"
+                        android:contentDescription="Storage and Cache"
+                        android:focusable="true"
+                        android:padding="8dp"
+                        android:src="@android:drawable/ic_menu_delete"
+                        app:tint="@color/icon_default"
+                        android:nextFocusLeft="@+id/btnTilePointer"
                         android:nextFocusRight="@+id/btnHomeUpdate"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
@@ -254,7 +270,7 @@
                         android:textColor="@color/text_primary"
                         android:textSize="12sp"
                         android:visibility="gone"
-                        android:nextFocusLeft="@+id/btnTilePointer"
+                        android:nextFocusLeft="@+id/btnTileCache"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
                     <!-- Hidden legacy buttons for ViewBinding backward compatibility -->
@@ -572,7 +588,7 @@
                             android:background="@drawable/bg_pill_resume_white"
                             android:clickable="true"
                             android:focusable="true"
-                            android:defaultFocusHighlightEnabled="false"
+                                android:defaultFocusHighlightEnabled="false"
                             android:gravity="center"
                             android:orientation="horizontal"
                             android:paddingStart="22dp"
@@ -608,7 +624,7 @@
                             android:background="@drawable/bg_pill_new_tab_dark"
                             android:clickable="true"
                             android:focusable="true"
-                            android:defaultFocusHighlightEnabled="false"
+                                android:defaultFocusHighlightEnabled="false"
                             android:gravity="center"
                             android:orientation="horizontal"
                             android:paddingStart="18dp"

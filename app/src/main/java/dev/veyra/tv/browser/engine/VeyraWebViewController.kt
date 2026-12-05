@@ -383,7 +383,57 @@ class VeyraWebViewController(
     }
 
     private var lastCrashTimestamp: Long = 0L
-    private var consecutiveCrashCount: Int = 0
+    private var lastCrashUrl: String? = null
+    private var consecutiveRendererCrashes: Int = 0
+
+    @Volatile
+    var isIdleParkingInProgress: Boolean = false
+        private set
+    private val parkHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var parkPauseFallbackRunnable: Runnable? = null
+
+    fun cancelIdleParking() {
+        isIdleParkingInProgress = false
+        parkPauseFallbackRunnable?.let { parkHandler.removeCallbacks(it) }
+        parkPauseFallbackRunnable = null
+    }
+
+    /**
+     * Parks the idle WebView by cleanly removing and destroying it when idle on Home
+     * so Chromium releases the entire sandboxed renderer process (160+ MB PartitionAlloc heap).
+     * Cookies, localStorage, and Resume URL persist; loadWebPage() lazily recreates WebView on demand.
+     */
+    fun parkIdleWebView(isStillOnHome: () -> Boolean) {
+        if (webView == null || !isStillOnHome()) return
+        cancelIdleParking()
+        try {
+            destroyWebView(isDeadProcess = false)
+        } catch (_: Throwable) {}
+    }
+
+    fun onIdleBlankCommitted(isStillOnHome: () -> Boolean) {
+        if (!isIdleParkingInProgress) return
+        completeIdleParking(isStillOnHome)
+    }
+
+    private fun completeIdleParking(isStillOnHome: () -> Boolean) {
+        if (!isIdleParkingInProgress) return
+        isIdleParkingInProgress = false
+        parkPauseFallbackRunnable?.let { parkHandler.removeCallbacks(it) }
+        parkPauseFallbackRunnable = null
+        if (isStillOnHome()) {
+            try {
+                webView?.onPause()
+            } catch (_: Throwable) {}
+        }
+    }
+
+    /**
+     * Clears stale WebView reference after onRenderProcessGone already removed/destroyed it.
+     */
+    fun clearDeadWebViewReference() {
+        webView = null
+    }
 
     /**
      * Recovers from renderer process termination by tearing down the invalid
@@ -393,6 +443,7 @@ class VeyraWebViewController(
     fun recoverRenderer(
         client: VeyraWebViewClient? = null,
         chromeClient: VeyraWebChromeClient? = null,
+        didCrash: Boolean = true,
         onRepeatedCrash: (() -> Unit)? = null
     ) {
         val targetClient = client ?: cachedClient ?: return
@@ -405,22 +456,29 @@ class VeyraWebViewController(
         }
 
         val now = System.currentTimeMillis()
-        if (now - lastCrashTimestamp < 30_000L) {
-            consecutiveCrashCount++
+        if (didCrash && restoreUrl == lastCrashUrl && (now - lastCrashTimestamp < 60_000L)) {
+            consecutiveRendererCrashes++
+        } else if (didCrash) {
+            consecutiveRendererCrashes = 1
         } else {
-            consecutiveCrashCount = 1
+            consecutiveRendererCrashes = 0
         }
+        lastCrashUrl = restoreUrl
         lastCrashTimestamp = now
 
         destroyWebView(isDeadProcess = true)
+
+        if (didCrash && consecutiveRendererCrashes > 2) {
+            consecutiveRendererCrashes = 0
+            onRepeatedCrash?.invoke()
+            return
+        }
+
         if (initializeWebView(targetClient, targetChromeClient) == null) {
             return
         }
 
-        if (consecutiveCrashCount > 2) {
-            consecutiveCrashCount = 0
-            onRepeatedCrash?.invoke()
-        } else if (!restoreUrl.isNullOrEmpty()) {
+        if (!restoreUrl.isNullOrEmpty()) {
             loadUrl(restoreUrl)
         }
     }

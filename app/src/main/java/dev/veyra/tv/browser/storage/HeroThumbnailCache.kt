@@ -1,5 +1,6 @@
 package dev.veyra.tv.browser.storage
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -22,7 +23,7 @@ import java.util.concurrent.Executors
  */
 object HeroThumbnailCache {
 
-    private const val MAX_MEMORY_ITEMS = 6
+    private const val DEFAULT_MAX_CACHE_KB = 8 * 1024 // 8 MB
     private const val DISK_SUBDIR = "hero_thumbnails"
     private const val MAX_WIDTH = 960
     private const val MAX_HEIGHT = 540
@@ -32,8 +33,25 @@ object HeroThumbnailCache {
         Thread(r, "HeroThumb-Worker").also { it.isDaemon = true }
     }
 
-    private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEMORY_ITEMS) {
-        override fun sizeOf(key: String, value: Bitmap): Int = 1
+    @Volatile
+    private var memoryCache: LruCache<String, Bitmap>? = null
+
+    private fun getMemoryCache(context: Context): LruCache<String, Bitmap> {
+        memoryCache?.let { return it }
+        synchronized(this) {
+            memoryCache?.let { return it }
+            val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val maxCacheKb = if (am?.isLowRamDevice == true) {
+                ((Runtime.getRuntime().maxMemory() / 1024L) / 16L).toInt().coerceIn(2048, DEFAULT_MAX_CACHE_KB)
+            } else {
+                DEFAULT_MAX_CACHE_KB
+            }
+            return object : LruCache<String, Bitmap>(maxCacheKb) {
+                override fun sizeOf(key: String, value: Bitmap): Int {
+                    return (value.allocationByteCount / 1024).coerceAtLeast(1)
+                }
+            }.also { memoryCache = it }
+        }
     }
 
     fun hashKey(url: String): String {
@@ -56,8 +74,10 @@ object HeroThumbnailCache {
         if (url.isNullOrBlank()) return null
         val key = hashKey(url)
 
-        synchronized(memoryCache) {
-            val cached = memoryCache.get(key)
+        val cache = getMemoryCache(context)
+
+        synchronized(cache) {
+            val cached = cache.get(key)
             if (cached != null && !cached.isRecycled) {
                 return cached
             }
@@ -69,10 +89,10 @@ object HeroThumbnailCache {
                 try {
                     val file = File(getDiskDir(appContext), "$key.png")
                     if (file.exists() && file.length() > 0) {
-                        val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+                        val bitmap = decodeSampledRgb565(file.absolutePath, MAX_WIDTH, MAX_HEIGHT)
                         if (bitmap != null) {
-                            synchronized(memoryCache) {
-                                memoryCache.put(key, bitmap)
+                            synchronized(cache) {
+                                cache.put(key, bitmap)
                             }
                             if (onLoaded != null) {
                                 mainHandler.post { onLoaded(bitmap) }
@@ -95,8 +115,9 @@ object HeroThumbnailCache {
         if (url.isNullOrBlank() || bitmap == null || bitmap.isRecycled) return
         val key = hashKey(url)
 
-        synchronized(memoryCache) {
-            memoryCache.put(key, bitmap)
+        val cache = getMemoryCache(context)
+        synchronized(cache) {
+            cache.put(key, bitmap)
         }
 
         val appContext = context.applicationContext
@@ -113,6 +134,22 @@ object HeroThumbnailCache {
                 // Silently ignore disk write issues
             }
         }
+    }
+
+    private fun decodeSampledRgb565(path: String, reqWidth: Int, reqHeight: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var inSampleSize = 1
+        while ((bounds.outHeight / inSampleSize) > reqHeight && (bounds.outWidth / inSampleSize) > reqWidth) {
+            inSampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            this.inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeFile(path, opts)
     }
 
     /**

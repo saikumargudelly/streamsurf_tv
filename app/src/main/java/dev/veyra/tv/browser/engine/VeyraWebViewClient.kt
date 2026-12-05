@@ -56,10 +56,36 @@ class VeyraWebViewClient(
                h == "policies.google.com"
     }
 
-    private fun isFastPathMediaHost(host: String): Boolean {
-        return host == "googlevideo.com" || host.endsWith(".googlevideo.com") ||
-               host == "ytimg.com" || host.endsWith(".ytimg.com") ||
-               host == "ggpht.com" || host.endsWith(".ggpht.com")
+    private fun isFastPathMediaHost(host: String, mainHost: String? = null): Boolean {
+        if (host == "googlevideo.com" || host.endsWith(".googlevideo.com") ||
+            host == "ytimg.com" || host.endsWith(".ytimg.com") ||
+            host == "ggpht.com" || host.endsWith(".ggpht.com")
+        ) {
+            return true
+        }
+        if ((host.startsWith("img") || host.startsWith("media")) &&
+            (host.endsWith(".hotstar.com") || host.endsWith(".jiohotstar.com"))
+        ) {
+            return true
+        }
+        if (host.endsWith(".akamaized.net") &&
+            !host.startsWith("hesads.") &&
+            !host.startsWith("ads.") &&
+            isOttMainHost(mainHost)
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun isOttMainHost(host: String?): Boolean {
+        if (host.isNullOrBlank()) return false
+        val h = host.lowercase()
+        return h == "hotstar.com" || h.endsWith(".hotstar.com") ||
+            h == "jiohotstar.com" || h.endsWith(".jiohotstar.com") ||
+            h == "jiocinema.com" || h.endsWith(".jiocinema.com") ||
+            h == "sonyliv.com" || h.endsWith(".sonyliv.com") ||
+            h == "zee5.com" || h.endsWith(".zee5.com")
     }
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -171,7 +197,8 @@ class VeyraWebViewClient(
                 val requestHost = request.url?.host?.lowercase() ?: ""
 
                 // O(1) fast-path for high-frequency media CDNs and trusted static JS/CSS/thumbnail chunks
-                if (isFastPathMediaHost(requestHost) ||
+                val mainHost = ContentBlocker.extractHostFromUrl(currentMainUrl)
+                if (isFastPathMediaHost(requestHost, mainHost) ||
                     url.contains("/_next/static/") ||
                     url.contains("/assets-x/")
                 ) {
@@ -216,7 +243,8 @@ class VeyraWebViewClient(
         try {
             if (url != null) {
                 val host = ContentBlocker.extractHostFromUrl(url) ?: ""
-                if (isFastPathMediaHost(host) ||
+                val mainHost = ContentBlocker.extractHostFromUrl(currentMainUrl)
+                if (isFastPathMediaHost(host, mainHost) ||
                     url.contains("/_next/static/") ||
                     url.contains("/assets-x/")
                 ) {
@@ -279,22 +307,25 @@ class VeyraWebViewClient(
     override fun onPageCommitVisible(view: WebView?, url: String?) {
         super.onPageCommitVisible(view, url)
         ContentBlocker.applyCosmeticRules(view, url)
-        if (url?.contains("youtube.com") == true) {
-            view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
-        } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
-            view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            if (url?.contains("youtube.com") == true) {
+                view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
+            } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
+                view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
+            }
         }
     }
 
     override fun onPageFinished(view: WebView?, url: String?) {
         super.onPageFinished(view, url)
         if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "onPageFinished: $url")
-        if (url?.contains("youtube.com") == true) {
-            view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
-        } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
-            view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            if (url?.contains("youtube.com") == true) {
+                view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
+            } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
+                view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
+            }
         }
-        android.webkit.CookieManager.getInstance().flush()
         url?.let { onPageFinishedCallback(it) }
     }
 
@@ -368,6 +399,10 @@ class VeyraWebViewClient(
 
     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
         val didCrash = detail?.didCrash() ?: false
+        try {
+            (view?.parent as? android.view.ViewGroup)?.removeView(view)
+            view?.destroy()
+        } catch (_: Throwable) {}
         onRendererCrashCallback(didCrash)
         return true
     }

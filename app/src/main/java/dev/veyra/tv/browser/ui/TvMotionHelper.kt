@@ -29,7 +29,7 @@ object TvMotionHelper {
     fun attachTvFocusAnimation(
         view: View,
         scaleFactor: Float = 1.06f,
-        elevationDp: Float = 6f,
+        elevationDp: Float = 0f,
         parentHorizontalScroll: HorizontalScrollView? = null,
         parentVerticalScroll: ScrollView? = null
     ) {
@@ -38,6 +38,7 @@ object TvMotionHelper {
 
         view.isFocusable = true
         view.isFocusableInTouchMode = true
+        view.forceHasOverlappingRendering(false)
 
         view.setOnFocusChangeListener { v, hasFocus ->
             // Cancel any ongoing animation immediately for zero-latency D-pad response
