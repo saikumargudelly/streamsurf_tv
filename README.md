@@ -1,27 +1,27 @@
 # StreamSurf TV
 
-> Fast, private, remote-first web browser engineered from the ground up for Android TV and Google TV.
+**A fast, lightweight, remote-first web browser built specifically for television screens.**
 
-[![Platform](https://img.shields.io/badge/Platform-Android%20TV%20%7C%20Google%20TV-blue?logo=android)](https://gitlab.com/saikumargudelly/streamsurf_tv)
-[![Latest Release](https://img.shields.io/badge/Release-v0.2.2-success)](https://gitlab.com/saikumargudelly/streamsurf_tv/-/releases)
-[![Android](https://img.shields.io/badge/Android-8.0%2B%20%28API%2026%2B%29-3DDC84?logo=android)](https://gitlab.com/saikumargudelly/streamsurf_tv)
-[![Language](https://img.shields.io/badge/Kotlin-1.9.22-7F52FF?logo=kotlin)](https://kotlinlang.org/)
+[![Platform](https://img.shields.io/badge/Platform-Android%20TV%20%7C%20Google%20TV%20%7C%20Fire%20OS-blue?logo=android)](https://github.com/saikumargudelly/streamsurf_tv)
+[![Latest Release](https://img.shields.io/badge/Release-v0.2.3-success)](https://github.com/saikumargudelly/streamsurf_tv/releases/latest)
+[![Android](https://img.shields.io/badge/Android-7.1%2B%20%28API%2025%2B%29-3DDC84?logo=android)](https://github.com/saikumargudelly/streamsurf_tv)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
-[![Architecture](https://img.shields.io/badge/Architecture-Single--WebView%20%7C%20Low--RAM-orange)](https://gitlab.com/saikumargudelly/streamsurf_tv)
 
 <p align="center">
-  <a href="https://gitlab.com/saikumargudelly/streamsurf_tv/-/releases/permalink/latest/downloads/streamsurf-tv-release.apk">
+  <a href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk">
     <img src="https://img.shields.io/badge/⬇️%20Download-Latest%20Release%20APK-2ea44f?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest APK" height="40">
   </a>
   <br>
-  <sub>Direct download • <b>streamsurf-tv-release.apk</b> (Signed production build)</sub>
+  <sub>Universal signed APK (~1.8 MB) • Works on Google TV, Android TV, Fire TV (Fire OS 6+), & AOSP boxes</sub>
 </p>
 
 ---
 
-## Overview
+## Why StreamSurf TV?
 
-**StreamSurf TV** is an original web browser designed specifically for television hardware and remote controls. It pairs a clean 10-foot UI with a built-in content blocker, custom DNS-over-HTTPS (NextDNS), smart video streaming immunity, virtual pointer navigation, and crash-resilient memory management.
+Most mobile browsers feel awkward on a TV—tiny touch targets, surprise pop-ups, and endless D-pad clicking just to hit play. **StreamSurf TV** is designed from scratch for a 10-foot living room screen and a standard TV remote.
+
+It keeps a single active WebView to stay light on low-RAM streaming sticks, strips out intrusive ads and playback interruptions before they reach the player, and stays completely free of Google Play Services, Firebase, and background telemetry.
 
 <p align="center">
   <img src="docs/assets/demo_tv_navigation.gif" width="49%" alt="10-Foot Remote Navigation" />
@@ -30,70 +30,74 @@
 
 ---
 
-## Key Features
+## What It Does
 
-- 🛡️ **StreamSurf Shield Ad-Blocker**: EasyList rule interception, cosmetic CSS element hiding, anti-popup/clickjack neutralization, and video ad skipping.
-- 🌐 **Private DNS (NextDNS & DoH)**: Native DNS-over-HTTPS with custom NextDNS configuration ID and instant presets (Cloudflare, AdGuard, Quad9).
-- 🎯 **Remote-First TV UX**: Smooth D-pad focus indicators, safe overscan margins, and a toggleable **Virtual Mouse Pointer Mode** for desktop websites.
-- 🎬 **Zero-Stall Streaming Engine**: Smart media manifest and segment immunity (`.m3u8`, `.mpd`, `.ts`, `.m4s`, `.mp4`) preventing false-positive ad-blocking stalls.
-- 📱 **Quick TV Sign-In**: Instant code sign-in launchpads for YouTube TV, Prime Video, Disney+ Begin, Hotstar QR, and Netflix TV.
-- 🪶 **Low-RAM Architecture**: Single active WebView (< 130 MB host PSS) with compliant dead-process cleanup and rate-limited crash recovery.
-- 🔒 **Zero Telemetry**: No trackers, analytics, or cloud backends. Authentication sessions persist locally with strict TLS enforcement.
+- **Built-in Ad & Intervention Shield**  
+  Blocks ad networks, pop-ups, and `target="_blank"` / `window.open()` traps at the network and DOM level. On YouTube TV and JioHotstar, it prunes pre-roll and intervention JSON payloads before player initialization while keeping HLS/DASH media segments untouched so streams don't stall.
+- **Smoother YouTube TV Experience**  
+  Automatically skips past the startup profile picker (unless you explicitly choose *Switch account*), keeps `<video>` transitions clean across codec switches, and lets a single **Back** press on YouTube Home return straight to StreamSurf Home.
+- **OTT Shelf, Continue Watching, Tabs & History**  
+  Quick-launch tiles for YouTube TV, Prime Video, Hotstar / JioHotstar, Netflix, Sony LIV, ZEE5, JioCinema, and Apple TV, paired with a *Continue Watching* hero card (with live thumbnail capture), Bookmarks, History, and Tab switching.
+- **Remote & Virtual Mouse Pointer**  
+  Navigate natively with your D-pad on 10-foot TV apps, or toggle **Pointer Mode** anytime to move a smooth virtual cursor across desktop websites. Hardware media and HDMI-CEC keys (Play/Pause, Next, Previous, Rewind, Fast Forward) map directly to player controls.
+- **Universal TV Compatibility**  
+  Ships as a single ~1.8 MB R8-minified APK with zero Google Play Services dependencies—installing cleanly on Google TV, Android TV, Amazon Fire TV (Fire OS 6+ / API 25+), and Ethernet-only AOSP boxes.
+- **In-App GitHub Updater**  
+  Checks GitHub Releases quietly in the background (at most once every 12 hours). When a new version drops, an **Update Available** pill appears on the Home screen so you can read the release notes and install the update right from your TV.
 
 ---
 
 ## Remote Control Guide
 
-| Key | Navigation Function |
+| Remote Button | What It Does |
 |---|---|
-| **D-Pad (Up / Down / Left / Right)** | Move focus across tiles, omnibar, and web links (or moves cursor in Pointer mode) |
-| **OK / Center** | Click focused element, toggle fullscreen video, or click under virtual cursor |
-| **BACK** | Close modals / Exit fullscreen video / Go back in history / Return to TV Home |
-| **MENU / F2** | Jump focus directly to the top navigation toolbar |
+| **D-Pad (Up / Down / Left / Right)** | Moves focus across tiles, shelves, and page links—or glides the cursor in Pointer Mode |
+| **OK / Center** | Selects the focused item, toggles fullscreen, or clicks under the virtual cursor |
+| **Back** | Closes dialogs, exits fullscreen, steps back in page history, or returns to StreamSurf Home |
+| **Menu / Bookmark / Long-Press Back** | Brings up the top navigation bar (URL bar, Home, Bookmarks, Pointer toggle) |
+| **Media Keys (Play/Pause, Next, Prev, RW, FF)** | Controls video playback directly via HDMI-CEC or media remotes |
 
 ---
 
-## Sideloading onto Android TV
+## Installing on Your TV
 
+### Option 1: Direct Download on TV
+Open any downloader app (such as *Downloader by AFTVnews*) on your TV and enter:
+
+```text
+https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk
+```
+
+### Option 2: Sideload via ADB
 ```bash
-# 1. Connect to Android TV via ADB
 adb connect <TV-IP-ADDRESS>:5555
-
-# 2. Install the release APK
-adb install -r streamsurf-tv-release.apk
-
-# 3. Launch StreamSurf TV
-adb shell am start -n dev.veyra.tv.browser/dev.veyra.tv.browser.ui.MainActivity
+adb install -r veyra-tv-latest.apk
+adb shell am start -n dev.veyra.tv.browser/.ui.MainActivity
 ```
 
 ---
 
-## Build from Source
+## Building from Source
 
 ```bash
-# Clone the repository
-git clone https://gitlab.com/saikumargudelly/streamsurf_tv.git
+git clone https://github.com/saikumargudelly/streamsurf_tv.git
 cd streamsurf_tv
 
-# Build signed release APK
-./gradlew assembleRelease copyReleaseApkToDist
+./gradlew assembleRelease
 ```
-The compiled APK will be output to `dist/streamsurf-tv-release.apk`.
+
+The compiled universal APK is written to `app/build/outputs/apk/release/app-release.apk` and copied to `dist/`.  
+*(If `keystore.properties` or `KEYSTORE_PATH` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD` aren't set locally, Gradle automatically falls back to debug signing for local builds.)*
 
 ---
 
-## Changelog
+## Changelog & Contributing
 
-Detailed release notes and version history are documented in [CHANGELOG.md](CHANGELOG.md).
-
----
-
-## Contributing
-
-Contributions, bug reports, and pull/merge requests are welcome! Please check out [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, testing on TV devices, and submission guidelines.
+- See [CHANGELOG.md](CHANGELOG.md) for the full version history.
+- Bug reports and pull requests are always welcome—check [CONTRIBUTING.md](CONTRIBUTING.md) for setup and TV testing notes.
 
 ---
 
 ## License
 
-Released under the [Apache License 2.0](LICENSE). Built purely with native AndroidX and Kotlin without proprietary tracking frameworks or third-party cloud SDKs.
+Released under the [Apache License 2.0](LICENSE).
