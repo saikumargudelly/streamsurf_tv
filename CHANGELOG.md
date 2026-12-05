@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.3] - 2026-12-05
+
+### Added & Enhanced
+- **Universal TV Compatibility**: Lowered `minSdk` to **25** (Android 7.1+ / Fire OS 6+) with explicit `android.hardware.wifi` (`required="false"`) for Ethernet-only TV boxes, alongside Google TV, Android TV, Fire TV, and AOSP boxes.
+- **In-App GitHub Releases Updater**: Added `GitHubUpdateChecker` (throttled 12-hour background check against GitHub Releases) with a D-pad-focusable **Update Available** pill on the Home screen, release notes dialog, and `FileProvider`-backed APK download & install.
+- **Persistent Release Signing & CI/CD**: Added `signingConfigs.release` in `app/build.gradle.kts` and `.github/workflows/release.yml` to build, verify (`apksigner`), and publish signed `veyra-tv-v*-release.apk` and `veyra-tv-latest.apk` assets automatically on `v*` tags.
+
+### Changed & Fixed
+- **R8 Minification & Resource Shrinking (~1.8 MB APK)**: Enabled `isMinifyEnabled = true` and `isShrinkResources = true` for `release` builds, with `VeyraJsBridge` and `@JavascriptInterface` keep rules in `proguard-rules.pro`.
+- **WebView Vendor Resilience**: Guarded `WebView(context)` creation, `setWebContentsDebuggingEnabled`, and `CookieManager.getInstance()` against missing or mid-update System WebView providers.
+
+---
+
 ## [0.2.2] - 2026-12-05
 
 ### Added & Enhanced

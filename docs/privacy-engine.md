@@ -1,38 +1,10 @@
-# Veyra TV: Privacy Subsystem & Filter Engine Specification
+# Privacy & Ad-Blocking Engine
 
-## 1. Overview
+StreamSurf TV blocks ads, trackers, and pop-up traps locally on-device without routing your traffic through any third-party cloud or proxy.
 
-Veyra prioritizes a tiered, lightweight privacy design to protect users on Android TV without exhausting system RAM or slowing down page rendering.
+## How It Works
 
----
-
-## 2. Tiered Defense Strategy
-
-1. **Tier 1 (Primary Foundation - Milestone 3)**: DNS-based blocking (filtering hostnames before connection establishment). Zero memory parsing overhead during page navigation.
-2. **Tier 2 (Optional In-Engine Layer - Milestone 4)**: Browser-level network and cosmetic filtering via `WebViewClient.shouldInterceptRequest()` and CSS element hiding.
-
----
-
-## 3. Evaluation of AdblockAndroid for Android TV
-
-As specified in Phase 4 of the Master Specification, `https://github.com/Edsuns/AdblockAndroid` is an open-source filter candidate under evaluation.
-
-### Technical Feasibility Criteria
-- **Native ABI Footprint**: Must support `armeabi-v7a` and `arm64-v8a` without ballooning APK size beyond the 15 MB budget.
-- **Memory Consumption**: Rule-matching trie/automata must not exceed 25 MB RAM on 1 GB / 2 GB Android TV devices.
-- **Interception Coverage in WebView**:
-  - `shouldInterceptRequest()` intercepts GET subresources, images, scripts, and stylesheets.
-  - Limitations: Does not intercept WebSockets, certain streaming chunk protocols, or WebRTC by default.
-  - Cosmetic element hiding: Injects declarative CSS rules into loaded documents without unrestricted JS bridges.
-
----
-
-## 4. Internal Abstraction Interface
-
-To prevent vendor lock-in and allow modular testing, filter engines will be implemented behind a minimal interface:
-```kotlin
-interface FilterEngine {
-    fun shouldBlock(url: String, origin: String, resourceType: ResourceType): FilterResult
-    fun getCosmeticSelectors(domain: String): List<String>
-}
-```
+- **Network Interception (`ContentBlocker` / `FilterListAdBlockingEngine`)**: Evaluates subresource requests in `shouldInterceptRequest()` and returns empty responses (or `200 {}` JSON for blocked Hotstar/Conviva telemetry endpoints) so pages don't stall waiting on timeouts.
+- **Streaming Media Immunity**: HLS/DASH manifests and media segments (`.m3u8`, `.mpd`, `.ts`, `.m4s`, `.mp4`) are bypassed so ad-blocking never breaks live or VOD playback.
+- **Pre-Parse JSON Pruning (`SecurityPolicy`)**: Strips `adPlacements`, `playerAds`, and `adSlots` from YouTube player payloads and `intervention_data` / `interventionData` from JioHotstar responses before player initialization.
+- **Zero Telemetry**: No Google Play Services, no Firebase, and no analytics SDKs. History, bookmarks, and tabs are stored locally in `SharedPreferences` / app cache.

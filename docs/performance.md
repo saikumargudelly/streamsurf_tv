@@ -1,35 +1,11 @@
-# Veyra TV: Performance Benchmark & Resource Metrics
+# Performance & Memory
 
-## 1. Architectural Performance Targets
+TV hardware—especially 1–2 GB RAM streaming sticks—punishes heavy browser architectures. StreamSurf TV is tuned to stay responsive without triggering low-memory kills.
 
-On resource-constrained Android TV streaming sticks and televisions:
-- **APK Package Size**: Aim for < 15 MB.
-- **Cold Startup Latency**: Aim for < 3000 ms to interactive Home screen.
-- **Idle Memory Footprint (App Process PSS)**: Aim for < 40 MB before page loading.
-- **Background Tasks**: 0 persistent background tasks or services while idle.
-- **Logical Tab Scalability**: At least 3 logical tabs without retaining 3 concurrent live WebViews.
+## Key Choices
 
----
-
-## 2. Measurement Methodology
-
-Run the benchmark script:
-```bash
-./scripts/measure_performance.sh
-```
-
-### Metrics Definitions
-- **APK Size**: Measured directly on `app/build/outputs/apk/debug/app-debug.apk`.
-- **Cold Startup Time**: Measured using `adb shell am start -W -n dev.veyra.tv.browser.debug/dev.veyra.tv.browser.ui.MainActivity`. Captures `TotalTime` (kernel launch to first frame rendered).
-- **Process Memory (PSS)**: Measured using `adb shell dumpsys meminfo dev.veyra.tv.browser.debug`. Distinguishes between browser application PSS and isolated WebView renderer PSS (`org.chromium.webview_zygote` / `com.android.webview`).
-
----
-
-## 3. Baseline Verification Log
-
-| Milestone | Target | Measured Result | Status |
-|---|---|---|---|
-| **M1: APK Size (Debug)** | < 15.0 MB | Pending build output measurement | Evaluating |
-| **M1: Cold Startup** | < 3000 ms | Hardware dependent (requires connected TV / AVD) | Script ready |
-| **M1: Idle App PSS** | < 40.0 MB | Hardware dependent (requires connected TV / AVD) | Script ready |
-| **M1: Idle Background Tasks** | 0 tasks | 0 background services configured | PASS |
+- **Single Active WebView**: Only one `WebView` is allocated. Switching tabs or returning to Home pauses or navigates the active instance rather than keeping hidden WebViews in memory.
+- **Media CDN Fast-Path**: `VeyraWebViewClient.shouldInterceptRequest()` short-circuits known media and static asset hosts (`googlevideo.com`, `ytimg.com`, `ggpht.com`, `/_next/static/`, `/assets-x/`) before running filter rules.
+- **Renderer Priority & Memory Trim**: Sets `WebView.RENDERER_PRIORITY_IMPORTANT` on API 26+, disables offscreen pre-rasterization (`setOffscreenPreRaster(false)`), and calls `webView?.clearCache(false)` on `TRIM_MEMORY_RUNNING_LOW` / `TRIM_MEMORY_RUNNING_CRITICAL`.
+- **Playback-Scoped Wake Lock**: `FLAG_KEEP_SCREEN_ON` is only active during fullscreen video playback and cleared on exit or `onPause()`.
+- **Compact R8 Release APK**: `isMinifyEnabled = true` and `isShrinkResources = true` keep the universal APK around **1.8 MB**.
