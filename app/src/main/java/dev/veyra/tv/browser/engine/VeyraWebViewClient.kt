@@ -307,7 +307,7 @@ class VeyraWebViewClient(
     override fun onPageCommitVisible(view: WebView?, url: String?) {
         super.onPageCommitVisible(view, url)
         ContentBlocker.applyCosmeticRules(view, url)
-        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        if (!SecurityPolicy.documentStartScriptsRegistered) {
             if (url?.contains("youtube.com") == true) {
                 view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
             } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
@@ -319,7 +319,7 @@ class VeyraWebViewClient(
     override fun onPageFinished(view: WebView?, url: String?) {
         super.onPageFinished(view, url)
         if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "onPageFinished: $url")
-        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        if (!SecurityPolicy.documentStartScriptsRegistered) {
             if (url?.contains("youtube.com") == true) {
                 view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
             } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {

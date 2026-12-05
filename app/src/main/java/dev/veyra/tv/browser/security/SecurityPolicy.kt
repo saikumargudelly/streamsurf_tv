@@ -1172,27 +1172,37 @@ object SecurityPolicy {
 
         // 6. Early document-start injection for desktop spoofing, OTT DRM capability hints & popup shield
         val shouldCap1080p = shouldCapDisplayTo1080p(webView.context)
+        documentStartScriptsRegistered = false
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            try {
-                if (shouldCap1080p) {
+            if (shouldCap1080p) {
+                try {
                     WebViewCompat.addDocumentStartJavaScript(
                         webView,
                         CAP_1080P_DPR_SCRIPT.trimIndent(),
                         setOf("https://*.youtube.com", "https://youtube.com")
                     )
+                } catch (t: Throwable) {
+                    android.util.Log.w("SecurityPolicy", "Failed to register 1080p DPR script: ${t.message}")
                 }
+            }
+            try {
                 WebViewCompat.addDocumentStartJavaScript(
                     webView,
                     DESKTOP_INJECTION_SCRIPT.trimIndent(),
-                    setOf("https://*", "http://*")
+                    setOf("*")
                 )
+            } catch (t: Throwable) {
+                android.util.Log.w("SecurityPolicy", "Failed to register desktop script: ${t.message}")
+            }
+            try {
                 WebViewCompat.addDocumentStartJavaScript(
                     webView,
                     YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(),
                     setOf("https://*.youtube.com", "https://youtube.com")
                 )
+                documentStartScriptsRegistered = true
             } catch (t: Throwable) {
-                android.util.Log.w("SecurityPolicy", "Failed to register document start script: ${t.message}")
+                android.util.Log.w("SecurityPolicy", "Failed to register YouTube ad-shield script: ${t.message}")
             }
         }
 
@@ -1251,6 +1261,10 @@ object SecurityPolicy {
             } catch(e) {}
         })();
     """
+
+    @Volatile
+    var documentStartScriptsRegistered: Boolean = false
+        private set
 
     @Volatile
     private var serviceWorkerConfigured = false
