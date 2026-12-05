@@ -234,6 +234,27 @@
                         android:src="@drawable/ic_ref_pointer"
                         app:tint="@color/icon_default"
                         android:nextFocusLeft="@+id/btnTileShield"
+                        android:nextFocusRight="@+id/btnHomeUpdate"
+                        android:nextFocusDown="@+id/btnHeroResume" />
+
+                    <!-- In-App GitHub Update Pill (hidden unless newer release exists) -->
+                    <Button
+                        android:id="@+id/btnHomeUpdate"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="10dp"
+                        android:background="@drawable/bg_nav_pill_selector"
+                        android:focusable="true"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:text="Update Available"
+                        android:textAllCaps="false"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:visibility="gone"
+                        android:nextFocusLeft="@+id/btnTilePointer"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
                     <!-- Hidden legacy buttons for ViewBinding backward compatibility -->

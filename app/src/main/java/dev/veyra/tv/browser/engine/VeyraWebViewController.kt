@@ -10,6 +10,8 @@ import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.annotation.Keep
 import dev.veyra.tv.browser.security.SecurityPolicy
 
 /**
@@ -38,15 +40,64 @@ class VeyraWebViewController(
     private var cachedClient: VeyraWebViewClient? = null
     private var cachedChromeClient: VeyraWebChromeClient? = null
 
+    @Keep
+    private inner class VeyraJsBridge {
+        @Keep
+        @JavascriptInterface
+        fun log(msg: String) {
+            android.util.Log.d("VeyraBridgeJS", msg)
+        }
+
+        @Keep
+        @JavascriptInterface
+        fun volumeUp() {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            audioManager?.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_RAISE,
+                AudioManager.FLAG_SHOW_UI
+            )
+        }
+
+        @Keep
+        @JavascriptInterface
+        fun volumeDown() {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            audioManager?.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_LOWER,
+                AudioManager.FLAG_SHOW_UI
+            )
+        }
+
+        @Keep
+        @JavascriptInterface
+        fun exitToBrowserHome() {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                onExitToHomeRequested?.invoke()
+            }
+        }
+    }
+
     fun initializeWebView(
         client: VeyraWebViewClient,
         chromeClient: VeyraWebChromeClient
-    ): WebView {
+    ): WebView? {
         cachedClient = client
         cachedChromeClient = chromeClient
 
         // Recycle existing webview if already allocated
-        val targetWebView = webView ?: WebView(context).also { wv ->
+        val targetWebView = webView ?: try {
+            WebView(context)
+        } catch (t: Throwable) {
+            android.util.Log.e("VeyraWebView", "WebView provider unavailable: ${t.message}", t)
+            Toast.makeText(
+                context,
+                "System WebView is updating or unavailable. Please try again shortly.",
+                Toast.LENGTH_LONG
+            ).show()
+            return null
+        }.also { wv ->
             wv.id = dev.veyra.tv.browser.R.id.activeWebView
             wv.layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -59,39 +110,7 @@ class VeyraWebViewController(
             }
             wv.isFocusable = true
             wv.isFocusableInTouchMode = true
-            wv.addJavascriptInterface(object {
-                @JavascriptInterface
-                fun log(msg: String) {
-                    android.util.Log.d("VeyraBridgeJS", msg)
-                }
-
-                @JavascriptInterface
-                fun volumeUp() {
-                    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                    audioManager?.adjustStreamVolume(
-                        AudioManager.STREAM_MUSIC,
-                        AudioManager.ADJUST_RAISE,
-                        AudioManager.FLAG_SHOW_UI
-                    )
-                }
-
-                @JavascriptInterface
-                fun volumeDown() {
-                    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                    audioManager?.adjustStreamVolume(
-                        AudioManager.STREAM_MUSIC,
-                        AudioManager.ADJUST_LOWER,
-                        AudioManager.FLAG_SHOW_UI
-                    )
-                }
-
-                @JavascriptInterface
-                fun exitToBrowserHome() {
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        onExitToHomeRequested?.invoke()
-                    }
-                }
-            }, "VeyraBridge")
+            wv.addJavascriptInterface(VeyraJsBridge(), "VeyraBridge")
             container.addView(wv)
             webView = wv
         }
@@ -394,7 +413,9 @@ class VeyraWebViewController(
         lastCrashTimestamp = now
 
         destroyWebView(isDeadProcess = true)
-        initializeWebView(targetClient, targetChromeClient)
+        if (initializeWebView(targetClient, targetChromeClient) == null) {
+            return
+        }
 
         if (consecutiveCrashCount > 2) {
             consecutiveCrashCount = 0

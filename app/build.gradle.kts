@@ -1,7 +1,38 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val keystoreProperties = Properties().apply {
+    val propsFile = rootProject.file("keystore.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { load(it) }
+    }
+}
+
+val releaseStorePath: String? = System.getenv("KEYSTORE_PATH")
+    ?.takeIf { it.isNotBlank() }
+    ?: keystoreProperties.getProperty("storeFile")?.takeIf { it.isNotBlank() }
+val releaseStorePassword: String? = System.getenv("KEYSTORE_PASSWORD")
+    ?.takeIf { it.isNotBlank() }
+    ?: keystoreProperties.getProperty("storePassword")?.takeIf { it.isNotBlank() }
+val releaseKeyAlias: String? = System.getenv("KEY_ALIAS")
+    ?.takeIf { it.isNotBlank() }
+    ?: keystoreProperties.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+val releaseKeyPassword: String? = System.getenv("KEY_PASSWORD")
+    ?.takeIf { it.isNotBlank() }
+    ?: keystoreProperties.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = releaseStorePath?.let { path ->
+    val f = File(path)
+    if (f.isAbsolute) f else rootProject.file(path)
+}
+val hasReleaseSigning = releaseStoreFile?.exists() == true &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "dev.veyra.tv.browser"
@@ -9,18 +40,34 @@ android {
 
     defaultConfig {
         applicationId = "dev.veyra.tv.browser"
-        minSdk = 26
+        minSdk = 25
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.2.2"
+        versionCode = 6
+        versionName = "0.2.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -69,9 +116,9 @@ tasks.register<Copy>("copyReleaseApkToDist") {
         val src = File(distDir, "app-release.apk")
         if (src.exists()) {
             src.copyTo(File(distDir, "streamsurf-tv-release.apk"), overwrite = true)
-            src.copyTo(File(distDir, "streamsurf-tv-v0.2.2-release.apk"), overwrite = true)
+            src.copyTo(File(distDir, "streamsurf-tv-v0.2.3-release.apk"), overwrite = true)
             src.copyTo(File(distDir, "veyra-tv-release.apk"), overwrite = true)
-            src.copyTo(File(distDir, "veyra-tv-v0.2.2-release.apk"), overwrite = true)
+            src.copyTo(File(distDir, "veyra-tv-v0.2.3-release.apk"), overwrite = true)
         }
     }
 }

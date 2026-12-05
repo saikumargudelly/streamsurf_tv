@@ -1141,7 +1141,9 @@ object SecurityPolicy {
 
         // 0. WebContents Debugging only in debuggable builds for production release security
         val isDebuggable = (webView.context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        WebView.setWebContentsDebuggingEnabled(isDebuggable)
+        try {
+            WebView.setWebContentsDebuggingEnabled(isDebuggable)
+        } catch (_: Throwable) {}
 
         // 1. Rely on Activity-level hardware acceleration (View.LAYER_TYPE_NONE default)
         // to avoid extra offscreen GPU FBO composition over video SurfaceView/TextureView.
@@ -1206,9 +1208,11 @@ object SecurityPolicy {
         settings.setGeolocationEnabled(false)
 
         // 13. Configure CookieManager for persistent OTT sessions
-        val cookieManager = CookieManager.getInstance()
-        cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(webView, true)
+        try {
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.setAcceptCookie(true)
+            cookieManager.setAcceptThirdPartyCookies(webView, true)
+        } catch (_: Throwable) {}
     }
 
     /**

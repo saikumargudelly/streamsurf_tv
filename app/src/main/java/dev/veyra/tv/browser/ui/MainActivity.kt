@@ -36,6 +36,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import dev.veyra.tv.browser.BuildConfig
 import dev.veyra.tv.browser.R
 import dev.veyra.tv.browser.databinding.ActivityMainBinding
 import dev.veyra.tv.browser.engine.VeyraWebChromeClient
@@ -51,6 +52,7 @@ import dev.veyra.tv.browser.storage.HeroThumbnailCache
 import dev.veyra.tv.browser.storage.HistoryItem
 import dev.veyra.tv.browser.storage.TabSession
 import dev.veyra.tv.browser.ui.ott.OttPlatformRegistry
+import dev.veyra.tv.browser.update.GitHubUpdateChecker
 
 /**
  * Main Android TV Browser Activity.
@@ -68,6 +70,8 @@ class MainActivity : AppCompatActivity() {
     private var isNavToolbarVisible: Boolean = true
     private var tvContentNavDepth: Int = 0
     private var consumedActionDownKey: Int = KeyEvent.KEYCODE_UNKNOWN
+    private var pendingReleaseUpdate: GitHubUpdateChecker.ReleaseInfo? = null
+    private var isDownloadingUpdate: Boolean = false
 
     fun showNavToolbar() {
         isNavToolbarVisible = true
@@ -116,13 +120,21 @@ class MainActivity : AppCompatActivity() {
         }
         handleIncomingIntent(intent)
 
-        // Defer Safe Browsing initialization until after the first frame is rendered for fast cold boot
+        // Defer Safe Browsing & throttled GitHub update check until after the first frame is rendered
         window.decorView.post {
             try {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
                     WebViewCompat.startSafeBrowsing(applicationContext) { _ -> }
                 }
             } catch (_: Throwable) {}
+
+            GitHubUpdateChecker.checkForUpdateOnStartup(this) { release ->
+                if (!isFinishing && !isDestroyed) {
+                    pendingReleaseUpdate = release
+                    binding.btnHomeUpdate.text = "Update Available (${release.tagName})"
+                    binding.btnHomeUpdate.visibility = View.VISIBLE
+                }
+            }
         }
     }
 
@@ -158,13 +170,21 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         handleIncomingIntent(intent)
 
-        // Defer Safe Browsing initialization until after the first frame is rendered for fast cold boot
+        // Defer Safe Browsing & throttled GitHub update check until after the first frame is rendered
         window.decorView.post {
             try {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
                     WebViewCompat.startSafeBrowsing(applicationContext) { _ -> }
                 }
             } catch (_: Throwable) {}
+
+            GitHubUpdateChecker.checkForUpdateOnStartup(this) { release ->
+                if (!isFinishing && !isDestroyed) {
+                    pendingReleaseUpdate = release
+                    binding.btnHomeUpdate.text = "Update Available (${release.tagName})"
+                    binding.btnHomeUpdate.visibility = View.VISIBLE
+                }
+            }
         }
     }
 
@@ -270,10 +290,44 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        controller.initializeWebView(webViewClient, webChromeClient)
+        if (controller.initializeWebView(webViewClient, webChromeClient) == null) {
+            showHomeScreen()
+        }
     }
 
     private fun setupHomeActions() {
+        binding.btnHomeUpdate.setOnClickListener {
+            val release = pendingReleaseUpdate ?: return@setOnClickListener
+            if (isDownloadingUpdate) {
+                Toast.makeText(this, "Downloading ${release.tagName}...", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val notesSummary = release.releaseNotes
+                .ifBlank { "Bug fixes and TV performance improvements." }
+                .take(800)
+            AlertDialog.Builder(this)
+                .setTitle("StreamSurf TV ${release.tagName} Available")
+                .setMessage(
+                    "Current version: v${BuildConfig.VERSION_NAME}\n\n" +
+                        "Release Notes:\n$notesSummary"
+                )
+                .setPositiveButton("Download & Install") { _, _ ->
+                    GitHubUpdateChecker.downloadAndInstallUpdate(this, release) { downloading, error ->
+                        isDownloadingUpdate = downloading
+                        if (downloading) {
+                            binding.btnHomeUpdate.text = "Downloading..."
+                        } else {
+                            binding.btnHomeUpdate.text = "Update Available (${release.tagName})"
+                            if (error != null) {
+                                Toast.makeText(this, "Update download failed: $error", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+                .setNegativeButton("Later", null)
+                .show()
+        }
+
         // Go / Surf button
         binding.btnGo.setOnClickListener {
             val query = binding.inputUrlOrSearch.text.toString()
@@ -809,6 +863,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun loadWebPage(url: String) {
+        if (controller.webView == null && controller.initializeWebView(webViewClient, webChromeClient) == null) {
+            showHomeScreen()
+            return
+        }
         val resolved = UrlHandler.resolveInput(url)
         binding.homeContainer.visibility = View.GONE
         binding.browserContainer.visibility = View.VISIBLE
