@@ -3,7 +3,7 @@
 > Fast, private, remote-first web browser engineered from the ground up for Android TV and Google TV.
 
 [![Platform](https://img.shields.io/badge/Platform-Android%20TV%20%7C%20Google%20TV-blue?logo=android)](https://gitlab.com/saikumargudelly/streamsurf_tv)
-[![Latest Release](https://img.shields.io/badge/Release-v0.2.3-success)](https://gitlab.com/saikumargudelly/streamsurf_tv/-/releases)
+[![Latest Release](https://img.shields.io/badge/Release-v0.2.2-success)](https://gitlab.com/saikumargudelly/streamsurf_tv/-/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20%28API%2026%2B%29-3DDC84?logo=android)](https://gitlab.com/saikumargudelly/streamsurf_tv)
 [![Language](https://img.shields.io/badge/Kotlin-1.9.22-7F52FF?logo=kotlin)](https://kotlinlang.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)

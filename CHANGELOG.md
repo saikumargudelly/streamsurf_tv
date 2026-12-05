@@ -7,34 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [0.2.3] - 2026-12-02
+## [0.2.2] - 2026-12-05
 
-### Added
-- **JioHotstar JSON Intervention Pruner**: Added Brave/uBlock-style `fetch` and `XMLHttpRequest` JSON pruning for `hotstar.com` / `jiohotstar.com` responses to strip `intervention_data` / `interventionData` before player initialization.
-- **JioHotstar Auto-Fullscreen**: Automatically enters fullscreen on playback start (`playing`) with a `WeakSet` guard and 4-second manual-exit cooldown.
-- **Native Video Poster & Overlay Cleanup**: Overrode `WebChromeClient.getDefaultVideoPoster()` with a 1x1 transparent bitmap and hid Chromium's shadow-DOM play/loader overlay on OTT players.
+### Added & Enhanced
+- **Unified Android TV Back/Escape & Profile Guard**: Single `KEYCODE_BACK` on YouTube Home or profile screens exits directly to StreamSurf Home via `VeyraBridge.exitToBrowserHome()`, while `Escape` is dispatched only inside active watch, search, channel, playlist, settings, or modal dialog views.
+- **YouTube Startup Profile Auto-Bypass & History Scrubbing**: Automatically selects the primary profile tile on startup (`#/who-is-watching` / `ytlr-who-is-watching`) unless the user explicitly chooses "Switch account", intercepts Back-triggered `#/who-is-watching` redirects, and scrubs profile entries via `history.replaceState`.
+- **Hardware Media & HDMI-CEC Remote Keys**: Mapped `KEYCODE_MEDIA_PLAY_PAUSE`, `NEXT`, `PREVIOUS`, `REWIND`, and `FAST_FORWARD` to YouTube Leanback player controls (`k`, `Shift+N`, `Shift+P`, `j`, `l`).
+- **JioHotstar JSON Intervention Pruner & Auto-Fullscreen**: Added Brave/uBlock-style `fetch` and `XMLHttpRequest` JSON pruning for `hotstar.com` / `jiohotstar.com` to strip `intervention_data` / `interventionData`, plus automatic fullscreen entry on playback start (`playing`) with a 4-second manual-exit cooldown.
+- **History, Tabs & Hero Thumbnails**: Added dedicated History (`HistoryItem`) and Tabs (`TabSession`) views along with `HeroThumbnailCache` capture for the Continue Watching hero card.
+- **Native Video Poster & Overlay Cleanup**: Overrode `WebChromeClient.getDefaultVideoPoster()` with a `1x1` transparent bitmap and hid Chromium's shadow-DOM play/loader overlay on OTT players.
 
 ### Changed
-- **Playback & Hydration Speed**: Enabled `WebView.RENDERER_PRIORITY_IMPORTANT`, added an O(1) `shouldInterceptRequest()` fast-path for `/_next/static/`, `/assets-x/`, and `.ytimg.com`, tuned Shaka Player fast-start goals, flushed cookies on `onPageFinished()`, and returned empty 200 `{}` JSON for blocked Hotstar/Conviva endpoints.
-- **Desktop User-Agent & Client Hints**: Updated `DESKTOP_USER_AGENT` and `navigator.userAgentData` to Linux x86_64 Chrome 158 to match the WebView Chromium version.
-- **Ad-Blocking & Cleanup**: Removed legacy NextDNS proxy/config code and disabled verbose ad-skip logging in release builds.
-
----
-
-## [0.2.2] - 2026-11-30
+- **WebView Performance & Media CDN Fast-Path**: Enabled `WebView.RENDERER_PRIORITY_IMPORTANT`, added O(1) `shouldInterceptRequest()` fast-paths for `googlevideo.com`, `ytimg.com`, `ggpht.com`, `/_next/static/`, and `/assets-x/`, tuned Shaka Player fast-start goals (`rebufferingGoal: 1.0`, `bufferingGoal: 8`, `defaultBandwidthEstimate: 850000`), and flushed cookies on `onPageFinished()`.
+- **Desktop User-Agent & Client Hints**: Updated `DESKTOP_USER_AGENT` and `navigator.userAgentData` to Linux `x86_64` `Chrome/158.0.0.0` to match the WebView Chromium major version.
+- **Playback-Tied Screen Wake & Memory Relief**: Scoped `FLAG_KEEP_SCREEN_ON` to fullscreen playback (`onShowCustomView` / `onHideCustomView` / `onPause`), added `webView?.clearCache(false)` on `TRIM_MEMORY_RUNNING_LOW`, and wired `onCloseWindow()` to return to browser Home on YouTube's exit confirmation.
+- **Codebase & Docs Cleanup**: Removed legacy NextDNS proxy/config/UI code (`NextDns*`), disabled verbose release ad-skip logging, and migrated primary distribution to GitLab.
 
 ### Fixed
-- **YouTube TV Pre-Roll Payloads**: Stripped pre-roll ad arrays (`adPlacements`, `playerAds`, `adSlots`) inside intercepted `window.fetch` and XHR responses.
-- **Leanback `fetch(Request)` Handling**: Fixed modern YouTube Leanback `fetch` wrapper to extract URLs from `Request` objects (`arguments[0].url`), ensuring player configs are properly intercepted.
-- **Early `ytInitialPlayerResponse` Hook**: Hooked `Object.defineProperty(window, 'ytInitialPlayerResponse', ...)` at `document-start` to sanitize inline player responses before player initialization.
-- **Zero-Flicker Codec Switch**: Preserved video poster and spinner overlays (`.ytp-cued-thumbnail-overlay`, `.ytp-spinner`) during hardware `MediaCodec` initialization, eliminating black-screen stalls.
-- **Hotstar Shaka Player 404 Retry Loop**: Fixed 404 retry backoff loop on SSAI media manifests and segments (`hesads.akamaized.net`), cutting ad-break transition time down to ~3s.
-- **TV Remote Navigation**: Restored toolbar D-pad UP reveal and automatic auto-hide on D-pad DOWN in TV OTT apps (YouTube and Hotstar).
-- **YouTube Account Focus Trap**: Fixed remote focus trap on YouTube sign-in and account switcher dialogs.
-
-### Changed
-- **Release Distribution**: Migrated primary Git remote and release distribution to [GitLab](https://gitlab.com/saikumargudelly/streamsurf_tv).
-- **Documentation & Badges**: Updated all README badges, clone URLs, and release download links to GitLab permalinks.
+- **Zero-Flicker YouTube Ad-to-Content Handoff**: Locked inline `opacity: 0 !important` on `<video>` across `av01` → `vp9` `MediaCodec`/`Surface` transitions until a fresh `playing`/`loadeddata`/`canplay` + `requestVideoFrameCallback` frame advance, and set `WebView.setBackgroundColor(Color.BLACK)`.
+- **YouTube Pre-Roll Payload & `fetch(Request)` Interception**: Fixed `fetch(Request)` URL extraction and `ytInitialPlayerResponse` / `ytInitialData` hooks to strip `adPlacements`, `playerAds`, and `adSlots` before player initialization, with zero-idle-cost `#movie_player` `MutationObserver`.
+- **Non-TV OAuth & `target="_blank"` Traps**: Blocked unnavigable `myaccount.google.com` / `support.google.com` / `policies.google.com` and `window.open()` traps in TV mode, restored `youtube.com/tv` + Leanback UA after OAuth redirects, and added `goBackSkippingAuth()`.
+- **Hotstar SSAI 404 & Blocked Endpoint Delays**: Fixed 404 retry loops on `hesads.akamaized.net` manifests/segments and returned immediate `200 {}` JSON for blocked Hotstar/Conviva API endpoints.
+- **Toolbar & Cursor Accessibility**: Kept `navToolbar` (URL bar, Home, Cursor/Pointer toggle) 1-click accessible via `KEYCODE_MENU` / `KEYCODE_BOOKMARK` or long-press `KEYCODE_BACK` without interfering with D-pad browsing.
 
 ---
 
