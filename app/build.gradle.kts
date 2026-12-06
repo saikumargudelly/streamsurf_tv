@@ -42,8 +42,8 @@ android {
         applicationId = "dev.veyra.tv.browser"
         minSdk = 25
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.2.3"
+        versionCode = 7
+        versionName = "0.2.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -96,6 +96,20 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/*.kotlin_module",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/*.version",
+                "kotlin/**",
+                "DebugProbesKt.bin"
+            )
+        }
+    }
 }
 
 dependencies {
@@ -103,6 +117,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.google.android.material:material:1.12.0")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
@@ -116,9 +131,9 @@ tasks.register<Copy>("copyReleaseApkToDist") {
         val src = File(distDir, "app-release.apk")
         if (src.exists()) {
             src.copyTo(File(distDir, "streamsurf-tv-release.apk"), overwrite = true)
-            src.copyTo(File(distDir, "streamsurf-tv-v0.2.3-release.apk"), overwrite = true)
+            src.copyTo(File(distDir, "streamsurf-tv-v0.2.4-release.apk"), overwrite = true)
             src.copyTo(File(distDir, "veyra-tv-release.apk"), overwrite = true)
-            src.copyTo(File(distDir, "veyra-tv-v0.2.3-release.apk"), overwrite = true)
+            src.copyTo(File(distDir, "veyra-tv-v0.2.4-release.apk"), overwrite = true)
         }
     }
 }

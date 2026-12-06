@@ -3,6 +3,7 @@ package dev.veyra.tv.browser.storage
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
+import java.util.concurrent.Executors
 
 /**
  * Lightweight, zero-dependency persistence layer for StreamSurf TV settings and user bookmarks.
@@ -31,6 +32,13 @@ object BrowserPreferences {
      */
     @Volatile
     private var cachedPrefs: SharedPreferences? = null
+    private val ioExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "VeyraPrefsIO").apply { isDaemon = true }
+    }
+
+    fun warmUp(context: Context) {
+        getPrefs(context)
+    }
 
     private fun getPrefs(context: Context): SharedPreferences {
         cachedPrefs?.let { return it }
@@ -80,6 +88,34 @@ object BrowserPreferences {
 
     fun setDesktopMode(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_DESKTOP_MODE, enabled).apply()
+    }
+
+    fun getDomainDesktopMode(context: Context, host: String?, default: Boolean): Boolean {
+        val h = host?.trim()?.lowercase().orEmpty()
+        if (h.isBlank()) return default
+        val key = "pref_domain_desktop_$h"
+        val prefs = getPrefs(context)
+        return if (prefs.contains(key)) prefs.getBoolean(key, default) else default
+    }
+
+    fun setDomainDesktopMode(context: Context, host: String?, enabled: Boolean) {
+        val h = host?.trim()?.lowercase().orEmpty()
+        if (h.isBlank()) return
+        getPrefs(context).edit().putBoolean("pref_domain_desktop_$h", enabled).apply()
+    }
+
+    fun getDomainShieldEnabled(context: Context, host: String?, default: Boolean): Boolean {
+        val h = host?.trim()?.lowercase().orEmpty()
+        if (h.isBlank()) return default
+        val key = "pref_domain_shield_$h"
+        val prefs = getPrefs(context)
+        return if (prefs.contains(key)) prefs.getBoolean(key, default) else default
+    }
+
+    fun setDomainShieldEnabled(context: Context, host: String?, enabled: Boolean) {
+        val h = host?.trim()?.lowercase().orEmpty()
+        if (h.isBlank()) return
+        getPrefs(context).edit().putBoolean("pref_domain_shield_$h", enabled).apply()
     }
 
     fun isContentBlockerEnabled(context: Context): Boolean {
@@ -167,11 +203,15 @@ object BrowserPreferences {
 
     fun saveBookmarks(context: Context, bookmarks: List<Bookmark>) {
         bookmarkUrlCache = null // Invalidate URL cache on any write
-        val array = JSONArray()
-        for (bm in bookmarks) {
-            array.put(bm.toJson())
+        val snapshot = bookmarks.toList()
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            val array = JSONArray()
+            for (bm in snapshot) {
+                array.put(bm.toJson())
+            }
+            getPrefs(appCtx).edit().putString(KEY_BOOKMARKS, array.toString()).apply()
         }
-        getPrefs(context).edit().putString(KEY_BOOKMARKS, array.toString()).apply()
     }
 
     fun addBookmark(context: Context, url: String, title: String): Boolean {
@@ -249,16 +289,23 @@ object BrowserPreferences {
         if (current.size > MAX_HISTORY_ITEMS) {
             current.subList(MAX_HISTORY_ITEMS, current.size).clear()
         }
-        val array = JSONArray()
-        current.forEach { array.put(it.toJson()) }
-        getPrefs(context).edit().putString(KEY_HISTORY, array.toString()).apply()
+        val snapshot = current.toList()
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            val array = JSONArray()
+            snapshot.forEach { array.put(it.toJson()) }
+            getPrefs(appCtx).edit().putString(KEY_HISTORY, array.toString()).apply()
+        }
     }
 
     fun removeHistoryItem(context: Context, id: String) {
         val current = getHistory(context).filterNot { it.id == id }
-        val array = JSONArray()
-        current.forEach { array.put(it.toJson()) }
-        getPrefs(context).edit().putString(KEY_HISTORY, array.toString()).apply()
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            val array = JSONArray()
+            current.forEach { array.put(it.toJson()) }
+            getPrefs(appCtx).edit().putString(KEY_HISTORY, array.toString()).apply()
+        }
     }
 
     fun clearHistory(context: Context) {
@@ -289,9 +336,13 @@ object BrowserPreferences {
     }
 
     fun saveTabs(context: Context, tabs: List<TabSession>) {
-        val array = JSONArray()
-        tabs.forEach { array.put(it.toJson()) }
-        getPrefs(context).edit().putString(KEY_TABS, array.toString()).apply()
+        val snapshot = tabs.toList()
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            val array = JSONArray()
+            snapshot.forEach { array.put(it.toJson()) }
+            getPrefs(appCtx).edit().putString(KEY_TABS, array.toString()).apply()
+        }
     }
 
     fun addTab(context: Context, url: String, title: String): TabSession {

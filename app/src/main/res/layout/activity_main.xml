@@ -202,56 +202,45 @@
                         android:src="@drawable/ic_ref_search"
                         app:tint="@color/icon_default"
                         android:nextFocusLeft="@+id/btnNavPillTabs"
-                        android:nextFocusRight="@+id/btnTileShield"
+                        android:nextFocusRight="@+id/btnTileSettings"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
-                    <!-- Privacy Shield Button -->
+                    <!-- Consolidated Settings Button (Ad Shield, Pointer, Storage & Cache) -->
                     <ImageButton
-                        android:id="@+id/btnTileShield"
+                        android:id="@+id/btnTileSettings"
                         android:layout_width="34dp"
                         android:layout_height="34dp"
                         android:layout_marginStart="8dp"
                         android:background="@drawable/bg_circle_icon_button"
-                        android:contentDescription="Toggle Ad Shield"
+                        android:clickable="true"
+                        android:contentDescription="Settings"
                         android:focusable="true"
                         android:padding="8dp"
-                        android:src="@drawable/ic_ref_shield"
+                        android:src="@android:drawable/ic_menu_preferences"
                         app:tint="@color/icon_default"
                         android:nextFocusLeft="@+id/btnTopSearch"
-                        android:nextFocusRight="@+id/btnTilePointer"
-                        android:nextFocusDown="@+id/btnHeroResume" />
-
-                    <!-- Cursor Mode Button -->
-                    <ImageButton
-                        android:id="@+id/btnTilePointer"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/bg_circle_icon_button"
-                        android:contentDescription="Virtual Pointer Mode"
-                        android:focusable="true"
-                        android:padding="8dp"
-                        android:src="@drawable/ic_ref_pointer"
-                        app:tint="@color/icon_default"
-                        android:nextFocusLeft="@+id/btnTileShield"
-                        android:nextFocusRight="@+id/btnTileCache"
-                        android:nextFocusDown="@+id/btnHeroResume" />
-
-                    <!-- Storage & Cache Manager Button -->
-                    <ImageButton
-                        android:id="@+id/btnTileCache"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/bg_circle_icon_button"
-                        android:contentDescription="Storage and Cache"
-                        android:focusable="true"
-                        android:padding="8dp"
-                        android:src="@android:drawable/ic_menu_delete"
-                        app:tint="@color/icon_default"
-                        android:nextFocusLeft="@+id/btnTilePointer"
                         android:nextFocusRight="@+id/btnHomeUpdate"
                         android:nextFocusDown="@+id/btnHeroResume" />
+
+                    <!-- Hidden legacy action buttons (consolidated into btnTileSettings) -->
+                    <ImageButton
+                        android:id="@+id/btnTileShield"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:visibility="gone"
+                        tools:ignore="ContentDescription" />
+                    <ImageButton
+                        android:id="@+id/btnTilePointer"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:visibility="gone"
+                        tools:ignore="ContentDescription" />
+                    <ImageButton
+                        android:id="@+id/btnTileCache"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:visibility="gone"
+                        tools:ignore="ContentDescription" />
 
                     <!-- In-App GitHub Update Pill (hidden unless newer release exists) -->
                     <Button
@@ -1513,18 +1502,10 @@
 
             <ImageButton
                 android:id="@+id/btnNavDesktop"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:padding="8dp"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/bg_nav_btn_selector"
-                android:contentDescription="Toggle Desktop Browser Mode"
-                android:focusable="true"
-                android:nextFocusLeft="@+id/btnNavPointer"
-                android:nextFocusRight="@+id/btnNavFullscreen"
-                android:nextFocusDown="@+id/activeWebView"
-                android:src="@drawable/ic_nav_desktop"
-                app:tint="@color/icon_default" />
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone"
+                tools:ignore="ContentDescription" />
 
             <!-- Fullscreen Toggle Action -->
             <ImageButton
@@ -1536,10 +1517,26 @@
                 android:background="@drawable/bg_nav_btn_selector"
                 android:contentDescription="Toggle Fullscreen Video"
                 android:focusable="true"
-                android:nextFocusLeft="@+id/btnNavDesktop"
-                android:nextFocusRight="@+id/btnNavZoomOut"
+                android:nextFocusLeft="@+id/btnNavPointer"
+                android:nextFocusRight="@+id/btnNavMore"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_nav_fullscreen"
+                app:tint="@color/icon_default" />
+
+            <!-- More / Settings Dropdown Button -->
+            <ImageButton
+                android:id="@+id/btnNavMore"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:padding="8dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_nav_btn_selector"
+                android:contentDescription="More Options"
+                android:focusable="true"
+                android:clickable="true"
+                android:nextFocusLeft="@+id/btnNavFullscreen"
+                android:nextFocusDown="@+id/activeWebView"
+                android:src="@android:drawable/ic_menu_preferences"
                 app:tint="@color/icon_default" />
 
             <!-- Zoom Controls -->

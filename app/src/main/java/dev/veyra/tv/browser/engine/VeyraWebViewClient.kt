@@ -205,6 +205,25 @@ class VeyraWebViewClient(
                     return null
                 }
 
+                // Fast-path bypass for live HLS/DASH streaming chunks when not an ad-stitching host
+                val isAdStitchHost = requestHost.contains("doubleclick.net") ||
+                    requestHost.contains("googlesyndication.com") ||
+                    requestHost.contains("googleadservices.com") ||
+                    requestHost.contains("pubads") ||
+                    requestHost.contains("hesads")
+                if (!isAdStitchHost) {
+                    val qIdx = url.indexOf('?')
+                    val pathPart = if (qIdx > 0) url.substring(0, qIdx) else url
+                    if (pathPart.endsWith(".m4s", ignoreCase = true) ||
+                        pathPart.endsWith(".ts", ignoreCase = true) ||
+                        pathPart.endsWith(".mpd", ignoreCase = true) ||
+                        pathPart.endsWith(".m3u8", ignoreCase = true) ||
+                        pathPart.endsWith(".aac", ignoreCase = true)
+                    ) {
+                        return null
+                    }
+                }
+
                 // Intercept network ads, surrogates, and tracking requests using filter engine
                 val blockedResponse = ContentBlocker.shouldIntercept(view, request, currentMainUrl)
                 if (blockedResponse != null) {

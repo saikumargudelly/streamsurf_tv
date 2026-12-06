@@ -71,6 +71,24 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pointerController: VirtualPointerController
     private val handler = Handler(Looper.getMainLooper())
     private var isNavToolbarVisible: Boolean = true
+    private var isPageLoading: Boolean = false
+    private var isMoreDropdownOpen: Boolean = false
+    private val toolbarAutoHideRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && binding.browserContainer.visibility == View.VISIBLE) {
+            if (!isMoreDropdownOpen && !binding.tvCurrentUrl.hasFocus()) {
+                hideNavToolbar()
+            } else {
+                scheduleToolbarAutoHide()
+            }
+        }
+    }
+
+    private fun scheduleToolbarAutoHide() {
+        handler.removeCallbacks(toolbarAutoHideRunnable)
+        if (binding.browserContainer.visibility == View.VISIBLE) {
+            handler.postDelayed(toolbarAutoHideRunnable, 5_000L)
+        }
+    }
     private var tvContentNavDepth: Int = 0
     private var consumedActionDownKey: Int = KeyEvent.KEYCODE_UNKNOWN
     private var pendingReleaseUpdate: GitHubUpdateChecker.ReleaseInfo? = null
@@ -101,9 +119,11 @@ class MainActivity : AppCompatActivity() {
             .alpha(1f)
             .setDuration(180L)
             .start()
+        scheduleToolbarAutoHide()
     }
 
     fun hideNavToolbar() {
+        handler.removeCallbacks(toolbarAutoHideRunnable)
         isNavToolbarVisible = false
         tvContentNavDepth = 0
         binding.navToolbar.animate().cancel()
@@ -135,6 +155,7 @@ class MainActivity : AppCompatActivity() {
         // Browser starts on Home screen, keep WebView paused initially unless intent immediately loads URL
         if (intent?.action != Intent.ACTION_VIEW) {
             controller.onPause()
+        controller.setRendererActive(false)
         }
         handleIncomingIntent(intent)
 
@@ -145,6 +166,7 @@ class MainActivity : AppCompatActivity() {
                     showHomeScreen()
                 } else if (binding.browserContainer.visibility != View.VISIBLE) {
                     controller.onPause()
+        controller.setRendererActive(false)
                 }
             }
             try {
@@ -217,6 +239,7 @@ class MainActivity : AppCompatActivity() {
                     showHomeScreen()
                 } else if (binding.browserContainer.visibility != View.VISIBLE) {
                     controller.onPause()
+        controller.setRendererActive(false)
                 }
             }
             try {
@@ -306,10 +329,12 @@ class MainActivity : AppCompatActivity() {
             onFullscreenStateChanged = { isFullscreen ->
                 if (isFullscreen) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    requestPlaybackAudioFocus()
                     binding.tvCursorView.visibility = View.GONE
                     hideNavToolbar()
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    abandonPlaybackAudioFocus()
                     val inTv = isTvAppUrl(controller.webView?.url ?: "")
                     if (!inTv) {
                         showNavToolbar()
@@ -384,6 +409,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupHomeActions() {
+        binding.btnTileSettings.setOnClickListener {
+            showHomeSettingsDialog()
+        }
         binding.btnTileCache.setOnClickListener {
             showCacheManagerDialog()
         }
@@ -738,8 +766,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnNavReload.setOnClickListener {
-            controller.reload()
-            Toast.makeText(this, "Page reloaded", Toast.LENGTH_SHORT).show()
+            if (isPageLoading) {
+                controller.webView?.stopLoading()
+                isPageLoading = false
+                binding.btnNavReload.setImageResource(R.drawable.ic_nav_reload)
+            } else {
+                controller.reload()
+                Toast.makeText(this, "Page reloaded", Toast.LENGTH_SHORT).show()
+            }
         }
 
         binding.btnNavHome.setOnClickListener {
@@ -798,6 +832,18 @@ class MainActivity : AppCompatActivity() {
         binding.btnNavQrLogin.setOnClickListener {
             handleQrLoginAction()
         }
+        binding.btnNavMore.setOnClickListener {
+            showBrowserMoreDropdown()
+        }
+        listOf(
+            binding.btnNavZoomOut,
+            binding.tvNavZoomLevel,
+            binding.btnNavZoomIn,
+            binding.btnNavVolumeDown,
+            binding.btnNavVolumeUp,
+            binding.btnNavShield,
+            binding.btnNavQrLogin
+        ).forEach { it.visibility = View.GONE }
 
         // Bookmark Button Action
         binding.btnNavBookmark.setOnClickListener {
@@ -961,6 +1007,17 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val resolved = UrlHandler.resolveInput(url)
+        val targetHost = UrlHandler.extractHost(resolved)
+        ContentBlocker.isEnabled = BrowserPreferences.getDomainShieldEnabled(
+            this, targetHost, BrowserPreferences.isContentBlockerEnabled(this)
+        )
+        if (!isTvAppUrl(resolved)) {
+            val domainDesktop = BrowserPreferences.getDomainDesktopMode(
+                this, targetHost, BrowserPreferences.isDesktopMode(this)
+            )
+            controller.webView?.settings?.userAgentString =
+                if (domainDesktop) SecurityPolicy.DESKTOP_USER_AGENT else null
+        }
         binding.homeContainer.visibility = View.GONE
         binding.browserContainer.visibility = View.VISIBLE
         binding.tvCurrentUrl.text = resolved
@@ -1032,6 +1089,7 @@ class MainActivity : AppCompatActivity() {
         binding.homeContainer.visibility = View.VISIBLE
         showHomePage()
         controller.onPause()
+        controller.setRendererActive(false)
         updateShieldStatusUI(ContentBlocker.isEnabled)
         updatePointerStatusUI(pointerController.isPointerModeActive)
         updateHeroCard()
@@ -1339,7 +1397,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateToolbarNavigationState() {
         binding.btnNavBack.alpha = if (controller.canGoBack()) 1.0f else 0.5f
-        binding.btnNavForward.alpha = if (controller.canGoForward()) 1.0f else 0.5f
+        val canForward = controller.canGoForward()
+        binding.btnNavForward.visibility = if (canForward) View.VISIBLE else View.GONE
+        binding.btnNavForward.alpha = if (canForward) 1.0f else 0.5f
     }
 
 
@@ -1624,6 +1684,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Page stopped responding due to system memory or decoder limits.", Toast.LENGTH_LONG).show()
             }
         } else if (binding.browserContainer.visibility == View.VISIBLE) {
+            controller.setRendererActive(true)
             controller.onResume()
         }
     }
@@ -1633,10 +1694,13 @@ class MainActivity : AppCompatActivity() {
         isActivityResumed = false
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         controller.onPause()
+        controller.setRendererActive(false)
     }
 
     override fun onStop() {
         super.onStop()
+        abandonPlaybackAudioFocus()
+        controller.setRendererActive(false)
         controller.webView?.onPause()
         controller.webView?.pauseTimers()
         SecurityPolicy.flushCookies()
@@ -1650,6 +1714,7 @@ class MainActivity : AppCompatActivity() {
                 // Ensure controller timers/state are paused if browserContainer was hidden.
                 if (binding.browserContainer.visibility != View.VISIBLE) {
                     controller.onPause()
+        controller.setRendererActive(false)
                 }
             }
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
@@ -1675,6 +1740,144 @@ class MainActivity : AppCompatActivity() {
         zoomOverlayRunnable = null
         pointerController.destroy()
         controller.destroyWebView()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun requestPlaybackAudioFocus() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+        } catch (_: Throwable) {}
+    }
+
+    @Suppress("DEPRECATION")
+    private fun abandonPlaybackAudioFocus() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            am.abandonAudioFocus(null)
+        } catch (_: Throwable) {}
+    }
+
+    private fun showDropdownPopup(anchor: View, items: List<Pair<String, () -> Unit>>) {
+        val density = resources.displayMetrics.density
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 16, 16, 16)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#181A22"))
+                cornerRadius = 20f
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#2E3344"))
+            }
+        }
+
+        var popupRef: android.widget.PopupWindow? = null
+        val rowViews = mutableListOf<TextView>()
+
+        for ((label, action) in items) {
+            val row = TextView(this).apply {
+                id = View.generateViewId()
+                text = label
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                setPadding(24, 16, 24, 16)
+                isFocusable = true
+                isClickable = true
+                setBackgroundResource(R.drawable.bg_nav_pill_selector)
+                setOnClickListener {
+                    popupRef?.dismiss()
+                    action()
+                }
+                setOnKeyListener { _, keyCode, event ->
+                    if (event.action == KeyEvent.ACTION_DOWN &&
+                        (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+                    ) {
+                        true // Consume horizontal D-pad so focus never leaks to WebView underneath
+                    } else {
+                        false
+                    }
+                }
+            }
+            rowViews.add(row)
+            card.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 6 })
+        }
+
+        if (rowViews.size > 1) {
+            rowViews.first().nextFocusUpId = rowViews.last().id
+            rowViews.last().nextFocusDownId = rowViews.first().id
+            for (i in rowViews.indices) {
+                if (i > 0) rowViews[i].nextFocusUpId = rowViews[i - 1].id
+                if (i < rowViews.lastIndex) rowViews[i].nextFocusDownId = rowViews[i + 1].id
+            }
+        }
+
+        val popup = android.widget.PopupWindow(
+            card,
+            (290 * density).toInt(),
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            true
+        ).apply {
+            elevation = 8f * density
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            isOutsideTouchable = true
+            setOnDismissListener {
+                isMoreDropdownOpen = false
+                scheduleToolbarAutoHide()
+            }
+        }
+        popupRef = popup
+        isMoreDropdownOpen = true
+        handler.removeCallbacks(toolbarAutoHideRunnable)
+        popup.showAsDropDown(anchor, (-220 * density).toInt(), 12)
+        rowViews.firstOrNull()?.requestFocus()
+    }
+
+    private fun showBrowserMoreDropdown() {
+        val host = UrlHandler.extractHost(controller.webView?.url ?: "")
+        val desktopState = if (controller.isDesktopMode) "ON" else "OFF"
+        val shieldState = if (ContentBlocker.isEnabled) "ON" else "OFF"
+        val zoomPercent = controller.currentZoomPercent
+        val tabCount = BrowserPreferences.getTabs(this).size
+        val cacheSize = CacheManager.formatSize(CacheManager.measureTotalCacheBytes(this))
+
+        showDropdownPopup(
+            binding.btnNavMore,
+            listOf(
+                "Open Tabs ($tabCount)" to {
+                    showHomeScreen()
+                    showTabsPage()
+                },
+                "Desktop Mode: $desktopState" to {
+                    binding.btnNavDesktop.performClick()
+                    BrowserPreferences.setDomainDesktopMode(this, host, controller.isDesktopMode)
+                },
+                "Ad & Tracker Shield: $shieldState" to {
+                    binding.btnNavShield.performClick()
+                    BrowserPreferences.setDomainShieldEnabled(this, host, ContentBlocker.isEnabled)
+                },
+                "Zoom In ($zoomPercent%)" to { binding.btnNavZoomIn.performClick() },
+                "Zoom Out ($zoomPercent%)" to { binding.btnNavZoomOut.performClick() },
+                "TV QR / Code Sign-In" to { binding.btnNavQrLogin.performClick() },
+                "Storage & Cache ($cacheSize)" to { showCacheManagerDialog() }
+            )
+        )
+    }
+
+    private fun showHomeSettingsDialog() {
+        val shieldState = if (ContentBlocker.isEnabled) "ON" else "OFF"
+        val pointerState = if (pointerController.isPointerModeActive) "ON" else "OFF"
+        val cacheSize = CacheManager.formatSize(CacheManager.measureTotalCacheBytes(this))
+
+        showDropdownPopup(
+            binding.btnTileSettings,
+            listOf(
+                "Ad & Tracker Shield: $shieldState" to { binding.btnTileShield.performClick() },
+                "Virtual Pointer Mode: $pointerState" to { binding.btnTilePointer.performClick() },
+                "Storage & Cache ($cacheSize)" to { showCacheManagerDialog() }
+            )
+        )
     }
 
     private fun showCacheManagerDialog() {

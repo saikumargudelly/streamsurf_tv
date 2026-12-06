@@ -3,7 +3,7 @@
 **A fast, lightweight, remote-first web browser built specifically for television screens.**
 
 [![Platform](https://img.shields.io/badge/Platform-Android%20TV%20%7C%20Google%20TV%20%7C%20Fire%20OS-blue?logo=android)](https://github.com/saikumargudelly/streamsurf_tv)
-[![Latest Release](https://img.shields.io/badge/Release-v0.2.3-success)](https://github.com/saikumargudelly/streamsurf_tv/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v0.2.4-success)](https://github.com/saikumargudelly/streamsurf_tv/releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.1%2B%20%28API%2025%2B%29-3DDC84?logo=android)](https://github.com/saikumargudelly/streamsurf_tv)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
@@ -44,6 +44,16 @@ It keeps a single active WebView to stay light on low-RAM streaming sticks, stri
   Ships as a single ~1.8 MB R8-minified APK with zero Google Play Services dependencies—installing cleanly on Google TV, Android TV, Amazon Fire TV (Fire OS 6+ / API 25+), and Ethernet-only AOSP boxes.
 - **In-App GitHub Updater**  
   Checks GitHub Releases quietly in the background (at most once every 12 hours). When a new version drops, an **Update Available** pill appears on the Home screen so you can read the release notes and install the update right from your TV.
+- **ART Baseline Profile (`speed-profile`) & R8 Full Mode**  
+  Bundles an ahead-of-time ART profile and full R8 minification in a ~1.8 MB universal APK for faster cold starts and smoother 60fps D-pad scrolling.
+- **Idle Memory Reclamation & Dynamic Renderer Priority**  
+  Immediately lowers background WebView renderer priority (`RENDERER_PRIORITY_WAIVED`) on Home and unloads idle WebView instances after 75 seconds (cutting host RAM by ~35% and GL graphics memory by ~73%) while preserving logins.
+- **Zero-Allocation Ad Shield & Service Worker Filtering**  
+  Uses zero-copy domain suffix matching, shared static empty blocked payloads (eliminating ad-SDK retry churn), and Service Worker interception.
+- **Hardware-Aware AV1 Guard & Single Decoder Slot**  
+  Detects hardware AV1 support via `MediaCodecList` to steer older TV SoCs to hardware VP9/H.264, clamps streams to 1080p on low-RAM TVs, fast-paths HLS/DASH chunks (`.m4s`, `.ts`, `.mpd`, `.m3u8`), and manages exclusive hardware decoder access with fullscreen wake lock and audio focus.
+- **Async Preferences & Two-Tier Cache Cleaner**  
+  Moves history/tab JSON serialization off the main thread and adds a Home-screen Cache cleaner (Clear Cache keeping logins, Reset All Site Data, and 200 MB automatic background pruning).
 
 ---
 

@@ -31,6 +31,13 @@ class VeyraApplication : Application() {
             Log.e(TAG, "Error initializing ContentBlocker: ${t.message}", t)
         }
 
+        // 2b. Warm up BrowserPreferences SharedPreferences XML off the main thread
+        Thread({
+            try {
+                dev.veyra.tv.browser.storage.BrowserPreferences.warmUp(this)
+            } catch (_: Throwable) {}
+        }, "VeyraPrefsWarmup").apply { isDaemon = true }.start()
+
         // 3. Ensure WebView uses native Chromium networking and system DNS directly
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {

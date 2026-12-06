@@ -392,6 +392,17 @@ class VeyraWebViewController(
     private val parkHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var parkPauseFallbackRunnable: Runnable? = null
 
+    fun setRendererActive(active: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            try {
+                webView?.setRendererPriorityPolicy(
+                    if (active) WebView.RENDERER_PRIORITY_IMPORTANT else WebView.RENDERER_PRIORITY_WAIVED,
+                    !active
+                )
+            } catch (_: Throwable) {}
+        }
+    }
+
     fun cancelIdleParking() {
         isIdleParkingInProgress = false
         parkPauseFallbackRunnable?.let { parkHandler.removeCallbacks(it) }

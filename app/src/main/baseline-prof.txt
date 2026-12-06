@@ -1,0 +1,11 @@
+Ldev/veyra/tv/browser/VeyraApplication;
+Ldev/veyra/tv/browser/ui/**;
+Ldev/veyra/tv/browser/engine/**;
+Ldev/veyra/tv/browser/filter/**;
+Ldev/veyra/tv/browser/storage/**;
+Ldev/veyra/tv/browser/security/**;
+Ldev/veyra/tv/browser/webview/**;
+Ldev/veyra/tv/browser/adblock/**;
+Ldev/veyra/tv/browser/prefs/**;
+Ldev/veyra/tv/browser/cache/**;
+Landroidx/webkit/**;

@@ -495,14 +495,23 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         if (documentUrl.isNullOrBlank()) return true
         val docHost = ContentBlocker.extractHostFromUrl(documentUrl) ?: return true
         if (requestHost.equals(docHost, ignoreCase = true)) return false
-        val reqParts = requestHost.split('.').filter { it.isNotEmpty() }
-        val docParts = docHost.split('.').filter { it.isNotEmpty() }
-        if (reqParts.size >= 2 && docParts.size >= 2) {
-            val reqRoot = reqParts.takeLast(2).joinToString(".")
-            val docRoot = docParts.takeLast(2).joinToString(".")
-            if (reqRoot.equals(docRoot, ignoreCase = true)) return false
+        val reqStart = rootDomainStartIndex(requestHost)
+        val docStart = rootDomainStartIndex(docHost)
+        val reqLen = requestHost.length - reqStart
+        val docLen = docHost.length - docStart
+        if (reqLen == docLen && reqLen > 0 &&
+            requestHost.regionMatches(reqStart, docHost, docStart, reqLen, ignoreCase = true)
+        ) {
+            return false
         }
         return true
+    }
+
+    private fun rootDomainStartIndex(host: String): Int {
+        val lastDot = host.lastIndexOf('.')
+        if (lastDot <= 0) return 0
+        val secondLastDot = host.lastIndexOf('.', lastDot - 1)
+        return if (secondLastDot >= 0) secondLastDot + 1 else 0
     }
 
     private fun matchesUrlRules(url: String): Boolean {

@@ -72,6 +72,12 @@ object ContentBlocker : AdBlockingEngine {
     // Thread-safe allowlist of hostnames exempted from filtering
     private val allowlist = ConcurrentHashMap.newKeySet<String>()
 
+    // Shared static blocked-response payloads (zero-GC churn)
+    private val EMPTY_BYTES = ByteArray(0)
+    private val BLOCKED_JS_BYTES = "/* blocked */".toByteArray(Charsets.UTF_8)
+    private val BLOCKED_JSON_BYTES = "{}".toByteArray(Charsets.UTF_8)
+    private val BLOCKED_CSS_BYTES = "/* blocked */".toByteArray(Charsets.UTF_8)
+
     // 1x1 transparent GIF bytes for image ad replacement
     private val EMPTY_GIF_BYTES = byteArrayOf(
         0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00,
@@ -436,14 +442,16 @@ object ContentBlocker : AdBlockingEngine {
     fun createEmptyBytesResponse(
         mimeType: String,
         bytes: ByteArray,
-        requestOrigin: String? = null
+        requestOrigin: String? = null,
+        statusCode: Int = 200,
+        reasonPhrase: String = "OK"
     ): WebResourceResponse {
         val headers = buildResponseHeaders(mimeType, requestOrigin)
         return WebResourceResponse(
             mimeType,
             null,
-            200,
-            "OK",
+            statusCode,
+            reasonPhrase,
             headers,
             ByteArrayInputStream(bytes)
         )
@@ -601,17 +609,19 @@ object ContentBlocker : AdBlockingEngine {
             host == "conviva.com" || host.endsWith(".conviva.com")
         val isAssetExtension = path.endsWith(".js") || path.endsWith(".css") || path.endsWith(".gif")
         if (isHotstarGroupHost && !isAssetExtension) {
-            return createEmptyResponse("application/json", 200, "{}", requestOrigin)
+            return createEmptyBytesResponse("application/json", BLOCKED_JSON_BYTES, requestOrigin)
         }
 
         val statusCode = getSynthesizedResponseStatusCode(url, method)
         if (statusCode == 204) {
-            return createBlockedResponse(requestOrigin)
+            return createEmptyBytesResponse("text/plain", EMPTY_BYTES, requestOrigin, statusCode = 204, reasonPhrase = "No Content")
         }
 
         val mimeType = getSynthesizedResponseMimeType(url, method)
         return when (mimeType) {
-            "application/javascript" -> createEmptyResponse("application/javascript", 200, "/* blocked by veyra */", requestOrigin)
+            "application/javascript" -> createEmptyBytesResponse("application/javascript", BLOCKED_JS_BYTES, requestOrigin)
+            "text/css" -> createEmptyBytesResponse("text/css", BLOCKED_CSS_BYTES, requestOrigin)
+            "application/json" -> createEmptyBytesResponse("application/json", BLOCKED_JSON_BYTES, requestOrigin)
             "image/gif" -> createEmptyImageResponse(requestOrigin)
             "text/css" -> createEmptyResponse("text/css", 200, "", requestOrigin)
             "application/json" -> createEmptyResponse("application/json", 200, "{}", requestOrigin)

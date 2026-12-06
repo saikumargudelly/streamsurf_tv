@@ -2,6 +2,7 @@ package dev.veyra.tv.browser.security
 
 import android.app.ActivityManager
 import android.content.Context
+import android.media.MediaCodecList
 import android.os.Build
 import android.view.View
 import android.webkit.CookieManager
@@ -1188,6 +1189,26 @@ object SecurityPolicy {
             try {
                 WebViewCompat.addDocumentStartJavaScript(
                     webView,
+                    SINGLE_DECODER_SLOT_SCRIPT.trimIndent(),
+                    setOf("*")
+                )
+            } catch (t: Throwable) {
+                android.util.Log.w("SecurityPolicy", "Failed to register single decoder slot script: ${t.message}")
+            }
+            if (!hasHardwareAv1Decoder() || isLowRamDevice(webView.context)) {
+                try {
+                    WebViewCompat.addDocumentStartJavaScript(
+                        webView,
+                        AV1_CODEC_GUARD_SCRIPT.trimIndent(),
+                        setOf("*")
+                    )
+                } catch (t: Throwable) {
+                    android.util.Log.w("SecurityPolicy", "Failed to register AV1 codec guard: ${t.message}")
+                }
+            }
+            try {
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
                     DESKTOP_INJECTION_SCRIPT.trimIndent(),
                     setOf("*")
                 )
@@ -1249,6 +1270,82 @@ object SecurityPolicy {
      * and performs disk I/O. It should only be invoked on lifecycle transitions (such as onPause),
      * never on high-frequency rendering or navigation callbacks.
      */
+    private const val AV1_CODEC_GUARD_SCRIPT = """
+        (function() {
+            try {
+                if (window.__veyraCodecGuard) return;
+                window.__veyraCodecGuard = true;
+                var isAv1 = function(type) {
+                    return typeof type === 'string' && /av01|av1/i.test(type);
+                };
+                if (window.MediaSource && typeof MediaSource.isTypeSupported === 'function') {
+                    var origIsTypeSupported = MediaSource.isTypeSupported.bind(MediaSource);
+                    MediaSource.isTypeSupported = function(type) {
+                        if (isAv1(type)) return false;
+                        return origIsTypeSupported(type);
+                    };
+                }
+                if (navigator.mediaCapabilities && typeof navigator.mediaCapabilities.decodingInfo === 'function') {
+                    var origDecodingInfo = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
+                    navigator.mediaCapabilities.decodingInfo = function(config) {
+                        var contentType = config && config.video && config.video.contentType;
+                        if (isAv1(contentType)) {
+                            return Promise.resolve({ supported: false, smooth: false, powerEfficient: false });
+                        }
+                        return origDecodingInfo(config);
+                    };
+                }
+            } catch(e) {}
+        })();
+    """
+
+    private const val SINGLE_DECODER_SLOT_SCRIPT = """
+        (function() {
+            try {
+                if (window.__veyraSingleDecoderSlot) return;
+                window.__veyraSingleDecoderSlot = true;
+                document.addEventListener('play', function(e) {
+                    var target = e && e.target;
+                    if (!target || target.tagName !== 'VIDEO') return;
+                    var videos = document.querySelectorAll('video');
+                    for (var i = 0; i < videos.length; i++) {
+                        var other = videos[i];
+                        if (other !== target) {
+                            try {
+                                other.pause();
+                                other.removeAttribute('src');
+                                other.load();
+                            } catch(err) {}
+                        }
+                    }
+                }, true);
+            } catch(e) {}
+        })();
+    """
+
+    private fun isLowRamDevice(context: Context): Boolean {
+        val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        return am?.isLowRamDevice == true
+    }
+
+    private fun hasHardwareAv1Decoder(): Boolean {
+        return try {
+            val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            for (info in infos) {
+                if (info.isEncoder) continue
+                val name = info.name.lowercase()
+                if (name.startsWith("omx.google.") || name.startsWith("c2.android.")) continue
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.isSoftwareOnly) continue
+                if (info.supportedTypes.any { it.equals("video/av01", ignoreCase = true) }) {
+                    return true
+                }
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private const val CAP_1080P_DPR_SCRIPT = """
         (function() {
             try {
