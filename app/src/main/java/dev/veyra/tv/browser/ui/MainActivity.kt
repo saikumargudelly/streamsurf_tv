@@ -891,8 +891,8 @@ class MainActivity : AppCompatActivity() {
                 loadWebPage("https://www.youtube.com/tv")
             }
             currentUrl.contains("amazon.") || currentUrl.contains("primevideo.") -> {
-                Toast.makeText(this, "Loading Prime Video TV Code Sign-In...", Toast.LENGTH_LONG).show()
-                loadWebPage("https://www.primevideo.com/mytv")
+                Toast.makeText(this, "Loading Prime Video Sign-In...", Toast.LENGTH_LONG).show()
+                loadWebPage("https://www.primevideo.com/signin")
             }
             currentUrl.contains("hotstar.") -> {
                 Toast.makeText(this, "Loading Hotstar QR Sign-In...", Toast.LENGTH_LONG).show()
@@ -910,7 +910,7 @@ class MainActivity : AppCompatActivity() {
                 // Show Quick Activation Chooser Dialog
                 val options = arrayOf(
                     "YouTube TV (Scan QR Code)",
-                    "Amazon Prime Video (mytv Code)",
+                    "Amazon Prime Video (Sign-In)",
                     "Hotstar (Scan QR with Mobile App)",
                     "Disney+ (8-Digit Code)",
                     "Netflix TV (TV Code)"
@@ -920,7 +920,7 @@ class MainActivity : AppCompatActivity() {
                     .setItems(options) { _, which ->
                         when (which) {
                             0 -> loadWebPage("https://www.youtube.com/tv")
-                            1 -> loadWebPage("https://www.primevideo.com/mytv")
+                            1 -> loadWebPage("https://www.primevideo.com/signin")
                             2 -> loadWebPage("https://www.hotstar.com/in/subscribe/sign-in")
                             3 -> loadWebPage("https://www.disneyplus.com/begin")
                             4 -> loadWebPage("https://www.netflix.com/tv8")
