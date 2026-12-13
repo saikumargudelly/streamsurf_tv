@@ -44,6 +44,7 @@ import dev.veyra.tv.browser.engine.VeyraWebChromeClient
 import dev.veyra.tv.browser.engine.VeyraWebViewClient
 import dev.veyra.tv.browser.engine.VeyraWebViewController
 import dev.veyra.tv.browser.filter.ContentBlocker
+import dev.veyra.tv.browser.navigation.NetworkMonitor
 import dev.veyra.tv.browser.navigation.UrlHandler
 import dev.veyra.tv.browser.security.SecurityPolicy
 import dev.veyra.tv.browser.storage.Bookmark
@@ -70,6 +71,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webChromeClient: VeyraWebChromeClient
     private lateinit var webViewClient: VeyraWebViewClient
     private lateinit var pointerController: VirtualPointerController
+    private lateinit var networkMonitor: NetworkMonitor
+    private var networkBannerAutoHideRunnable: Runnable? = null
     private val handler = Handler(Looper.getMainLooper())
     private var isNavToolbarVisible: Boolean = true
     private var isPageLoading: Boolean = false
@@ -146,6 +149,9 @@ class MainActivity : AppCompatActivity() {
 
         setupController()
         setupPointerController()
+        networkMonitor = NetworkMonitor(this) { isOnline ->
+            handleNetworkStateChanged(isOnline)
+        }
         setupHomeActions()
         setupToolbarActions()
 
@@ -333,10 +339,12 @@ class MainActivity : AppCompatActivity() {
 
         webViewClient = VeyraWebViewClient(
             onPageStartedCallback = { url ->
+                setPageLoadingState(true)
                 binding.tvCurrentUrl.text = url
                 updateBookmarkButtonState(url)
             },
             onPageFinishedCallback = { url ->
+                setPageLoadingState(false)
                 if (url != "about:blank") {
                     binding.tvCurrentUrl.text = url
                     updateToolbarNavigationState()
@@ -346,9 +354,11 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onSslErrorCallback = { url, error ->
+                setPageLoadingState(false)
                 showSslWarningDialog(url, error)
             },
             onRendererCrashCallback = { didCrash ->
+                setPageLoadingState(false)
                 controller.clearDeadWebViewReference()
                 if (!isActivityResumed) {
                     pendingRendererRecovery = true
@@ -365,6 +375,9 @@ class MainActivity : AppCompatActivity() {
             onHistoryUpdatedCallback = { url ->
                 updateToolbarNavigationState()
                 updateLastVisited(url, controller.webView?.title)
+            },
+            onPageErrorCallback = {
+                setPageLoadingState(false)
             }
         )
 
@@ -736,8 +749,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnNavReload.setOnClickListener {
             if (isPageLoading) {
                 controller.webView?.stopLoading()
-                isPageLoading = false
-                binding.btnNavReload.setImageResource(R.drawable.ic_nav_reload)
+                setPageLoadingState(false)
             } else {
                 controller.reload()
                 Toast.makeText(this, "Page reloaded", Toast.LENGTH_SHORT).show()
@@ -1040,6 +1052,7 @@ class MainActivity : AppCompatActivity() {
         controller.setRendererActive(true)
         controller.onResume()
         if (controller.webView?.url != resolved) {
+            setPageLoadingState(true)
             controller.loadUrl(resolved)
         }
 
@@ -1462,6 +1475,15 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun setPageLoadingState(loading: Boolean) {
+        isPageLoading = loading
+        binding.btnNavReload.setImageResource(
+            if (loading) R.drawable.ic_clear else R.drawable.ic_nav_reload
+        )
+        binding.btnNavReload.contentDescription =
+            if (loading) "Stop loading" else getString(R.string.nav_reload)
+    }
+
     private fun updateToolbarNavigationState() {
         binding.btnNavBack.alpha = if (controller.canGoBack()) 1.0f else 0.5f
         val canForward = controller.canGoForward()
@@ -1469,6 +1491,99 @@ class MainActivity : AppCompatActivity() {
         binding.btnNavForward.alpha = if (canForward) 1.0f else 0.5f
     }
 
+
+    private fun handleNetworkStateChanged(isOnline: Boolean) {
+        if (isFinishing || isDestroyed) return
+        showNetworkStatusBanner(isOnline)
+        if (!isOnline) return
+
+        if (binding.browserContainer.visibility == View.VISIBLE) {
+            if (webViewClient.hasNetworkError) {
+                val wv = controller.webView
+                val failedUrl = webViewClient.lastFailedUrl
+                if (wv != null && !wv.url.isNullOrBlank() && wv.url != "about:blank") {
+                    wv.reload()
+                } else if (!failedUrl.isNullOrBlank()) {
+                    loadWebPage(failedUrl)
+                }
+            } else {
+                val resumeJs = """
+                    (function() {
+                        try {
+                            window.dispatchEvent(new Event('online'));
+                            var videos = document.querySelectorAll('video');
+                            for (var i = 0; i < videos.length; i++) {
+                                var v = videos[i];
+                                if (!v.ended && (v.paused || v.readyState < 3)) {
+                                    var p = v.play();
+                                    if (p && typeof p.catch === 'function') p.catch(function(){});
+                                }
+                            }
+                        } catch (e) {}
+                    })();
+                """.trimIndent()
+                controller.webView?.evaluateJavascript(resumeJs, null)
+            }
+        } else if (binding.homeContainer.visibility == View.VISIBLE && pendingReleaseUpdate == null) {
+            GitHubUpdateChecker.checkForUpdateOnStartup(this) { release ->
+                if (!isFinishing && !isDestroyed) {
+                    pendingReleaseUpdate = release
+                    binding.btnHomeUpdate.text = "Update Available (${release.tagName})"
+                    binding.btnHomeUpdate.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
+
+    private fun showNetworkStatusBanner(isOnline: Boolean) {
+        val banner = binding.tvNetworkStatusBanner
+        val density = resources.displayMetrics.density
+        networkBannerAutoHideRunnable?.let { banner.removeCallbacks(it) }
+
+        val bgColor = Color.parseColor(if (isOnline) "#13261E" else "#2A161B")
+        val accentColor = Color.parseColor(if (isOnline) "#4CAF50" else "#EF5350")
+        banner.background = GradientDrawable().apply {
+            setColor(bgColor)
+            cornerRadius = 999f
+            setStroke((1 * density).toInt().coerceAtLeast(1), accentColor)
+        }
+        binding.dotNetworkStatus.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(accentColor)
+        }
+        binding.tvNetworkStatusText.text = if (isOnline) {
+            "Back online • Reconnecting…"
+        } else {
+            "Offline • Waiting for connection…"
+        }
+
+        banner.animate().cancel()
+        if (banner.visibility != View.VISIBLE) {
+            banner.alpha = 0f
+            banner.translationY = -12f * density
+            banner.visibility = View.VISIBLE
+        }
+        banner.bringToFront()
+        banner.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(150L)
+            .start()
+
+        if (isOnline) {
+            val hideTask = Runnable {
+                banner.animate().cancel()
+                banner.animate()
+                    .alpha(0f)
+                    .translationY(-12f * density)
+                    .setDuration(150L)
+                    .withEndAction { banner.visibility = View.GONE }
+                    .start()
+            }
+            networkBannerAutoHideRunnable = hideTask
+            banner.postDelayed(hideTask, 2200L)
+        }
+    }
 
     private fun showSslWarningDialog(url: String, error: SslError) {
         AlertDialog.Builder(this)
@@ -1741,6 +1856,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        networkMonitor.start()
         controller.webView?.resumeTimers()
         if (binding.browserContainer.visibility == View.VISIBLE) {
             controller.onResume()
@@ -1777,6 +1893,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        networkMonitor.stop()
         abandonPlaybackAudioFocus()
         controller.setRendererActive(false)
         controller.webView?.onPause()
@@ -1814,6 +1931,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        networkMonitor.stop()
+        networkBannerAutoHideRunnable?.let { binding.tvNetworkStatusBanner.removeCallbacks(it) }
+        networkBannerAutoHideRunnable = null
         handler.removeCallbacksAndMessages(null)
         zoomOverlayRunnable?.let { binding.zoomToastOverlay.removeCallbacks(it) }
         zoomOverlayRunnable = null

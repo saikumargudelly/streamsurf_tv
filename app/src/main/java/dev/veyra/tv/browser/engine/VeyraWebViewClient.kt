@@ -5,6 +5,7 @@ import android.net.Uri
 import android.net.http.SslError
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -25,7 +26,8 @@ class VeyraWebViewClient(
     private val onSslErrorCallback: (url: String, error: SslError) -> Unit,
     private val onRendererCrashCallback: (didCrash: Boolean) -> Unit,
     private val isDesktopModeSupplier: () -> Boolean = { true },
-    private val onHistoryUpdatedCallback: ((url: String) -> Unit)? = null
+    private val onHistoryUpdatedCallback: ((url: String) -> Unit)? = null,
+    private val onPageErrorCallback: (() -> Unit)? = null
 ) : WebViewClient() {
 
     @Volatile
@@ -33,6 +35,17 @@ class VeyraWebViewClient(
 
     @Volatile
     private var isTvSession: Boolean = false
+
+    @Volatile
+    var hasNetworkError: Boolean = false
+        private set
+
+    @Volatile
+    var lastFailedUrl: String? = null
+        private set
+
+    @Volatile
+    private var errorInCurrentLoad: Boolean = false
 
     fun setCurrentMainUrl(url: String?) {
         currentMainUrl = url
@@ -163,6 +176,7 @@ class VeyraWebViewClient(
     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
         super.onPageStarted(view, url, favicon)
         if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "onPageStarted: $url")
+        errorInCurrentLoad = false
         currentMainUrl = url
         if (url?.contains("youtube.com/tv") == true) {
             isTvSession = true
@@ -338,6 +352,10 @@ class VeyraWebViewClient(
     override fun onPageFinished(view: WebView?, url: String?) {
         super.onPageFinished(view, url)
         if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "onPageFinished: $url")
+        if (!errorInCurrentLoad && url != "about:blank") {
+            hasNetworkError = false
+            lastFailedUrl = null
+        }
         if (!SecurityPolicy.documentStartScriptsRegistered) {
             if (url?.contains("youtube.com") == true) {
                 view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
@@ -354,9 +372,41 @@ class VeyraWebViewClient(
         url?.let { onHistoryUpdatedCallback?.invoke(it) }
     }
 
+    override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+        super.onReceivedError(view, request, error)
+        if (request?.isForMainFrame == true) {
+            val code = error?.errorCode ?: ERROR_UNKNOWN
+            val url = request.url?.toString()
+            android.util.Log.e("VeyraNav", "onReceivedError ($code): ${error?.description} for $url")
+            if (isRecoverableNetworkError(code)) {
+                errorInCurrentLoad = true
+                hasNetworkError = true
+                lastFailedUrl = url ?: currentMainUrl ?: view?.url
+            }
+            onPageErrorCallback?.invoke()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
     override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
         super.onReceivedError(view, errorCode, description, failingUrl)
         android.util.Log.e("VeyraNav", "onReceivedError ($errorCode): $description for $failingUrl")
+        if (failingUrl == null || failingUrl == currentMainUrl || failingUrl == view?.url) {
+            if (isRecoverableNetworkError(errorCode)) {
+                errorInCurrentLoad = true
+                hasNetworkError = true
+                lastFailedUrl = failingUrl ?: currentMainUrl ?: view?.url
+            }
+            onPageErrorCallback?.invoke()
+        }
+    }
+
+    private fun isRecoverableNetworkError(errorCode: Int): Boolean {
+        return errorCode == ERROR_HOST_LOOKUP ||
+            errorCode == ERROR_CONNECT ||
+            errorCode == ERROR_TIMEOUT ||
+            errorCode == ERROR_IO ||
+            errorCode == ERROR_UNKNOWN
     }
 
     override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {

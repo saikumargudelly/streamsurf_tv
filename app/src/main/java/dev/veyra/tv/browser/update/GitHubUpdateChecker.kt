@@ -76,6 +76,7 @@ object GitHubUpdateChecker {
                     mainHandler.post { onUpdateAvailable(release) }
                 }
             } catch (t: Throwable) {
+                hasCheckedThisSession = false
                 Log.w(TAG, "Update check skipped: ${t.message}")
             }
         }

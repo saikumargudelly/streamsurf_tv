@@ -129,11 +129,12 @@ tasks.register<Copy>("copyReleaseApkToDist") {
     doLast {
         val distDir = rootProject.layout.projectDirectory.dir("dist").asFile
         val src = File(distDir, "app-release.apk")
+        val ver = android.defaultConfig.versionName
         if (src.exists()) {
             src.copyTo(File(distDir, "streamsurf-tv-release.apk"), overwrite = true)
-            src.copyTo(File(distDir, "streamsurf-tv-v0.2.4-release.apk"), overwrite = true)
+            src.copyTo(File(distDir, "streamsurf-tv-v${ver}-release.apk"), overwrite = true)
             src.copyTo(File(distDir, "veyra-tv-release.apk"), overwrite = true)
-            src.copyTo(File(distDir, "veyra-tv-v0.2.4-release.apk"), overwrite = true)
+            src.copyTo(File(distDir, "veyra-tv-v${ver}-release.apk"), overwrite = true)
         }
     }
 }

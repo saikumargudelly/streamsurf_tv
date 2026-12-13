@@ -26,10 +26,10 @@
             android:orientation="vertical"
             android:clipChildren="false"
             android:clipToPadding="false"
-            android:paddingStart="32dp"
-            android:paddingTop="20dp"
-            android:paddingEnd="32dp"
-            android:paddingBottom="32dp">
+            android:paddingStart="48dp"
+            android:paddingTop="27dp"
+            android:paddingEnd="48dp"
+            android:paddingBottom="27dp">
 
             <!-- 1. Top Nav Bar: Brand Logo & Title + Category Nav Pills + Action Icons & Tabular Clock -->
             <LinearLayout
@@ -1738,6 +1738,42 @@
             android:textSize="20sp"
             android:textStyle="bold"
             tools:text="🔍 Zoom: 115%" />
+    </LinearLayout>
+
+    <!-- 6. NON-BLOCKING TV CONNECTIVITY STATUS PILL (Above fullscreenContainer, inside 48dp/27dp safe zone) -->
+    <LinearLayout
+        android:id="@+id/tvNetworkStatusBanner"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="27dp"
+        android:layout_marginEnd="48dp"
+        android:elevation="62dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:focusable="false"
+        android:focusableInTouchMode="false"
+        android:clickable="false"
+        android:paddingStart="14dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <View
+            android:id="@+id/dotNetworkStatus"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
+            android:layout_marginEnd="8dp" />
+
+        <TextView
+            android:id="@+id/tvNetworkStatusText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@android:color/white"
+            android:textSize="13sp"
+            android:fontFamily="sans-serif-medium"
+            tools:text="Offline • Waiting for connection…" />
     </LinearLayout>
 
 </FrameLayout>
