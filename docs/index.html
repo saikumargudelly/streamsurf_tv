@@ -1,0 +1,1452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreamSurf TV — Lightweight Android TV &amp; Fire OS Streaming Browser</title>
+  <meta
+    name="description"
+    content="StreamSurf TV is a lightweight, zero-GMS Android TV and Fire OS browser engineered for 1 GB–2 GB RAM devices with hardware AV1 guarding, ad/tracker blocking, Continue Watching, and smart network reconnection."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%238F94FF'/%3E%3Cpath d='M8 10.5C8 9.67 8.67 9 9.5 9h13c.83 0 1.5.67 1.5 1.5v8c0 .83-.67 1.5-1.5 1.5h-13c-.83 0-1.5-.67-1.5-1.5v-8z' fill='none' stroke='%230A0B10' stroke-width='2'/%3E%3Cpath d='M14.2 12.6l4.6 2.9-4.6 2.9v-5.8z' fill='%230A0B10'/%3E%3Cpath d='M12 23h8' stroke='%230A0B10' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"
+  />
+  <meta property="og:title" content="StreamSurf TV — Lightweight Android TV Streaming Browser" />
+  <meta
+    property="og:description"
+    content="Built for 1 GB–2 GB Android TV & Fire OS devices. ~1.8 MB R8 APK, ~95 MB RAM PSS, zero Google Play Services, hardware AV1 codec guard, and D-pad-first UI."
+  />
+  <meta property="og:type" content="website" />
+  <style>
+    /* Graphite Iris palette matching app/src/main/res/values/colors.xml */
+    :root {
+      --bg: #0a0b10;
+      --bg-elev: #12141b;
+      --bg-elev-2: #1b1e28;
+      --bg-pill: #161922;
+      --panel-bg: rgba(18, 20, 27, 0.92);
+      --border: #20242f;
+      --border-strong: #2d3240;
+      --text: #f4f5f9;
+      --muted: #9aa1b2;
+      --dim: #6e7689;
+      --indigo: #7c83ff;
+      --indigo-soft: #8f94ff;
+      --focus-ring: #b4b7ff;
+      --focus-glow: rgba(143, 148, 255, 0.2);
+      --lilac: #b4b7ff;
+      --gold: #e6b96a;
+      --sky: #38bdf8;
+      --green: #4caf50;
+      --red: #ef5350;
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --maxw: 1120px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--sans);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 70% 45% at 50% -10%, rgba(143, 148, 255, 0.11), transparent 70%),
+        radial-gradient(rgba(195, 200, 214, 0.05) 1px, transparent 1px);
+      background-size: 100% 100%, 24px 24px;
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+    code, kbd { font-family: var(--mono); }
+
+    .wrap {
+      width: 100%;
+      max-width: var(--maxw);
+      margin: 0 auto;
+      padding: 0 clamp(16px, 4vw, 32px);
+    }
+
+    /* Top bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(10, 11, 16, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 58px;
+      gap: 16px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: -0.02em;
+      flex-shrink: 0;
+    }
+    .brand-icon {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: var(--indigo-soft);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .brand-icon svg {
+      width: 16px;
+      height: 16px;
+      color: #0a0b10;
+    }
+    .brand-tag {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: var(--focus-ring);
+      border: 1px solid rgba(143, 148, 255, 0.35);
+      background: rgba(143, 148, 255, 0.14);
+      padding: 1px 7px;
+      border-radius: 4px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 7px;
+      background: var(--text);
+      color: var(--bg);
+      font-weight: 600;
+      font-size: 0.84rem;
+      white-space: nowrap;
+      transition: opacity 0.15s ease;
+    }
+    .nav-cta:hover { opacity: 0.9; }
+
+    /* Hero split */
+    .hero {
+      padding: clamp(40px, 6.5vw, 80px) 0 clamp(44px, 6vw, 72px);
+      border-bottom: 1px solid var(--border);
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 0.98fr) minmax(0, 1.02fr);
+      gap: clamp(28px, 4.5vw, 52px);
+      align-items: center;
+    }
+    .hero-meta {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--indigo-soft);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-size: clamp(2.05rem, 4.3vw, 3.2rem);
+      font-weight: 750;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      margin-bottom: 18px;
+    }
+    .hero-lead {
+      color: var(--muted);
+      font-size: clamp(0.98rem, 1.5vw, 1.08rem);
+      max-width: 52ch;
+      margin-bottom: 24px;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 22px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 42px;
+      padding: 9px 18px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary {
+      background: var(--indigo-soft);
+      color: var(--bg);
+      border-color: var(--focus-ring);
+    }
+    .btn-primary:hover { background: var(--focus-ring); }
+    .btn-outline {
+      background: var(--bg-elev);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+    .btn-outline:hover { border-color: var(--focus-ring); }
+
+    .spec-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.77rem;
+      color: var(--dim);
+    }
+    .spec-strip span strong {
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    /* Interactive 16:9 TV Preview */
+    .demo-col {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .demo-caption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 0.73rem;
+      color: var(--dim);
+    }
+    .demo-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .net-sim-btn {
+      padding: 3px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elev);
+      color: var(--muted);
+      font-size: 0.71rem;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+    .net-sim-btn:hover {
+      border-color: var(--focus-ring);
+      color: var(--text);
+    }
+    .view-switch {
+      display: inline-flex;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      overflow: hidden;
+      background: var(--bg-elev);
+    }
+    .view-switch button {
+      padding: 3px 9px;
+      font-size: 0.71rem;
+      color: var(--muted);
+    }
+    .view-switch button.active {
+      background: var(--bg-elev-2);
+      color: var(--text);
+    }
+
+    .tv-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      min-height: 315px;
+      border-radius: 14px;
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 28px 64px -18px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      padding: 14px 18px;
+    }
+
+    /* Non-blocking TV Connectivity Pill */
+    .tv-net-pill {
+      position: absolute;
+      top: 12px;
+      right: 16px;
+      z-index: 30;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 500;
+      background: #2a161b;
+      border: 1px solid #ef5350;
+      color: var(--text);
+      opacity: 0;
+      transform: translateY(-6px);
+      pointer-events: none;
+      transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .tv-net-pill.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .tv-net-pill.online {
+      background: #13261e;
+      border-color: #4caf50;
+      color: var(--text);
+    }
+    .tv-net-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--red);
+    }
+    .tv-net-pill.online .tv-net-dot {
+      background: var(--green);
+    }
+
+    /* TV Top Bar */
+    .tv-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 11px;
+    }
+    .tv-pills {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .tv-pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--muted);
+      border: 1px solid transparent;
+      transition: background 0.14s ease, color 0.14s ease, transform 0.14s ease;
+    }
+    .tv-pill:hover {
+      color: var(--text);
+      background: var(--bg-pill);
+    }
+    .tv-pill.active {
+      background: var(--text);
+      color: var(--bg);
+      font-weight: 650;
+    }
+    .tv-util-btns {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .tv-icon-pill {
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 10px;
+      color: var(--muted);
+      background: var(--bg-pill);
+      border: 1px solid var(--border);
+    }
+    .tv-icon-pill:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    /* Home Screen View */
+    .tv-home-view {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+      min-height: 0;
+    }
+    .tv-hero-card {
+      position: relative;
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: linear-gradient(125deg, #1b1e28 0%, #272b45 48%, #12141b 100%);
+      border: 1px solid rgba(143, 148, 255, 0.42);
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 88px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .tv-hero-card:hover {
+      transform: scale(1.015);
+      border-color: var(--focus-ring);
+    }
+    .tv-hero-badge {
+      font-family: var(--mono);
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--focus-ring);
+      margin-bottom: 3px;
+    }
+    .tv-hero-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.25;
+    }
+    .tv-hero-sub {
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .tv-resume-cta {
+      padding: 5px 11px;
+      border-radius: 6px;
+      background: var(--text);
+      color: var(--bg);
+      font-size: 10.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .tv-shelf-label {
+      font-size: 10px;
+      font-weight: 650;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 5px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .tv-shelf-label span:last-child {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      color: var(--dim);
+      text-transform: none;
+    }
+    .tv-cw-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .tv-cw-card {
+      position: relative;
+      border-radius: 7px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      padding: 8px 9px 7px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 68px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .tv-cw-card:hover, .tv-cw-card.focused {
+      transform: scale(1.04);
+      border-color: var(--indigo);
+    }
+    .tv-cw-domain {
+      font-family: var(--mono);
+      font-size: 9px;
+      color: #e2e8f0;
+    }
+    .tv-cw-title {
+      font-size: 10.5px;
+      font-weight: 650;
+      color: #fff;
+      line-height: 1.25;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin: 4px 0 5px;
+    }
+    .tv-cw-bar {
+      height: 2.5px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.25);
+      overflow: hidden;
+    }
+    .tv-cw-bar > i {
+      display: block;
+      height: 100%;
+      background: var(--sky);
+    }
+
+    .tv-ott-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 7px;
+    }
+    .tv-ott-tile {
+      border-radius: 6px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      padding: 6px 8px;
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--muted);
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: transform 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+    .tv-ott-tile:hover {
+      transform: scale(1.04);
+      border-color: var(--focus-ring);
+      color: var(--text);
+    }
+
+    /* In-Browser Player View */
+    .tv-browser-view {
+      display: none;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      gap: 8px;
+    }
+    .tv-nav-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 8px;
+      border-radius: 8px;
+      background: linear-gradient(180deg, rgba(10, 11, 16, 0.95), rgba(16, 18, 25, 0.9));
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 10px;
+    }
+    .tv-tb-btn {
+      padding: 3px 6px;
+      border-radius: 5px;
+      color: #c3c8d6;
+      background: var(--bg-pill);
+      font-family: var(--mono);
+      font-size: 9.5px;
+    }
+    .tv-tb-btn:hover, .tv-tb-btn.active {
+      background: var(--focus-glow);
+      color: var(--indigo-soft);
+    }
+    .tv-url-bar {
+      flex: 1;
+      min-width: 0;
+      padding: 3px 8px;
+      border-radius: 5px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 9.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tv-video-stage {
+      position: relative;
+      flex: 1;
+      border-radius: 9px;
+      background: radial-gradient(circle at 35% 40%, #1b1e28 0%, #0a0b10 78%);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      overflow: hidden;
+    }
+    .tv-play-hud {
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(18, 20, 27, 0.92);
+      border: 1px solid var(--border-strong);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--indigo-soft);
+    }
+    .tv-codec-tag {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      color: var(--green);
+    }
+    .tv-cursor-dot {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid var(--text);
+      background: var(--indigo-soft);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+      top: 56%;
+      left: 62%;
+      display: none;
+      pointer-events: none;
+    }
+    .tv-cursor-dot.active {
+      display: block;
+    }
+    .tv-more-popup {
+      position: absolute;
+      top: 46px;
+      right: 18px;
+      width: 185px;
+      border-radius: 8px;
+      background: #181a22;
+      border: 1px solid #2e3344;
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.75);
+      padding: 4px;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      z-index: 20;
+      font-size: 10px;
+    }
+    .tv-more-popup.open {
+      display: flex;
+    }
+    .tv-more-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 7px;
+      border-radius: 5px;
+      color: var(--muted);
+    }
+    .tv-more-row:first-child, .tv-more-row:hover {
+      background: var(--bg-elev-2);
+      color: var(--text);
+    }
+    .tv-more-row span:last-child {
+      font-family: var(--mono);
+      color: var(--indigo-soft);
+      font-size: 9px;
+    }
+
+    /* Sections */
+    .sec {
+      padding: clamp(48px, 6.5vw, 84px) 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .sec-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 32px;
+    }
+    .sec-label {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--indigo-soft);
+      margin-bottom: 8px;
+    }
+    h2 {
+      font-size: clamp(1.5rem, 3vw, 2.05rem);
+      font-weight: 700;
+      letter-spacing: -0.028em;
+      line-height: 1.18;
+    }
+    .sec-note {
+      color: var(--muted);
+      font-size: 0.94rem;
+      max-width: 44ch;
+    }
+
+    /* Asymmetric 12-col engineering bento */
+    .bento {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .tile {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: clamp(20px, 2.6vw, 28px);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .span-7 { grid-column: span 7; }
+    .span-5 { grid-column: span 5; }
+    .span-6 { grid-column: span 6; }
+    .tile-kicker {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--dim);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .tile h3 {
+      font-size: 1.12rem;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+    }
+    .tile p {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .kv-list {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      gap: 7px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+    }
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .kv-row span:first-child { color: var(--dim); }
+    .kv-row span:last-child { color: var(--text); text-align: right; }
+
+    .proto-box {
+      margin-top: auto;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-family: var(--mono);
+      font-size: 0.79rem;
+      color: var(--focus-ring);
+      overflow-x: auto;
+      line-height: 1.6;
+    }
+    .proto-box .c { color: var(--dim); }
+
+    /* Benchmarks strip */
+    .bench-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 16px;
+    }
+    .bench-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+    .bench-val {
+      font-family: var(--mono);
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 3px;
+    }
+    .bench-val span {
+      font-size: 0.78rem;
+      color: var(--green);
+      font-weight: 600;
+      margin-left: 6px;
+    }
+    .bench-lbl {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    /* Shortcuts & commands split */
+    .ref-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
+      gap: 16px;
+      align-items: start;
+    }
+    .table-scroll {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg-elev);
+    }
+    table {
+      width: 100%;
+      min-width: 460px;
+      border-collapse: collapse;
+    }
+    th, td {
+      text-align: left;
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.89rem;
+    }
+    th {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--dim);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    tr:last-child td { border-bottom: none; }
+    kbd {
+      display: inline-block;
+      background: var(--bg-elev-2);
+      border: 1px solid var(--border-strong);
+      border-bottom-width: 2px;
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-size: 0.79rem;
+      color: var(--text);
+    }
+
+    .cmd-list {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      display: grid;
+      gap: 12px;
+    }
+    .cmd-item {
+      padding-bottom: 11px;
+      border-bottom: 1px solid var(--border);
+    }
+    .cmd-item:last-child { padding-bottom: 0; border-bottom: none; }
+    .cmd-item code {
+      display: inline-block;
+      color: var(--indigo-soft);
+      font-size: 0.84rem;
+      margin-bottom: 3px;
+    }
+    .cmd-item p {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    /* Download cards */
+    .dl-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .dl-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: clamp(20px, 3vw, 28px);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .dl-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .dl-top h3 { font-size: 1.15rem; }
+    .dl-arch {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--dim);
+    }
+    .dl-steps {
+      padding-left: 18px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      display: grid;
+      gap: 8px;
+    }
+    .copy-cmd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 8px 10px;
+      margin-top: 6px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--text);
+      overflow-x: auto;
+    }
+    .copy-cmd button {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--muted);
+      border: 1px solid var(--border-strong);
+      padding: 3px 8px;
+      border-radius: 5px;
+      flex-shrink: 0;
+    }
+    .copy-cmd button:hover { color: var(--text); border-color: var(--focus-ring); }
+    .dl-card .btn { margin-top: auto; width: 100%; }
+
+    /* Footer */
+    footer {
+      padding: 28px 0 40px;
+      color: var(--dim);
+      font-size: 0.84rem;
+    }
+    .foot-in {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    .foot-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    .foot-links a:hover { color: var(--text); }
+
+    /* Responsive breakpoints */
+    @media (max-width: 960px) {
+      .hero-grid { grid-template-columns: 1fr; }
+      .span-7, .span-5, .span-6 { grid-column: span 12; }
+      .bench-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ref-grid { grid-template-columns: 1fr; }
+      .dl-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .nav-links a:not(.nav-cta) { display: none; }
+      .hero-actions .btn { flex: 1 1 100%; }
+      .bench-grid { grid-template-columns: 1fr; }
+      .tv-cw-row { grid-template-columns: 1fr; }
+      .tv-ott-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kv-row { flex-direction: column; gap: 2px; }
+      .kv-row span:last-child { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <nav class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="13" rx="2.5"></rect>
+            <polygon points="10 8 15.5 10.5 10 13 10 8" fill="currentColor" stroke="none"></polygon>
+            <line x1="8" y1="20.5" x2="16" y2="20.5"></line>
+          </svg>
+        </span>
+        <span>StreamSurf TV</span>
+        <span class="brand-tag">v0.2.5</span>
+      </a>
+      <div class="nav-links">
+        <a href="#architecture">Architecture</a>
+        <a href="#controls">Remote &amp; UX</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/saikumargudelly/streamsurf_tv">GitHub</a>
+        <a class="nav-cta" href="#install">Download APK</a>
+      </div>
+    </div>
+  </nav>
+
+  <main>
+    <section class="hero" id="top">
+      <div class="wrap hero-grid">
+        <div>
+          <div class="hero-meta">Android TV · Google TV · Fire OS</div>
+          <h1>A fast streaming browser built for 1 GB–2 GB TV hardware.</h1>
+          <p class="hero-lead">
+            StreamSurf TV pairs an ultra-lightweight ~1.8 MB native shell with hardware AV1 codec guarding, ad &amp; tracker blocking, persistent OTT logins, and a D-pad-first 10-foot interface—with zero Google Play Services dependencies.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk">Download Latest APK</a>
+            <a class="btn btn-outline" href="https://github.com/saikumargudelly/streamsurf_tv">Source on GitHub</a>
+          </div>
+          <div class="spec-strip">
+            <span><strong>APK Size:</strong> ~1.8 MB (R8 Full)</span>
+            <span><strong>Host PSS:</strong> ~94.8 MB</span>
+            <span><strong>Graphics:</strong> ~15.6 MB GL</span>
+            <span><strong>GMS:</strong> Zero dependencies</span>
+          </div>
+        </div>
+
+        <div class="demo-col">
+          <div class="demo-caption">
+            <span>Interactive 10-foot UI preview</span>
+            <div class="demo-controls">
+              <button type="button" class="net-sim-btn" id="simNetBtn">Test Reconnect</button>
+              <div class="view-switch" role="group" aria-label="TV Screen Preview">
+                <button type="button" class="active" data-view="home">Home</button>
+                <button type="button" data-view="browser">Player</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tv-frame" id="tvFrame">
+            <div class="tv-net-pill" id="tvNetPill" role="status" aria-live="polite">
+              <span class="tv-net-dot"></span>
+              <span id="tvNetText">Offline • Waiting for connection…</span>
+            </div>
+
+            <!-- HOME VIEW -->
+            <div class="tv-home-view" id="tvHomeView">
+              <div class="tv-topbar">
+                <div class="tv-pills" id="tvNavPills">
+                  <button type="button" class="tv-pill active">Home</button>
+                  <button type="button" class="tv-pill">Streaming</button>
+                  <button type="button" class="tv-pill">Bookmarks</button>
+                  <button type="button" class="tv-pill">History</button>
+                  <button type="button" class="tv-pill">Tabs</button>
+                </div>
+                <div class="tv-util-btns">
+                  <span class="tv-icon-pill">Search</span>
+                  <span class="tv-icon-pill">Settings</span>
+                </div>
+              </div>
+
+              <div class="tv-hero-card" id="tvHeroCard" title="Click to open in Player preview">
+                <div>
+                  <div class="tv-hero-badge">Quick Resume · Active Session</div>
+                  <div class="tv-hero-title">YouTube TV — 4K HDR Live Stream</div>
+                  <div class="tv-hero-sub">tv.youtube.com · Hardware VP9 · Shield ON</div>
+                </div>
+                <span class="tv-resume-cta">Resume</span>
+              </div>
+
+              <div>
+                <div class="tv-shelf-label">
+                  <span>Continue Watching</span>
+                  <span>320×180 RGB_565 · Persisted</span>
+                </div>
+                <div class="tv-cw-row">
+                  <div class="tv-cw-card focused" style="background: linear-gradient(145deg, #4c1d24, #111827);">
+                    <span class="tv-cw-domain">youtube.com</span>
+                    <div class="tv-cw-title">Dune: Part Two — Official IMAX Featurette</div>
+                    <div class="tv-cw-bar"><i style="width: 68%;"></i></div>
+                  </div>
+                  <div class="tv-cw-card" style="background: linear-gradient(145deg, #1e2952, #0f172a);">
+                    <span class="tv-cw-domain">hotstar.com</span>
+                    <div class="tv-cw-title">Live Cricket — Ind vs Aus 3rd Test</div>
+                    <div class="tv-cw-bar"><i style="width: 42%;"></i></div>
+                  </div>
+                  <div class="tv-cw-card" style="background: linear-gradient(145deg, #13382c, #0f172a);">
+                    <span class="tv-cw-domain">twitch.tv</span>
+                    <div class="tv-cw-title">Speedrun World Record Showcase</div>
+                    <div class="tv-cw-bar"><i style="width: 84%;"></i></div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div class="tv-shelf-label">
+                  <span>Streaming OTT Sites</span>
+                  <span>Desktop UA + Ad Shield</span>
+                </div>
+                <div class="tv-ott-row">
+                  <div class="tv-ott-tile">YouTube</div>
+                  <div class="tv-ott-tile">JioHotstar</div>
+                  <div class="tv-ott-tile">Prime Video</div>
+                  <div class="tv-ott-tile">Netflix</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- IN-BROWSER PLAYER VIEW -->
+            <div class="tv-browser-view" id="tvBrowserView">
+              <div class="tv-nav-toolbar">
+                <button type="button" class="tv-tb-btn" id="tvBackHomeBtn">&larr; Home</button>
+                <span class="tv-tb-btn">Reload</span>
+                <div class="tv-url-bar">https://tv.youtube.com/watch?v=4k_hdr_stream</div>
+                <button type="button" class="tv-tb-btn" id="tvPointerBtn">Pointer</button>
+                <button type="button" class="tv-tb-btn" id="tvMoreBtn">More &#9662;</button>
+              </div>
+
+              <div class="tv-more-popup" id="tvMorePopup">
+                <div class="tv-more-row"><span>Open Tabs (2)</span><span>2</span></div>
+                <div class="tv-more-row"><span>Desktop Mode</span><span>ON</span></div>
+                <div class="tv-more-row"><span>Ad &amp; Tracker Shield</span><span>ON</span></div>
+                <div class="tv-more-row"><span>Zoom Level</span><span>115%</span></div>
+                <div class="tv-more-row"><span>TV QR / Code Sign-In</span><span>&rarr;</span></div>
+                <div class="tv-more-row"><span>Storage &amp; Cache</span><span>37 MB</span></div>
+              </div>
+
+              <div class="tv-video-stage" id="tvVideoStage" title="Click to toggle Play/Pause HUD">
+                <div class="tv-play-hud" id="tvPlayHud">&#9654; Playing · Fullscreen Ready</div>
+                <div class="tv-codec-tag">AV1 Guard Active &rarr; Hardware VP9 Negotiated</div>
+                <div class="tv-cursor-dot" id="tvCursorDot"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="architecture">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <div class="sec-label">Architecture</div>
+            <h2>Engineered for low-RAM TV sticks and boxes.</h2>
+          </div>
+          <p class="sec-note">
+            Every subsystem—from AOT compilation to WebView renderer priority—is tuned to prevent frame drops and OOM kills on 1 GB–2 GB devices.
+          </p>
+        </div>
+
+        <div class="bento">
+          <article class="tile span-7">
+            <div class="tile-kicker">01 · Runtime &amp; Memory Hygiene</div>
+            <h3>Dynamic renderer priority, 75s idle teardown &amp; ART AOT.</h3>
+            <p>
+              StreamSurf TV bundles a custom Jetpack Baseline Profile (<code>speed-profile</code>) and builds with R8 Full Mode enabled. When returning to Home or backgrounding, Chromium's sandboxed renderer immediately drops to <code>RENDERER_PRIORITY_WAIVED</code> and tears down after 75 seconds of inactivity while keeping OTT cookies and sessions intact.
+            </p>
+            <div class="kv-list">
+              <div class="kv-row"><span>Compilation</span><span>ART Baseline Profile + R8 Full Mode (~1.8 MB APK)</span></div>
+              <div class="kv-row"><span>Idle Teardown</span><span>75s WebView park while preserving CookieManager</span></div>
+              <div class="kv-row"><span>Persistence</span><span>Background ioExecutor JSON + .commit() disk flushes</span></div>
+              <div class="kv-row"><span>Motion Layer</span><span>RenderThread-only transforms (alpha, translate, scale)</span></div>
+            </div>
+          </article>
+
+          <article class="tile span-5">
+            <div class="tile-kicker">02 · Media &amp; Codec Engine</div>
+            <h3>Hardware AV1 guard &amp; single decoder hygiene.</h3>
+            <p>
+              A unified document-start script (<code>SecurityPolicy</code>) inspects <code>MediaCodecList</code> at runtime. On TV sticks lacking a hardware AV1 decoder, it steers players to hardware VP9 or H.264, unloads background <code>&lt;video&gt;</code> tags, and auto-resumes embedded HTML5 players across <code>fullscreenchange</code>.
+            </p>
+            <div class="kv-list">
+              <div class="kv-row"><span>AV1 Guard</span><span>Blocks software AV1 on non-AV1 SoCs</span></div>
+              <div class="kv-row"><span>Decoder Slot</span><span>Pauses/unloads inactive &lt;video&gt; tags</span></div>
+              <div class="kv-row"><span>Chunk Fast-Path</span><span>Skips filter scans on .m4s / .ts / .m3u8</span></div>
+            </div>
+          </article>
+
+          <article class="tile span-5">
+            <div class="tile-kicker">03 · Continue Watching &amp; Shield</div>
+            <h3>Zero-screenshot thumbnails &amp; per-domain overrides.</h3>
+            <p>
+              Videos watched for at least 5 seconds automatically surface in a compact <code>16:9</code> shelf above Streaming OTT Sites using cleaned titles and sampled <code>320×180</code> <code>RGB_565</code> thumbnails. Ad &amp; tracker blocking uses zero-allocation suffix matching with per-domain overrides.
+            </p>
+            <div class="kv-list">
+              <div class="kv-row"><span>Thumbnail Cache</span><span>filesDir/cw_thumbs/ (survives cache clear)</span></div>
+              <div class="kv-row"><span>Per-Domain Memory</span><span>Desktop Mode &amp; Ad Shield saved per host</span></div>
+              <div class="kv-row"><span>Privacy</span><span>Zero GMS, zero Firebase, local-only data</span></div>
+            </div>
+          </article>
+
+          <article class="tile span-7">
+            <div class="tile-kicker">04 · Smart Network Reconnection</div>
+            <h3>Validated connectivity monitoring without interrupting playback.</h3>
+            <p>
+              <code>NetworkMonitor</code> listens via <code>ConnectivityManager</code> for true upstream internet (<code>NET_CAPABILITY_VALIDATED</code>) with an <code>800ms</code> offline debounce. A non-focusable HUD pill tracks status inside the 5% TV overscan safe zone without stealing D-pad focus.
+            </p>
+            <pre class="proto-box"><span class="c"># Context-aware recovery when NET_CAPABILITY_VALIDATED returns:</span>
+Failed Page Load  &rarr; webView.reload() / loadWebPage(lastFailedUrl)
+Active/Fullscreen &rarr; dispatchEvent('online') + stalledVideo.play()
+Home Update Check &rarr; retry GitHubUpdateChecker if startup was offline</pre>
+          </article>
+        </div>
+
+        <div class="bench-grid">
+          <div class="bench-card">
+            <div class="bench-val">94.8 MB<span>-35.8%</span></div>
+            <div class="bench-lbl">Host App Total PSS (1080p TV)</div>
+          </div>
+          <div class="bench-card">
+            <div class="bench-val">15.6 MB<span>-73.7%</span></div>
+            <div class="bench-lbl">Graphics Memory (GL + EGL)</div>
+          </div>
+          <div class="bench-card">
+            <div class="bench-val">0.8 MB<span>-95.2%</span></div>
+            <div class="bench-lbl">zRAM Swap Pressure</div>
+          </div>
+          <div class="bench-card">
+            <div class="bench-val">~1.8 MB<span>R8 + AOT</span></div>
+            <div class="bench-lbl">Universal Signed Release APK</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="controls">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <div class="sec-label">Remote &amp; UX</div>
+            <h2>10-foot D-pad navigation &amp; fullscreen controls.</h2>
+          </div>
+          <p class="sec-note">
+            Designed around standard 5-way Android TV remotes with 48dp / 27dp overscan margins, 5-second toolbar auto-hide, and circular dropdown focus traps.
+          </p>
+        </div>
+
+        <div class="ref-grid">
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Context</th>
+                  <th>Remote Key</th>
+                  <th>Behavior</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Fullscreen Video (Cursor Hidden)</td>
+                  <td><kbd>OK</kbd> / <kbd>DPAD_CENTER</kbd></td>
+                  <td>Toggles Play/Pause directly across main frame &amp; iframes with HUD toast</td>
+                </tr>
+                <tr>
+                  <td>Fullscreen Video (Pointer Active)</td>
+                  <td><kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>&larr;</kbd> <kbd>&rarr;</kbd> + <kbd>OK</kbd></td>
+                  <td>Moves Virtual Cursor above video layer, clicks player UI, auto-hides after 3s</td>
+                </tr>
+                <tr>
+                  <td>In-Browser Playback</td>
+                  <td><kbd>OK</kbd> (Hold ~600ms)</td>
+                  <td>Toggles Virtual Pointer mode on or off anywhere on the page</td>
+                </tr>
+                <tr>
+                  <td>Dropdown Menus (<code>Settings</code> / <code>More</code>)</td>
+                  <td><kbd>&uarr;</kbd> <kbd>&darr;</kbd> / <kbd>&larr;</kbd> <kbd>&rarr;</kbd></td>
+                  <td>Wraps focus circularly top-to-bottom and traps left/right from leaking</td>
+                </tr>
+                <tr>
+                  <td>Continue Watching Shelf</td>
+                  <td><kbd>OK</kbd> (Long) / <kbd>MENU</kbd></td>
+                  <td>Opens quick option to remove an item from Continue Watching</td>
+                </tr>
+                <tr>
+                  <td>Scrolled Home / List</td>
+                  <td><kbd>BACK</kbd></td>
+                  <td>Scrolls smoothly to top &amp; focuses active nav pill before returning Home</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="cmd-list">
+            <div class="cmd-item">
+              <code>navToolbar Auto-Hide (5s)</code>
+              <p>Automatically slides out after 5 seconds of inactivity over video, pausing while URL bar or dropdowns are focused.</p>
+            </div>
+            <div class="cmd-item">
+              <code>Dynamic Stop / Reload</code>
+              <p>Switches automatically between Stop during active page loads and Reload once rendering finishes.</p>
+            </div>
+            <div class="cmd-item">
+              <code>TV QR / Code Sign-In</code>
+              <p>Pair OTT logins easily from your phone without typing long passwords with a TV remote.</p>
+            </div>
+            <div class="cmd-item">
+              <code>/docs Architecture Suite</code>
+              <p>Full PRD, FDD, TDD, Data Schema, Benchmarks, and ADRs maintained in-repo for contributors.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="install">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <div class="sec-label">Install</div>
+            <h2>Sideload on Android TV, Google TV, or Fire OS.</h2>
+          </div>
+          <p class="sec-note">
+            Signed with a persistent release certificate—upgrade directly over older versions without losing bookmarks or OTT logins.
+          </p>
+        </div>
+
+        <div class="dl-grid">
+          <div class="dl-card">
+            <div class="dl-top">
+              <h3>Downloader App (On TV)</h3>
+              <span class="dl-arch">No PC required · Direct latest alias</span>
+            </div>
+            <ol class="dl-steps">
+              <li>Install the free <strong>Downloader</strong> app on your Android TV, Google TV, or Fire TV Stick.</li>
+              <li>Enable <strong>Install unknown apps</strong> for Downloader in your TV's security settings.</li>
+              <li>
+                Enter the permanent latest-release URL in Downloader and select <strong>Install</strong>:
+                <div class="copy-cmd">
+                  <span id="dlUrlCmd">https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk</span>
+                  <button type="button" class="copy-btn" data-target="dlUrlCmd">Copy</button>
+                </div>
+              </li>
+            </ol>
+            <a class="btn btn-primary" href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk">Download veyra-tv-latest.apk</a>
+          </div>
+
+          <div class="dl-card">
+            <div class="dl-top">
+              <h3>ADB Sideload (From Mac / PC)</h3>
+              <span class="dl-arch">Android 7.1+ (API 25+) · Universal APK (~1.8 MB)</span>
+            </div>
+            <ol class="dl-steps">
+              <li>Enable <strong>USB / Network Debugging</strong> in Developer Options on your TV.</li>
+              <li>
+                Connect over Wi-Fi and install the release APK in place:
+                <div class="copy-cmd">
+                  <span id="adbCmd">adb connect &lt;TV_IP&gt;:5555 &amp;&amp; adb install -r veyra-tv-v0.2.5-release.apk</span>
+                  <button type="button" class="copy-btn" data-target="adbCmd">Copy</button>
+                </div>
+              </li>
+              <li>Optional: trigger AOT profile compilation immediately via <code>adb shell cmd package compile -m speed-profile -f dev.veyra.tv.browser</code>.</li>
+            </ol>
+            <a class="btn btn-outline" href="https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v0.2.5">View v0.2.5 Release Notes</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-in">
+      <span>StreamSurf TV (dev.veyra.tv.browser) · Open Source Android TV Browser</span>
+      <div class="foot-links">
+        <a href="https://github.com/saikumargudelly/streamsurf_tv">Source</a>
+        <a href="https://github.com/saikumargudelly/streamsurf_tv/releases">Releases</a>
+        <a href="https://github.com/saikumargudelly/streamsurf_tv/tree/main/docs">Docs</a>
+        <a href="https://github.com/saikumargudelly/streamsurf_tv/issues">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var homeView = document.getElementById("tvHomeView");
+      var browserView = document.getElementById("tvBrowserView");
+      var viewBtns = document.querySelectorAll(".view-switch button");
+      var morePopup = document.getElementById("tvMorePopup");
+      var cursorDot = document.getElementById("tvCursorDot");
+      var playHud = document.getElementById("tvPlayHud");
+      var isPlaying = true;
+      var cursorOn = false;
+
+      function setView(mode) {
+        viewBtns.forEach(function (b) {
+          b.classList.toggle("active", b.getAttribute("data-view") === mode);
+        });
+        if (mode === "browser") {
+          homeView.style.display = "none";
+          browserView.style.display = "flex";
+        } else {
+          browserView.style.display = "none";
+          homeView.style.display = "flex";
+          morePopup.classList.remove("open");
+        }
+      }
+
+      viewBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          setView(btn.getAttribute("data-view"));
+        });
+      });
+
+      document.getElementById("tvHeroCard").addEventListener("click", function () {
+        setView("browser");
+      });
+
+      document.querySelectorAll(".tv-cw-card").forEach(function (card) {
+        card.addEventListener("click", function () {
+          setView("browser");
+        });
+      });
+
+      document.getElementById("tvBackHomeBtn").addEventListener("click", function () {
+        setView("home");
+      });
+
+      document.querySelectorAll("#tvNavPills .tv-pill").forEach(function (pill) {
+        pill.addEventListener("click", function () {
+          document.querySelectorAll("#tvNavPills .tv-pill").forEach(function (p) {
+            p.classList.remove("active");
+          });
+          pill.classList.add("active");
+        });
+      });
+
+      document.getElementById("tvMoreBtn").addEventListener("click", function (e) {
+        e.stopPropagation();
+        morePopup.classList.toggle("open");
+      });
+
+      document.getElementById("tvPointerBtn").addEventListener("click", function (e) {
+        e.stopPropagation();
+        cursorOn = !cursorOn;
+        cursorDot.classList.toggle("active", cursorOn);
+        e.currentTarget.classList.toggle("active", cursorOn);
+      });
+
+      document.getElementById("tvVideoStage").addEventListener("click", function () {
+        morePopup.classList.remove("open");
+        isPlaying = !isPlaying;
+        playHud.innerHTML = isPlaying
+          ? "&#9654; Playing · Fullscreen Ready"
+          : "&#9208; Paused · Press OK to Resume";
+      });
+
+      /* Network Reconnect Simulation */
+      var netBtn = document.getElementById("simNetBtn");
+      var netPill = document.getElementById("tvNetPill");
+      var netText = document.getElementById("tvNetText");
+      var netTimer = null;
+
+      netBtn.addEventListener("click", function () {
+        if (netTimer) clearTimeout(netTimer);
+        netPill.classList.remove("online");
+        netText.textContent = "Offline • Waiting for connection…";
+        netPill.classList.add("visible");
+
+        netTimer = setTimeout(function () {
+          netPill.classList.add("online");
+          netText.textContent = "Back online • Reconnecting…";
+          netTimer = setTimeout(function () {
+            netPill.classList.remove("visible");
+          }, 2200);
+        }, 1400);
+      });
+
+      /* Copy buttons */
+      document.querySelectorAll(".copy-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var target = document.getElementById(btn.getAttribute("data-target"));
+          if (target && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(target.textContent).then(function () {
+              btn.textContent = "Copied";
+              setTimeout(function () { btn.textContent = "Copy"; }, 1600);
+            });
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
