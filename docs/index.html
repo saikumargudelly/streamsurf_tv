@@ -38,7 +38,7 @@
       --red: #ef5350;
       --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
       --sans: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-      --maxw: 1040px;
+      --maxw: 100%;
     }
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -60,7 +60,7 @@
       width: 100%;
       max-width: var(--maxw);
       margin: 0 auto;
-      padding: 0 24px;
+      padding: 0 clamp(16px, 2.5vw, 40px);
     }
 
     /* Minimal Top Navigation (Cursor / Maccy style) */
@@ -205,7 +205,7 @@
 
     /* Centerpiece 16:9 TV Showcase */
     .showcase-wrap {
-      max-width: 920px;
+      max-width: 1120px;
       margin: 0 auto;
       text-align: left;
     }
@@ -719,7 +719,7 @@
 
     /* Spec Strip */
     .spec-strip {
-      max-width: 920px;
+      max-width: 1120px;
       margin: 24px auto 0;
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
