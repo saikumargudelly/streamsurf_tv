@@ -9,8 +9,7 @@ class SecurityPolicyTest {
     @Test
     fun testDesktopUserAgentProfile() {
         val ua = SecurityPolicy.DESKTOP_USER_AGENT
-        assertTrue(ua.contains("Windows NT 10.0"))
-        assertTrue(ua.contains("Win64; x64"))
+        assertTrue(ua.contains("X11; Linux x86_64"))
         assertTrue(ua.contains("Chrome/"))
         assertTrue(ua.contains("Safari/537.36"))
         assertFalse(ua.contains("Android"))
@@ -29,8 +28,8 @@ class SecurityPolicyTest {
         val script = SecurityPolicy.DESKTOP_INJECTION_SCRIPT
         // Touch point override for TV navigation
         assertTrue(script.contains("maxTouchPoints"))
-        // Desktop platform override matching Windows Chrome
-        assertTrue(script.contains("Win32"))
+        // Desktop platform override matching Linux Chrome
+        assertTrue(script.contains("Linux x86_64"))
         // Client hints spoofing required by Hotstar/Netflix BFF services
         assertTrue(script.contains("userAgentData"))
         assertTrue(script.contains("getHighEntropyValues"))
@@ -60,7 +59,7 @@ class SecurityPolicyTest {
         assertFalse(script.contains("Function.prototype.toString"))
         assertFalse(script.contains("JSON.parse ="))
         assertFalse(script.contains("Response.prototype.json"))
-        assertFalse(script.contains("XMLHttpRequest.prototype"))
+        assertTrue(script.contains("__veyra_hs_json_prune_installed"))
         assertFalse(script.contains("Storage.prototype.getItem"))
         assertFalse(script.contains("purgeFullscreenAdContainers"))
     }

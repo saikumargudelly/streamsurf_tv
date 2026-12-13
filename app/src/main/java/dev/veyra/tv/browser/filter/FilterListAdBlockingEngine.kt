@@ -1,7 +1,6 @@
 package dev.veyra.tv.browser.filter
 
 import android.content.Context
-import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -173,8 +172,6 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
     /** Per-host cosmetic CSS cache: cleared when rules are reloaded. Avoids rebuilding full CSS on every navigation. */
     private val cosmeticCssCache = ConcurrentHashMap<String, String>()
     private val requestsBlockedCounter = java.util.concurrent.atomic.AtomicInteger(0)
-
-    fun getRequestsBlockedCount(): Int = requestsBlockedCounter.get()
 
     fun getBlockedDomains(): Set<String> = java.util.Collections.unmodifiableSet(blockedDomains)
 

@@ -88,7 +88,7 @@ object ContinueWatchingThumbCache {
                 val localFile = item.localThumbPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0 }
                     ?: getThumbFile(appCtx, item.url).takeIf { it.exists() && it.length() > 0 }
 
-                var bmp = localFile?.let { decodeFileRgb565(it.absolutePath) }
+                var bmp = localFile?.let { decodeSampledRgb565(it.absolutePath, THUMB_WIDTH * 2, THUMB_HEIGHT * 2) }
 
                 if (bmp == null && !item.thumbnailUrl.isNullOrBlank()) {
                     val downloaded = downloadAndSave(appCtx, item.url, item.thumbnailUrl)
@@ -279,13 +279,13 @@ object ContinueWatchingThumbCache {
         }
     }
 
-    private fun decodeFileRgb565(path: String): Bitmap? {
+    internal fun decodeSampledRgb565(path: String, maxWidth: Int, maxHeight: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var inSampleSize = 1
-        while ((bounds.outWidth / inSampleSize) > THUMB_WIDTH * 2 &&
-            (bounds.outHeight / inSampleSize) > THUMB_HEIGHT * 2
+        while ((bounds.outWidth / inSampleSize) > maxWidth &&
+            (bounds.outHeight / inSampleSize) > maxHeight
         ) {
             inSampleSize *= 2
         }

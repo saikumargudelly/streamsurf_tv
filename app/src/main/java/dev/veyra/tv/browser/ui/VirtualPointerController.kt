@@ -1,6 +1,5 @@
 package dev.veyra.tv.browser.ui
 
-import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -41,8 +40,6 @@ class VirtualPointerController(
         private set
 
     var onCursorNearTopToolbar: ((Boolean) -> Unit)? = null
-
-    fun isCursorNearToolbar(): Boolean = isPointerModeActive && (cursorY + tipOffsetY <= 56f * density)
 
     private var cursorX: Float = 0f
     private var cursorY: Float = 0f

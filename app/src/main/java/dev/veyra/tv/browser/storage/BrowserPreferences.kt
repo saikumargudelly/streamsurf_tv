@@ -93,7 +93,7 @@ object BrowserPreferences {
     }
 
     fun getDomainDesktopMode(context: Context, host: String?, default: Boolean): Boolean {
-        val h = host?.trim()?.lowercase().orEmpty()
+        val h = dev.veyra.tv.browser.navigation.UrlHandler.extractDomain(host)
         if (h.isBlank()) return default
         val key = "pref_domain_desktop_$h"
         val prefs = getPrefs(context)
@@ -101,13 +101,13 @@ object BrowserPreferences {
     }
 
     fun setDomainDesktopMode(context: Context, host: String?, enabled: Boolean) {
-        val h = host?.trim()?.lowercase().orEmpty()
+        val h = dev.veyra.tv.browser.navigation.UrlHandler.extractDomain(host)
         if (h.isBlank()) return
         getPrefs(context).edit().putBoolean("pref_domain_desktop_$h", enabled).apply()
     }
 
     fun getDomainShieldEnabled(context: Context, host: String?, default: Boolean): Boolean {
-        val h = host?.trim()?.lowercase().orEmpty()
+        val h = dev.veyra.tv.browser.navigation.UrlHandler.extractDomain(host)
         if (h.isBlank()) return default
         val key = "pref_domain_shield_$h"
         val prefs = getPrefs(context)
@@ -115,7 +115,7 @@ object BrowserPreferences {
     }
 
     fun setDomainShieldEnabled(context: Context, host: String?, enabled: Boolean) {
-        val h = host?.trim()?.lowercase().orEmpty()
+        val h = dev.veyra.tv.browser.navigation.UrlHandler.extractDomain(host)
         if (h.isBlank()) return
         getPrefs(context).edit().putBoolean("pref_domain_shield_$h", enabled).apply()
     }
@@ -398,7 +398,7 @@ object BrowserPreferences {
         if (url.isBlank() || url == "about:blank" || url.startsWith("data:") || url.startsWith("javascript:")) return
         val cleanUrl = url.trim()
         val normalizedUrl = normalizeContinueWatchingUrl(cleanUrl)
-        val safeDomain = domain.trim().lowercase()
+        val safeDomain = dev.veyra.tv.browser.navigation.UrlHandler.extractDomain(domain)
         val safeTitle = cleanedTitle.trim().ifBlank { safeDomain.ifBlank { extractHostOrTitle(cleanUrl) } }
 
         val current = getContinueWatchingItems(context).toMutableList()
@@ -475,14 +475,6 @@ object BrowserPreferences {
             val array = JSONArray()
             snapshot.forEach { array.put(it.toJson()) }
             getPrefs(appCtx).edit().putString(KEY_CONTINUE_WATCHING, array.toString()).commit()
-        }
-    }
-
-    fun clearContinueWatching(context: Context) {
-        continueWatchingCache = emptyList()
-        val appCtx = context.applicationContext
-        ioExecutor.execute {
-            getPrefs(appCtx).edit().remove(KEY_CONTINUE_WATCHING).commit()
         }
     }
 

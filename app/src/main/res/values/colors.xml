@@ -8,23 +8,14 @@
     <color name="bg_pill">#161922</color>
 
     <!-- Brand accent: Iris -->
-    <color name="brand_iris">#7C83FF</color>
     <color name="accent_primary">#8F94FF</color>
-    <color name="accent_secondary">#6B70F2</color>
-    <color name="accent_on">#0A0B10</color>
-
-    <!-- Media-hero focus (YouTube tile): warm rose, desaturated -->
-    <color name="accent_coral">#F0707A</color>
 
     <!-- Semantic -->
-    <color name="status_on">#3FD69A</color>
-    <color name="status_off">#6C7383</color>
     <color name="star_gold">#E6B96A</color>
 
     <!-- Text -->
     <color name="text_primary">#F4F5F9</color>
     <color name="text_secondary">#9AA1B2</color>
-    <color name="text_muted">#667084</color>
 
     <!-- Strokes -->
     <color name="divider">#20242F</color>
@@ -39,13 +30,8 @@
 
     <!-- Cursor -->
     <color name="cursor_body">#8F94FF</color>
-    <color name="cursor_outline">#05060A</color>
 
     <!-- Icon tints -->
     <color name="icon_default">#C3C8D6</color>
     <color name="icon_active">#8F94FF</color>
-
-    <!-- Compatibility aliases -->
-    <color name="accent_green">#3FD69A</color>
-    <color name="danger">#EF4444</color>
 </resources>

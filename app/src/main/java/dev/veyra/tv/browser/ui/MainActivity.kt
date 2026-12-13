@@ -4,7 +4,8 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.PixelFormat
+import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.media.AudioManager
@@ -15,25 +16,18 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
-import android.provider.Settings
-import android.graphics.Color
-import android.graphics.Typeface
-import android.text.TextUtils
-import android.view.Gravity
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
-import java.net.InetAddress
-import java.util.concurrent.Executors
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -47,8 +41,8 @@ import dev.veyra.tv.browser.BuildConfig
 import dev.veyra.tv.browser.R
 import dev.veyra.tv.browser.databinding.ActivityMainBinding
 import dev.veyra.tv.browser.engine.VeyraWebChromeClient
-import dev.veyra.tv.browser.engine.VeyraWebViewController
 import dev.veyra.tv.browser.engine.VeyraWebViewClient
+import dev.veyra.tv.browser.engine.VeyraWebViewController
 import dev.veyra.tv.browser.filter.ContentBlocker
 import dev.veyra.tv.browser.navigation.UrlHandler
 import dev.veyra.tv.browser.security.SecurityPolicy
@@ -58,10 +52,11 @@ import dev.veyra.tv.browser.storage.CacheManager
 import dev.veyra.tv.browser.storage.ContinueWatchingThumbCache
 import dev.veyra.tv.browser.storage.FaviconCache
 import dev.veyra.tv.browser.storage.HeroThumbnailCache
-import dev.veyra.tv.browser.storage.HistoryItem
 import dev.veyra.tv.browser.storage.TabSession
 import dev.veyra.tv.browser.ui.ott.OttPlatformRegistry
 import dev.veyra.tv.browser.update.GitHubUpdateChecker
+import java.net.InetAddress
+import java.util.concurrent.Executors
 
 /**
  * Main Android TV Browser Activity.
@@ -95,7 +90,6 @@ class MainActivity : AppCompatActivity() {
             handler.postDelayed(toolbarAutoHideRunnable, 5_000L)
         }
     }
-    private var tvContentNavDepth: Int = 0
     private var consumedActionDownKey: Int = KeyEvent.KEYCODE_UNKNOWN
     private var pendingReleaseUpdate: GitHubUpdateChecker.ReleaseInfo? = null
     private var isDownloadingUpdate: Boolean = false
@@ -132,7 +126,6 @@ class MainActivity : AppCompatActivity() {
     fun hideNavToolbar() {
         handler.removeCallbacks(toolbarAutoHideRunnable)
         isNavToolbarVisible = false
-        tvContentNavDepth = 0
         binding.navToolbar.animate().cancel()
         val hideDistance = if (binding.navToolbar.height > 0) binding.navToolbar.height.toFloat() else (56f * resources.displayMetrics.density)
         binding.navToolbar.animate()
@@ -143,7 +136,9 @@ class MainActivity : AppCompatActivity() {
             .start()
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+        // --- Lifecycle ---
+
+        override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -161,10 +156,13 @@ class MainActivity : AppCompatActivity() {
         // Browser starts on Home screen, keep WebView paused initially unless intent immediately loads URL
         if (intent?.action != Intent.ACTION_VIEW) {
             controller.onPause()
-        controller.setRendererActive(false)
+            controller.setRendererActive(false)
         }
         handleIncomingIntent(intent)
+        scheduleDeferredStartupWork()
+    }
 
+    private fun scheduleDeferredStartupWork() {
         // Defer WebView warm-up, Safe Browsing, auto-trim, & GitHub update check until after first Home frame
         window.decorView.post {
             if (controller.webView == null && !isFinishing && !isDestroyed) {
@@ -244,50 +242,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
-
-        // Defer WebView warm-up, Safe Browsing, auto-trim, & GitHub update check until after first Home frame
-        window.decorView.post {
-            if (controller.webView == null && !isFinishing && !isDestroyed) {
-                val wv = controller.initializeWebView(webViewClient, webChromeClient)
-                if (wv == null) {
-                    showHomeScreen()
-                } else {
-                    attachContinueWatchingBridge(wv)
-                    if (binding.browserContainer.visibility != View.VISIBLE) {
-                        controller.onPause()
-                        controller.setRendererActive(false)
-                    }
-                }
-            }
-            try {
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
-                    WebViewCompat.startSafeBrowsing(applicationContext) { _ -> }
-                }
-            } catch (_: Throwable) {}
-
-            CacheManager.autoTrimIfNeeded(
-                this,
-                webViewProvider = { controller.webView },
-                isFullscreenPlaying = { webChromeClient.isFullscreen }
-            )
-
-            dnsExecutor.execute {
-                val hosts = listOf("www.youtube.com", "i.ytimg.com", "googlevideo.com")
-                for (host in hosts) {
-                    try {
-                        InetAddress.getByName(host)
-                    } catch (_: Throwable) {}
-                }
-            }
-
-            GitHubUpdateChecker.checkForUpdateOnStartup(this) { release ->
-                if (!isFinishing && !isDestroyed) {
-                    pendingReleaseUpdate = release
-                    binding.btnHomeUpdate.text = "Update Available (${release.tagName})"
-                    binding.btnHomeUpdate.visibility = View.VISIBLE
-                }
-            }
-        }
+        scheduleDeferredStartupWork()
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -378,17 +333,11 @@ class MainActivity : AppCompatActivity() {
 
         webViewClient = VeyraWebViewClient(
             onPageStartedCallback = { url ->
-                tvContentNavDepth = 0
                 binding.tvCurrentUrl.text = url
                 updateBookmarkButtonState(url)
             },
             onPageFinishedCallback = { url ->
-                if (url == "about:blank") {
-                    controller.onIdleBlankCommitted {
-                        !isFinishing && !isDestroyed && binding.browserContainer.visibility != View.VISIBLE
-                    }
-                } else {
-                    tvContentNavDepth = 0
+                if (url != "about:blank") {
                     binding.tvCurrentUrl.text = url
                     updateToolbarNavigationState()
                     controller.applyZoom()
@@ -1020,7 +969,6 @@ class MainActivity : AppCompatActivity() {
 
     fun loadWebPage(url: String) {
         handler.removeCallbacks(idleParkRunnable)
-        controller.cancelIdleParking()
         if (controller.webView == null) {
             val wv = controller.initializeWebView(webViewClient, webChromeClient)
             if (wv == null) {
@@ -1061,7 +1009,6 @@ class MainActivity : AppCompatActivity() {
             .start()
         binding.tvCurrentUrl.text = resolved
         updateBookmarkButtonState(resolved)
-        tvContentNavDepth = 0
 
         val hostTitle = when {
             resolved.contains("hotstar", ignoreCase = true) -> "Hotstar"
@@ -1124,7 +1071,6 @@ class MainActivity : AppCompatActivity() {
             }
             updateLastVisited(currentUrl, if (currentUrl == rawUrl) controller.webView?.title else "YouTube TV")
         }
-        tvContentNavDepth = 0
         binding.browserContainer.animate().cancel()
         binding.browserContainer.visibility = View.GONE
         binding.fullscreenContainer.visibility = View.GONE
@@ -1261,8 +1207,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isSameDomain(u1: String, u2: String): Boolean {
-        val h1 = try { Uri.parse(u1).host.orEmpty().removePrefix("www.") } catch (_: Exception) { "" }
-        val h2 = try { Uri.parse(u2).host.orEmpty().removePrefix("www.") } catch (_: Exception) { "" }
+        val h1 = UrlHandler.extractDomain(u1)
+        val h2 = UrlHandler.extractDomain(u2)
         return h1.isNotEmpty() && h1 == h2
     }
 
@@ -1340,11 +1286,9 @@ class MainActivity : AppCompatActivity() {
         val rawTitle = if (lastTitle.isNotBlank()) lastTitle else "Dhurandhar"
         binding.tvHeroTitle.text = sanitizeHeroTitle(rawTitle)
 
-        val platformName = ott?.displayName ?: try {
-            Uri.parse(lastUrl).host?.removePrefix("www.")?.replaceFirstChar { it.uppercase() } ?: "StreamSurf"
-        } catch (_: Exception) {
-            "StreamSurf"
-        }
+        val platformName = ott?.displayName
+            ?: UrlHandler.extractDomain(lastUrl).takeIf { it.isNotEmpty() }?.replaceFirstChar { it.uppercase() }
+            ?: "StreamSurf"
         binding.tvHeroPlatform.text = platformName
         binding.tvHeroSubtitle.text = "Last visited"
         binding.chipHeroShield.text = if (ContentBlocker.isEnabled) "Ad blocking on" else "Ad blocking off"
@@ -1581,11 +1525,8 @@ class MainActivity : AppCompatActivity() {
                         if (isNavToolbarVisible && (!inTvApp || binding.navToolbar.hasFocus())) {
                             hideNavToolbar()
                             controller.webView?.requestFocus()
-                            tvContentNavDepth = 0
                             consumedActionDownKey = KeyEvent.KEYCODE_DPAD_DOWN
                             return true
-                        } else if (!inTvApp) {
-                            tvContentNavDepth = 0
                         }
                     }
                 }
@@ -1609,11 +1550,6 @@ class MainActivity : AppCompatActivity() {
                         toggleFullscreenVideoPlayPause()
                         consumedActionDownKey = event.keyCode
                         return true
-                    }
-                    if (binding.browserContainer.visibility == View.VISIBLE && !binding.navToolbar.hasFocus()) {
-                        if (inTvApp) {
-                            tvContentNavDepth = 0
-                        }
                     }
                 }
                 KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_BOOKMARK -> {
@@ -1646,7 +1582,6 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     if (binding.browserContainer.visibility == View.VISIBLE) {
-                        tvContentNavDepth = 0
                         if (binding.navToolbar.hasFocus()) {
                             hideNavToolbar()
                             controller.webView?.requestFocus()
@@ -1902,12 +1837,37 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) {}
     }
 
+    // --- Toolbar & Dropdowns ---
+
+    private fun createDropdownMenuRow(
+        label: String,
+        onDismiss: () -> Unit,
+        action: () -> Unit
+    ): TextView = TextView(this).apply {
+        id = View.generateViewId()
+        text = label
+        textSize = 15f
+        setTextColor(Color.WHITE)
+        setPadding(24, 16, 24, 16)
+        isFocusable = true
+        isClickable = true
+        setBackgroundResource(R.drawable.bg_nav_pill_selector)
+        setOnClickListener {
+            onDismiss()
+            action()
+        }
+        setOnKeyListener { _, keyCode, event ->
+            event.action == KeyEvent.ACTION_DOWN &&
+                (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+        }
+    }
+
     private fun showDropdownPopup(anchor: View, items: List<Pair<String, () -> Unit>>) {
         val density = resources.displayMetrics.density
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(16, 16, 16, 16)
-            background = android.graphics.drawable.GradientDrawable().apply {
+            background = GradientDrawable().apply {
                 setColor(Color.parseColor("#181A22"))
                 cornerRadius = 20f
                 setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#2E3344"))
@@ -1915,37 +1875,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         var popupRef: android.widget.PopupWindow? = null
-        val rowViews = mutableListOf<TextView>()
-
-        for ((label, action) in items) {
-            val row = TextView(this).apply {
-                id = View.generateViewId()
-                text = label
-                textSize = 15f
-                setTextColor(Color.WHITE)
-                setPadding(24, 16, 24, 16)
-                isFocusable = true
-                isClickable = true
-                setBackgroundResource(R.drawable.bg_nav_pill_selector)
-                setOnClickListener {
-                    popupRef?.dismiss()
-                    action()
-                }
-                setOnKeyListener { _, keyCode, event ->
-                    if (event.action == KeyEvent.ACTION_DOWN &&
-                        (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
-                    ) {
-                        true // Consume horizontal D-pad so focus never leaks to WebView underneath
-                    } else {
-                        false
-                    }
-                }
+        val rowViews = items.map { (label, action) ->
+            createDropdownMenuRow(label, onDismiss = { popupRef?.dismiss() }, action = action).also { row ->
+                card.addView(
+                    row,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = 6 }
+                )
             }
-            rowViews.add(row)
-            card.addView(row, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 6 })
         }
 
         if (rowViews.size > 1) {
@@ -2147,10 +2086,9 @@ class MainActivity : AppCompatActivity() {
         val bookmarkViews = mutableListOf<View>()
         for (bm in bookmarks) {
             val itemView = layoutInflater.inflate(R.layout.item_bookmark_tile, binding.containerBookmarks, false)
-            val imgIcon = itemView.findViewById<android.widget.ImageView>(R.id.imgBookmarkIcon)
+            val imgIcon = itemView.findViewById<ImageView>(R.id.imgBookmarkIcon)
             val tvHost = itemView.findViewById<TextView>(R.id.tvBookmarkHost)
-            val uri = try { Uri.parse(bm.url) } catch (_: Exception) { null }
-            tvHost.text = uri?.host?.removePrefix("www.") ?: bm.url
+            tvHost.text = UrlHandler.extractDomain(bm.url).ifEmpty { bm.url }
 
             applyOttOrFavicon(imgIcon, bm.url, R.drawable.ic_ref_globe)
 
@@ -2717,7 +2655,7 @@ class MainActivity : AppCompatActivity() {
                     rawUrl
                 }
                 if (url.isNullOrBlank() || url == "about:blank") return@runOnUiThread
-                val host = (Uri.parse(url).host ?: "").removePrefix("www.").lowercase()
+                val host = UrlHandler.extractDomain(url)
                 val genericPlayerTitles = setOf("streamvin", "vidsrc", "filemoon", "embed", "player", "video")
                 val candidateTitle = rawTitle?.trim()?.takeIf {
                     it.isNotBlank() && it.lowercase() !in genericPlayerTitles
@@ -2767,7 +2705,7 @@ class MainActivity : AppCompatActivity() {
     private fun cleanContinueWatchingTitle(rawTitle: String?, url: String): String {
         var title = (rawTitle ?: "").trim()
         if (title.isBlank()) {
-            return (Uri.parse(url).host ?: url).removePrefix("www.")
+            return UrlHandler.extractDomain(url).ifEmpty { url }
         }
         val bracketedTags = Regex("\\s*[\\[\\(](?:1080p|720p|480p|4K|UHD|HD|CAM|HDRip|WEB-DL|BluRay)[^\\]\\)]*[\\]\\)]", RegexOption.IGNORE_CASE)
         title = title.replace(bracketedTags, "")
@@ -2786,7 +2724,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         title = title.trim(' ', '-', '|', '•', ':', '—', '–')
-        return title.ifBlank { (Uri.parse(url).host ?: url).removePrefix("www.") }
+        return title.ifBlank { UrlHandler.extractDomain(url).ifEmpty { url } }
     }
 
     private var lastRenderedContinueWatchingHash: Int? = null
@@ -3085,21 +3023,6 @@ class MainActivity : AppCompatActivity() {
         return GradientDrawable(GradientDrawable.Orientation.TL_BR, palettes[idx]).apply {
             cornerRadius = 10f * density
             setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#2EFFFFFF"))
-        }
-    }
-
-    private fun formatRelativeTime(timestampMs: Long): String {
-        if (timestampMs <= 0L) return ""
-        val diffMs = (System.currentTimeMillis() - timestampMs).coerceAtLeast(0L)
-        val mins = diffMs / 60_000L
-        val hours = mins / 60L
-        val days = hours / 24L
-        return when {
-            mins < 2L -> "Just now"
-            mins < 60L -> "${mins}m ago"
-            hours < 24L -> "${hours}h ago"
-            days == 1L -> "Yesterday"
-            else -> "${days}d ago"
         }
     }
 }

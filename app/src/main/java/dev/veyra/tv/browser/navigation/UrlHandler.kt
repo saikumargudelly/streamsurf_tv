@@ -88,4 +88,46 @@ object UrlHandler {
         val host = extractHost(url)
         return host.removePrefix("www.")
     }
+
+    /**
+     * Normalizes a raw host string (trimmed, lowercase, port and trailing dots stripped).
+     * Returns null if empty or invalid (contains spaces or slashes).
+     */
+    fun normalizeHost(rawHost: String?): String? {
+        if (rawHost.isNullOrBlank()) return null
+        var h = rawHost.trim().lowercase()
+        val atIdx = h.lastIndexOf('@')
+        if (atIdx != -1) {
+            h = h.substring(atIdx + 1)
+        }
+        val colonIdx = h.indexOf(':')
+        if (colonIdx != -1) {
+            h = h.substring(0, colonIdx)
+        }
+        h = h.trimEnd('.')
+        return if (h.isEmpty() || h.contains(' ') || h.contains('/')) null else h
+    }
+
+    /**
+     * Extracts and normalizes the hostname directly from a URL or host string without android.net.Uri.
+     */
+    fun extractHostFromUrl(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val cleanUrl = url.trim()
+        val schemeIdx = cleanUrl.indexOf("://")
+        val startIdx = if (schemeIdx != -1) schemeIdx + 3 else 0
+        var endIdx = cleanUrl.indexOf('/', startIdx)
+        if (endIdx == -1) endIdx = cleanUrl.indexOf('?', startIdx)
+        if (endIdx == -1) endIdx = cleanUrl.indexOf('#', startIdx)
+        val rawHost = if (endIdx != -1) cleanUrl.substring(startIdx, endIdx) else cleanUrl.substring(startIdx)
+        return normalizeHost(rawHost)
+    }
+
+    /**
+     * Extracts and normalizes the domain from a URL or host string, stripping any leading "www.".
+     * Returns empty string if blank or invalid.
+     */
+    fun extractDomain(url: String?): String {
+        return extractHostFromUrl(url)?.removePrefix("www.").orEmpty()
+    }
 }

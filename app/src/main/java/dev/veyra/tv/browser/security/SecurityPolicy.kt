@@ -1170,6 +1170,7 @@ object SecurityPolicy {
 
         // 6. Early document-start injection for desktop spoofing, OTT DRM capability hints & popup shield
         val shouldCap1080p = shouldCapDisplayTo1080p(webView.context)
+        val shouldBlockAv1 = !hasHardwareAv1Decoder() || isLowRamDevice(webView.context)
         documentStartScriptsRegistered = false
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             if (shouldCap1080p) {
@@ -1186,40 +1187,11 @@ object SecurityPolicy {
             try {
                 WebViewCompat.addDocumentStartJavaScript(
                     webView,
-                    FULLSCREEN_AUTO_RESUME_SCRIPT.trimIndent(),
+                    buildMediaPlaybackScript(blockAv1 = shouldBlockAv1),
                     setOf("*")
                 )
             } catch (t: Throwable) {
-                android.util.Log.w("SecurityPolicy", "Failed to register fullscreen auto-resume script: ${t.message}")
-            }
-            try {
-                WebViewCompat.addDocumentStartJavaScript(
-                    webView,
-                    SINGLE_DECODER_SLOT_SCRIPT.trimIndent(),
-                    setOf("*")
-                )
-            } catch (t: Throwable) {
-                android.util.Log.w("SecurityPolicy", "Failed to register single decoder slot script: ${t.message}")
-            }
-            try {
-                WebViewCompat.addDocumentStartJavaScript(
-                    webView,
-                    CONTINUE_WATCHING_TRACKER_SCRIPT.trimIndent(),
-                    setOf("*")
-                )
-            } catch (t: Throwable) {
-                android.util.Log.w("SecurityPolicy", "Failed to register continue watching tracker: ${t.message}")
-            }
-            if (!hasHardwareAv1Decoder() || isLowRamDevice(webView.context)) {
-                try {
-                    WebViewCompat.addDocumentStartJavaScript(
-                        webView,
-                        AV1_CODEC_GUARD_SCRIPT.trimIndent(),
-                        setOf("*")
-                    )
-                } catch (t: Throwable) {
-                    android.util.Log.w("SecurityPolicy", "Failed to register AV1 codec guard: ${t.message}")
-                }
+                android.util.Log.w("SecurityPolicy", "Failed to register media playback script: ${t.message}")
             }
             try {
                 WebViewCompat.addDocumentStartJavaScript(
@@ -1285,50 +1257,196 @@ object SecurityPolicy {
      * and performs disk I/O. It should only be invoked on lifecycle transitions (such as onPause),
      * never on high-frequency rendering or navigation callbacks.
      */
-    private const val AV1_CODEC_GUARD_SCRIPT = """
+    /**
+     * Builds a single idempotent document-start script combining AV1 codec guard (when needed),
+     * single-decoder-slot cleanup, fullscreen auto-resume, and Continue Watching playback tracking
+     * so `<video>` events are observed once per frame.
+     */
+    private fun buildMediaPlaybackScript(blockAv1: Boolean): String = """
         (function() {
             try {
-                if (window.__veyraCodecGuard) return;
-                window.__veyraCodecGuard = true;
-                var isAv1 = function(type) {
-                    return typeof type === 'string' && /av01|av1/i.test(type);
-                };
-                if (window.MediaSource && typeof MediaSource.isTypeSupported === 'function') {
-                    var origIsTypeSupported = MediaSource.isTypeSupported.bind(MediaSource);
-                    MediaSource.isTypeSupported = function(type) {
-                        if (isAv1(type)) return false;
-                        return origIsTypeSupported(type);
-                    };
-                }
-                if (navigator.mediaCapabilities && typeof navigator.mediaCapabilities.decodingInfo === 'function') {
-                    var origDecodingInfo = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
-                    navigator.mediaCapabilities.decodingInfo = function(config) {
-                        var contentType = config && config.video && config.video.contentType;
-                        if (isAv1(contentType)) {
-                            return Promise.resolve({ supported: false, smooth: false, powerEfficient: false });
-                        }
-                        return origDecodingInfo(config);
-                    };
-                }
-            } catch(e) {}
-        })();
-    """
+                if (window.__veyraMediaPlaybackInit) return;
+                window.__veyraMediaPlaybackInit = true;
 
-    private const val FULLSCREEN_AUTO_RESUME_SCRIPT = """
-        (function() {
-            try {
-                if (window.__veyraFullscreenAutoResume) return;
-                window.__veyraFullscreenAutoResume = true;
-                var markActive = function(e) {
+                // 1. Optional AV1 software-decoder guard on devices without HW AV1 or low-RAM TVs
+                if ($blockAv1) {
+                    var isAv1 = function(type) {
+                        return typeof type === 'string' && /av01|av1/i.test(type);
+                    };
+                    if (window.MediaSource && typeof MediaSource.isTypeSupported === 'function') {
+                        var origIsTypeSupported = MediaSource.isTypeSupported.bind(MediaSource);
+                        MediaSource.isTypeSupported = function(type) {
+                            if (isAv1(type)) return false;
+                            return origIsTypeSupported(type);
+                        };
+                    }
+                    if (navigator.mediaCapabilities && typeof navigator.mediaCapabilities.decodingInfo === 'function') {
+                        var origDecodingInfo = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
+                        navigator.mediaCapabilities.decodingInfo = function(config) {
+                            var contentType = config && config.video && config.video.contentType;
+                            if (isAv1(contentType)) {
+                                return Promise.resolve({ supported: false, smooth: false, powerEfficient: false });
+                            }
+                            return origDecodingInfo(config);
+                        };
+                    }
+                }
+
+                // 2. Continue Watching state + Single-Decoder-Slot + Fullscreen Auto-Resume
+                var activeVideo = null;
+                var accumulatedSec = 0;
+                var lastTickMs = 0;
+                var lastReportedMs = 0;
+                var qualified = false;
+
+                function bestTitle() {
+                    var t = (document.title || '').trim();
+                    if (!t) {
+                        var h1 = document.querySelector('h1');
+                        if (h1 && h1.textContent) t = h1.textContent.trim();
+                    }
+                    return t;
+                }
+
+                function bestPoster() {
+                    var v = activeVideo || document.querySelector('video');
+                    if (v && v.poster && v.poster.trim().indexOf('http') === 0) {
+                        return v.poster.trim();
+                    }
+                    var og = document.querySelector('meta[property="og:image"]');
+                    if (og && og.content && og.content.trim().indexOf('http') === 0) {
+                        return og.content.trim();
+                    }
+                    var tw = document.querySelector('meta[name="twitter:image"]');
+                    if (tw && tw.content && tw.content.trim().indexOf('http') === 0) {
+                        return tw.content.trim();
+                    }
+                    return '';
+                }
+
+                function report(force) {
+                    var bridge = window.__veyraContinueWatching;
+                    if (!bridge || typeof bridge.reportPlayback !== 'function') return;
+                    var v = activeVideo || document.querySelector('video');
+                    if (!v) return;
+                    var cur = isFinite(v.currentTime) ? Math.floor(v.currentTime) : 0;
+                    var dur = (isFinite(v.duration) && v.duration > 0) ? Math.floor(v.duration) : 0;
+                    if (cur >= 5 || accumulatedSec >= 5) qualified = true;
+                    if (!qualified) return;
+                    var effectiveCur = Math.max(cur, Math.floor(accumulatedSec));
+                    var now = Date.now();
+                    if (!force && (now - lastReportedMs) < 15000) return;
+                    lastReportedMs = now;
+                    var rx = 0, ry = 0, rw = 0, rh = 0;
+                    try {
+                        var rect = v.getBoundingClientRect();
+                        var vw = window.innerWidth || document.documentElement.clientWidth || 1;
+                        var vh = window.innerHeight || document.documentElement.clientHeight || 1;
+                        if (rect && rect.width > 40 && rect.height > 40) {
+                            rx = Math.max(0, Math.min(1, rect.left / vw));
+                            ry = Math.max(0, Math.min(1, rect.top / vh));
+                            rw = Math.max(0, Math.min(1 - rx, rect.width / vw));
+                            rh = Math.max(0, Math.min(1 - ry, rect.height / vh));
+                        }
+                    } catch (e) {}
+                    try {
+                        bridge.reportPlayback(bestTitle(), effectiveCur, dur, bestPoster(), rx, ry, rw, rh);
+                    } catch (e) {}
+                }
+
+                window.__veyraFlushContinueWatching = function() {
+                    report(true);
+                    try {
+                        var frames = document.querySelectorAll('iframe');
+                        for (var i = 0; i < frames.length; i++) {
+                            if (frames[i].contentWindow) {
+                                frames[i].contentWindow.postMessage('__veyra_flush_cw', '*');
+                            }
+                        }
+                    } catch (e) {}
+                };
+
+                window.addEventListener('message', function(e) {
+                    if (e && e.data === '__veyra_flush_cw') {
+                        report(true);
+                    }
+                }, false);
+
+                document.addEventListener('play', function(e) {
+                    var target = e && e.target;
+                    if (!target || target.tagName !== 'VIDEO') return;
+                    // Single decoder slot: release any other <video> element
+                    var videos = document.querySelectorAll('video');
+                    for (var i = 0; i < videos.length; i++) {
+                        var other = videos[i];
+                        if (other !== target) {
+                            try {
+                                other.pause();
+                                other.removeAttribute('src');
+                                other.load();
+                            } catch (err) {}
+                        }
+                    }
+                    if (activeVideo !== target) {
+                        activeVideo = target;
+                        accumulatedSec = 0;
+                        lastTickMs = Date.now();
+                        qualified = false;
+                    } else {
+                        lastTickMs = Date.now();
+                    }
+                }, true);
+
+                document.addEventListener('playing', function(e) {
                     var v = e && e.target;
                     if (v && v.tagName === 'VIDEO') {
                         v.__veyraLastActiveAt = Date.now();
                     }
-                };
-                document.addEventListener('playing', markActive, true);
-                document.addEventListener('timeupdate', markActive, true);
-                var onFsChange = function() {
-                    if (!(document.fullscreenElement || document.webkitFullscreenElement)) return;
+                }, true);
+
+                document.addEventListener('timeupdate', function(e) {
+                    var v = e && e.target;
+                    if (!v || v.tagName !== 'VIDEO') return;
+                    var now = Date.now();
+                    v.__veyraLastActiveAt = now;
+                    activeVideo = v;
+                    if (v.paused || v.ended || v.readyState < 2) {
+                        lastTickMs = 0;
+                        return;
+                    }
+                    if (lastTickMs > 0) {
+                        var delta = (now - lastTickMs) / 1000;
+                        if (delta > 0 && delta < 5) accumulatedSec += delta;
+                    }
+                    lastTickMs = now;
+                    if (!qualified && (v.currentTime >= 5 || accumulatedSec >= 5)) {
+                        qualified = true;
+                        report(true);
+                    } else if (qualified) {
+                        report(false);
+                    }
+                }, true);
+
+                document.addEventListener('pause', function(e) {
+                    if (e && e.target && e.target.tagName === 'VIDEO') {
+                        lastTickMs = 0;
+                        report(true);
+                    }
+                }, true);
+
+                document.addEventListener('ended', function(e) {
+                    if (e && e.target && e.target.tagName === 'VIDEO') {
+                        lastTickMs = 0;
+                        report(true);
+                    }
+                }, true);
+
+                function onFsChange() {
+                    var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+                    if (!fsEl) {
+                        report(true);
+                        return;
+                    }
                     var resumeCheck = function() {
                         if (!(document.fullscreenElement || document.webkitFullscreenElement)) return;
                         var videos = document.querySelectorAll('video');
@@ -1340,185 +1458,19 @@ object SecurityPolicy {
                                 try {
                                     var p = v.play();
                                     if (p && typeof p.catch === 'function') p.catch(function() {});
-                                } catch(err) {}
+                                } catch (err) {}
                             }
                         }
                     };
                     setTimeout(resumeCheck, 150);
                     setTimeout(resumeCheck, 400);
-                };
+                }
                 document.addEventListener('fullscreenchange', onFsChange, true);
                 document.addEventListener('webkitfullscreenchange', onFsChange, true);
-            } catch(e) {}
+                window.addEventListener('pagehide', function() { report(true); }, true);
+            } catch (e) {}
         })();
-    """
-
-    private const val CONTINUE_WATCHING_TRACKER_SCRIPT = """
-        (function() {
-            if (window.__veyraCwHooked) return;
-            window.__veyraCwHooked = true;
-            var activeVideo = null;
-            var accumulatedSec = 0;
-            var lastTickMs = 0;
-            var lastReportedMs = 0;
-            var qualified = false;
-
-            function bestTitle() {
-                var t = (document.title || '').trim();
-                if (!t) {
-                    var h1 = document.querySelector('h1');
-                    if (h1 && h1.textContent) t = h1.textContent.trim();
-                }
-                return t;
-            }
-
-            function bestPoster() {
-                var v = activeVideo || document.querySelector('video');
-                if (v && v.poster && v.poster.trim().indexOf('http') === 0) {
-                    return v.poster.trim();
-                }
-                var og = document.querySelector('meta[property="og:image"]');
-                if (og && og.content && og.content.trim().indexOf('http') === 0) {
-                    return og.content.trim();
-                }
-                var tw = document.querySelector('meta[name="twitter:image"]');
-                if (tw && tw.content && tw.content.trim().indexOf('http') === 0) {
-                    return tw.content.trim();
-                }
-                return '';
-            }
-
-            function report(force) {
-                var bridge = window.__veyraContinueWatching;
-                if (!bridge || typeof bridge.reportPlayback !== 'function') return;
-                var v = activeVideo || document.querySelector('video');
-                if (!v) return;
-                var cur = isFinite(v.currentTime) ? Math.floor(v.currentTime) : 0;
-                var dur = (isFinite(v.duration) && v.duration > 0) ? Math.floor(v.duration) : 0;
-                if (cur >= 5 || accumulatedSec >= 5) qualified = true;
-                if (!qualified) return;
-                var effectiveCur = Math.max(cur, Math.floor(accumulatedSec));
-                var now = Date.now();
-                if (!force && (now - lastReportedMs) < 15000) return;
-                lastReportedMs = now;
-                var rx = 0, ry = 0, rw = 0, rh = 0;
-                try {
-                    var rect = v.getBoundingClientRect();
-                    var vw = window.innerWidth || document.documentElement.clientWidth || 1;
-                    var vh = window.innerHeight || document.documentElement.clientHeight || 1;
-                    if (rect && rect.width > 40 && rect.height > 40) {
-                        rx = Math.max(0, Math.min(1, rect.left / vw));
-                        ry = Math.max(0, Math.min(1, rect.top / vh));
-                        rw = Math.max(0, Math.min(1 - rx, rect.width / vw));
-                        rh = Math.max(0, Math.min(1 - ry, rect.height / vh));
-                    }
-                } catch (e) {}
-                try {
-                    bridge.reportPlayback(bestTitle(), effectiveCur, dur, bestPoster(), rx, ry, rw, rh);
-                } catch (e) {}
-            }
-
-            window.__veyraFlushContinueWatching = function() {
-                report(true);
-                try {
-                    var frames = document.querySelectorAll('iframe');
-                    for (var i = 0; i < frames.length; i++) {
-                        if (frames[i].contentWindow) {
-                            frames[i].contentWindow.postMessage('__veyra_flush_cw', '*');
-                        }
-                    }
-                } catch (e) {}
-            };
-
-            window.addEventListener('message', function(e) {
-                if (e && e.data === '__veyra_flush_cw') {
-                    report(true);
-                }
-            }, false);
-
-            document.addEventListener('play', function(e) {
-                if (e.target && e.target.tagName === 'VIDEO') {
-                    if (activeVideo !== e.target) {
-                        activeVideo = e.target;
-                        accumulatedSec = 0;
-                        lastTickMs = Date.now();
-                        qualified = false;
-                    } else {
-                        lastTickMs = Date.now();
-                    }
-                }
-            }, true);
-
-            document.addEventListener('timeupdate', function(e) {
-                var v = e.target;
-                if (!v || v.tagName !== 'VIDEO') return;
-                activeVideo = v;
-                if (v.paused || v.ended || v.readyState < 2) {
-                    lastTickMs = 0;
-                    return;
-                }
-                var now = Date.now();
-                if (lastTickMs > 0) {
-                    var delta = (now - lastTickMs) / 1000;
-                    if (delta > 0 && delta < 5) accumulatedSec += delta;
-                }
-                lastTickMs = now;
-                if (!qualified && (v.currentTime >= 5 || accumulatedSec >= 5)) {
-                    qualified = true;
-                    report(true);
-                } else if (qualified) {
-                    report(false);
-                }
-            }, true);
-
-            document.addEventListener('pause', function(e) {
-                if (e.target && e.target.tagName === 'VIDEO') {
-                    lastTickMs = 0;
-                    report(true);
-                }
-            }, true);
-
-            document.addEventListener('ended', function(e) {
-                if (e.target && e.target.tagName === 'VIDEO') {
-                    lastTickMs = 0;
-                    report(true);
-                }
-            }, true);
-
-            function onFsChange() {
-                if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-                    report(true);
-                }
-            }
-            document.addEventListener('fullscreenchange', onFsChange, true);
-            document.addEventListener('webkitfullscreenchange', onFsChange, true);
-            window.addEventListener('pagehide', function() { report(true); }, true);
-        })();
-    """
-
-    private const val SINGLE_DECODER_SLOT_SCRIPT = """
-        (function() {
-            try {
-                if (window.__veyraSingleDecoderSlot) return;
-                window.__veyraSingleDecoderSlot = true;
-                document.addEventListener('play', function(e) {
-                    var target = e && e.target;
-                    if (!target || target.tagName !== 'VIDEO') return;
-                    var videos = document.querySelectorAll('video');
-                    for (var i = 0; i < videos.length; i++) {
-                        var other = videos[i];
-                        if (other !== target) {
-                            try {
-                                other.pause();
-                                other.removeAttribute('src');
-                                other.load();
-                            } catch(err) {}
-                        }
-                    }
-                }, true);
-            } catch(e) {}
-        })();
-    """
+    """.trimIndent()
 
     private fun isLowRamDevice(context: Context): Boolean {
         val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager

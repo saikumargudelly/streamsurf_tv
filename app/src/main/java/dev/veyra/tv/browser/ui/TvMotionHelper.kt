@@ -1,12 +1,10 @@
 package dev.veyra.tv.browser.ui
 
 import android.animation.TimeInterpolator
-import android.graphics.Rect
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
-import androidx.core.view.ViewCompat
 
 /**
  * Production-grade Android TV Motion & Focus Animation Engine.

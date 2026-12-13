@@ -4,6 +4,7 @@ import android.content.Context
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import dev.veyra.tv.browser.navigation.UrlHandler
 import dev.veyra.tv.browser.storage.BrowserPreferences
 import java.io.ByteArrayInputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -19,8 +20,6 @@ import java.util.concurrent.ConcurrentHashMap
 object ContentBlocker : AdBlockingEngine {
 
     val engine: AdBlockingEngine by lazy { FilterListAdBlockingEngine() }
-
-    fun getBlockedDomainsSnapshot(): Set<String> = (engine as? FilterListAdBlockingEngine)?.getBlockedDomains() ?: emptySet()
 
     // Streaming platform video ad servers and telemetry endpoints that strictly
     // OVERRIDE exceptions to prevent commercial interruptions on Android TV.
@@ -141,13 +140,7 @@ object ContentBlocker : AdBlockingEngine {
         val cached = hostExtractionCache[cleanUrl]
         if (cached != null) return if (cached === HOST_CACHE_NULL) null else cached
 
-        val schemeIdx = cleanUrl.indexOf("://")
-        val startIdx = if (schemeIdx != -1) schemeIdx + 3 else 0
-        var endIdx = cleanUrl.indexOf('/', startIdx)
-        if (endIdx == -1) endIdx = cleanUrl.indexOf('?', startIdx)
-        if (endIdx == -1) endIdx = cleanUrl.indexOf('#', startIdx)
-        val rawHost = if (endIdx != -1) cleanUrl.substring(startIdx, endIdx) else cleanUrl.substring(startIdx)
-        val result = normalizeHost(rawHost)
+        val result = UrlHandler.extractHostFromUrl(cleanUrl)
         // Bounded write: only cache if under limit (approximate, no lock needed)
         if (hostExtractionCache.size < 256) {
             hostExtractionCache.putIfAbsent(cleanUrl, result ?: HOST_CACHE_NULL)
@@ -258,22 +251,7 @@ object ContentBlocker : AdBlockingEngine {
         return isHostInSet(normalized, allowlist) || engine.isAllowlisted(normalized)
     }
 
-    fun normalizeHost(rawHost: String?): String? {
-        if (rawHost.isNullOrBlank()) return null
-        var h = rawHost.trim().lowercase()
-
-        // Strip port if present
-        val colonIdx = h.indexOf(':')
-        if (colonIdx != -1) {
-            h = h.substring(0, colonIdx)
-        }
-
-        // Strip trailing dots
-        h = h.trimEnd('.')
-
-        // Reject invalid hosts with spaces, slashes, or empty results
-        return if (h.isEmpty() || h.contains(' ') || h.contains('/')) null else h
-    }
+    fun normalizeHost(rawHost: String?): String? = UrlHandler.normalizeHost(rawHost)
 
     /**
      * Checks if a host or any of its parent domain suffixes matches an entry in the given set.
@@ -396,23 +374,6 @@ object ContentBlocker : AdBlockingEngine {
             "UTF-8",
             204,
             "No Content",
-            headers,
-            ByteArrayInputStream(ByteArray(0))
-        )
-    }
-
-    /**
-     * Produces a clean HTTP 404 Not Found response for blocked video ad manifests/segments (e.g. Hotstar SSAI on hesads.akamaized.net).
-     * Tells adaptive streaming players (Shaka Player / Hls.js) that the ad asset is unavailable,
-     * prompting them to cleanly drop the ad break and resume content playback without stalling.
-     */
-    fun createNotFoundResponse(requestOrigin: String? = null): WebResourceResponse {
-        val headers = buildResponseHeaders(requestOrigin = requestOrigin, maxAgeSeconds = 0)
-        return WebResourceResponse(
-            "text/plain",
-            "UTF-8",
-            404,
-            "Not Found",
             headers,
             ByteArrayInputStream(ByteArray(0))
         )
@@ -626,8 +587,6 @@ object ContentBlocker : AdBlockingEngine {
             "text/css" -> createEmptyBytesResponse("text/css", BLOCKED_CSS_BYTES, requestOrigin)
             "application/json" -> createEmptyBytesResponse("application/json", BLOCKED_JSON_BYTES, requestOrigin)
             "image/gif" -> createEmptyImageResponse(requestOrigin)
-            "text/css" -> createEmptyResponse("text/css", 200, "", requestOrigin)
-            "application/json" -> createEmptyResponse("application/json", 200, "{}", requestOrigin)
             else -> createBlockedResponse(requestOrigin)
         }
     }

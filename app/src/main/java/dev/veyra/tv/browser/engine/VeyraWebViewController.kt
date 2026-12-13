@@ -332,18 +332,6 @@ class VeyraWebViewController(
         }
     }
 
-    fun dispatchEscapeToWebView(onResult: ((handled: Boolean) -> Unit)? = null) {
-        val wv = webView ?: run {
-            onResult?.invoke(false)
-            return
-        }
-        wv.evaluateJavascript(
-            "window.__veyraDispatchEscape ? window.__veyraDispatchEscape() : false;"
-        ) { result ->
-            onResult?.invoke(result == "true")
-        }
-    }
-
     fun dispatchMediaKeyToWebView(key: String, code: String, keyCode: Int, shiftKey: Boolean = false) {
         val js = "window.__veyraDispatchMediaKey && window.__veyraDispatchMediaKey('$key', '$code', $keyCode, $shiftKey);"
         webView?.evaluateJavascript(js, null)
@@ -386,12 +374,6 @@ class VeyraWebViewController(
     private var lastCrashUrl: String? = null
     private var consecutiveRendererCrashes: Int = 0
 
-    @Volatile
-    var isIdleParkingInProgress: Boolean = false
-        private set
-    private val parkHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private var parkPauseFallbackRunnable: Runnable? = null
-
     fun setRendererActive(active: Boolean) {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             try {
@@ -403,12 +385,6 @@ class VeyraWebViewController(
         }
     }
 
-    fun cancelIdleParking() {
-        isIdleParkingInProgress = false
-        parkPauseFallbackRunnable?.let { parkHandler.removeCallbacks(it) }
-        parkPauseFallbackRunnable = null
-    }
-
     /**
      * Parks the idle WebView by cleanly removing and destroying it when idle on Home
      * so Chromium releases the entire sandboxed renderer process (160+ MB PartitionAlloc heap).
@@ -416,27 +392,9 @@ class VeyraWebViewController(
      */
     fun parkIdleWebView(isStillOnHome: () -> Boolean) {
         if (webView == null || !isStillOnHome()) return
-        cancelIdleParking()
         try {
             destroyWebView(isDeadProcess = false)
         } catch (_: Throwable) {}
-    }
-
-    fun onIdleBlankCommitted(isStillOnHome: () -> Boolean) {
-        if (!isIdleParkingInProgress) return
-        completeIdleParking(isStillOnHome)
-    }
-
-    private fun completeIdleParking(isStillOnHome: () -> Boolean) {
-        if (!isIdleParkingInProgress) return
-        isIdleParkingInProgress = false
-        parkPauseFallbackRunnable?.let { parkHandler.removeCallbacks(it) }
-        parkPauseFallbackRunnable = null
-        if (isStillOnHome()) {
-            try {
-                webView?.onPause()
-            } catch (_: Throwable) {}
-        }
     }
 
     /**

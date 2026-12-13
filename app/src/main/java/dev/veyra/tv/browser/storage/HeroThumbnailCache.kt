@@ -89,7 +89,7 @@ object HeroThumbnailCache {
                 try {
                     val file = File(getDiskDir(appContext), "$key.png")
                     if (file.exists() && file.length() > 0) {
-                        val bitmap = decodeSampledRgb565(file.absolutePath, MAX_WIDTH, MAX_HEIGHT)
+                        val bitmap = ContinueWatchingThumbCache.decodeSampledRgb565(file.absolutePath, MAX_WIDTH, MAX_HEIGHT)
                         if (bitmap != null) {
                             synchronized(cache) {
                                 cache.put(key, bitmap)
@@ -134,22 +134,6 @@ object HeroThumbnailCache {
                 // Silently ignore disk write issues
             }
         }
-    }
-
-    private fun decodeSampledRgb565(path: String, reqWidth: Int, reqHeight: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-        var inSampleSize = 1
-        while ((bounds.outHeight / inSampleSize) > reqHeight && (bounds.outWidth / inSampleSize) > reqWidth) {
-            inSampleSize *= 2
-        }
-        val opts = BitmapFactory.Options().apply {
-            this.inSampleSize = inSampleSize
-            this.inPreferredConfig = Bitmap.Config.RGB_565
-        }
-        return BitmapFactory.decodeFile(path, opts)
     }
 
     /**

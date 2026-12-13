@@ -118,9 +118,9 @@ class ContentBlockerTest {
         assertTrue(ContentBlocker.isBlocked("securepubads.g.doubleclick.net"))
         assertTrue(ContentBlocker.isBlocked("googleads.g.doubleclick.net"))
 
-        // Video ad tags and ad CDN URLs blocked
+        // Video ad tags and ad CDN URLs blocked (media .ts segments are handled by subresource interception, not redirect guard)
         assertTrue(ContentBlocker.isRedirectOrPopupUrl("https://videoads.hotstar.com/ads/vast.xml"))
-        assertTrue(ContentBlocker.isRedirectOrPopupUrl("https://hesads.akamaized.net/ad/chunk.ts"))
+        assertFalse(ContentBlocker.isRedirectOrPopupUrl("https://hesads.akamaized.net/ad/chunk.ts"))
         assertTrue(ContentBlocker.isRedirectOrPopupUrl("https://pubads.g.doubleclick.net/gampad/ads?env=vp"))
 
         // Legitimate Hotstar streaming domains must NOT be blocked
