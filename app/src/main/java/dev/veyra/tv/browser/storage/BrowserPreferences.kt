@@ -3,7 +3,9 @@ package dev.veyra.tv.browser.storage
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Lightweight, zero-dependency persistence layer for StreamSurf TV settings and user bookmarks.
@@ -310,6 +312,184 @@ object BrowserPreferences {
 
     fun clearHistory(context: Context) {
         getPrefs(context).edit().remove(KEY_HISTORY).apply()
+    }
+
+    // --- Continue Watching Management ---
+
+    private const val KEY_CONTINUE_WATCHING = "pref_continue_watching_json"
+    private const val MAX_CONTINUE_WATCHING_ITEMS = 8
+
+    @Volatile
+    private var continueWatchingCache: List<ContinueWatchingItem>? = null
+
+    data class ContinueWatchingItem(
+        val url: String,
+        val cleanedTitle: String,
+        val domain: String,
+        val timestampMs: Long = System.currentTimeMillis(),
+        val progressSeconds: Long = 0L,
+        val durationSeconds: Long = 0L,
+        val thumbnailUrl: String? = null,
+        val localThumbPath: String? = null
+    ) {
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("url", url)
+            put("cleanedTitle", cleanedTitle)
+            put("domain", domain)
+            put("timestampMs", timestampMs)
+            put("progressSeconds", progressSeconds)
+            put("durationSeconds", durationSeconds)
+            if (!thumbnailUrl.isNullOrBlank()) put("thumbnailUrl", thumbnailUrl)
+            if (!localThumbPath.isNullOrBlank()) put("localThumbPath", localThumbPath)
+        }
+
+        companion object {
+            fun fromJson(obj: JSONObject): ContinueWatchingItem? {
+                val url = obj.optString("url", "").trim()
+                if (url.isBlank()) return null
+                return ContinueWatchingItem(
+                    url = url,
+                    cleanedTitle = obj.optString("cleanedTitle", "").trim(),
+                    domain = obj.optString("domain", "").trim(),
+                    timestampMs = obj.optLong("timestampMs", 0L),
+                    progressSeconds = obj.optLong("progressSeconds", 0L),
+                    durationSeconds = obj.optLong("durationSeconds", 0L),
+                    thumbnailUrl = obj.optString("thumbnailUrl", "").trim().ifBlank { null },
+                    localThumbPath = obj.optString("localThumbPath", "").trim().ifBlank { null }
+                )
+            }
+        }
+    }
+
+    private fun normalizeContinueWatchingUrl(url: String): String {
+        val trimmed = url.trim()
+        return if (trimmed.length > 1 && trimmed.endsWith("/")) trimmed.dropLast(1) else trimmed
+    }
+
+    fun getContinueWatchingItems(context: Context): List<ContinueWatchingItem> {
+        continueWatchingCache?.let { return it }
+        val raw = getPrefs(context).getString(KEY_CONTINUE_WATCHING, null)
+        if (raw.isNullOrBlank()) {
+            continueWatchingCache = emptyList()
+            return emptyList()
+        }
+        val list = mutableListOf<ContinueWatchingItem>()
+        try {
+            val jsonArray = JSONArray(raw)
+            for (i in 0 until jsonArray.length()) {
+                ContinueWatchingItem.fromJson(jsonArray.getJSONObject(i))?.let { list.add(it) }
+            }
+        } catch (_: Exception) {}
+        val result = list.take(MAX_CONTINUE_WATCHING_ITEMS)
+        continueWatchingCache = result
+        return result
+    }
+
+    fun saveContinueWatchingItem(
+        context: Context,
+        url: String,
+        cleanedTitle: String,
+        domain: String,
+        progressSeconds: Long,
+        durationSeconds: Long,
+        thumbnailUrl: String? = null,
+        localThumbPath: String? = null
+    ) {
+        if (url.isBlank() || url == "about:blank" || url.startsWith("data:") || url.startsWith("javascript:")) return
+        val cleanUrl = url.trim()
+        val normalizedUrl = normalizeContinueWatchingUrl(cleanUrl)
+        val safeDomain = domain.trim().lowercase()
+        val safeTitle = cleanedTitle.trim().ifBlank { safeDomain.ifBlank { extractHostOrTitle(cleanUrl) } }
+
+        val current = getContinueWatchingItems(context).toMutableList()
+        val existingMatch = current.firstOrNull { existing ->
+            normalizeContinueWatchingUrl(existing.url).equals(normalizedUrl, ignoreCase = true) ||
+                (safeDomain.isNotBlank() &&
+                    existing.domain.equals(safeDomain, ignoreCase = true) &&
+                    existing.cleanedTitle.equals(safeTitle, ignoreCase = true))
+        }
+        val resolvedThumbUrl = thumbnailUrl?.trim()?.ifBlank { null } ?: existingMatch?.thumbnailUrl
+        val resolvedLocalPath = localThumbPath?.trim()?.ifBlank { null } ?: existingMatch?.localThumbPath
+        current.removeAll { existing ->
+            normalizeContinueWatchingUrl(existing.url).equals(normalizedUrl, ignoreCase = true) ||
+                (safeDomain.isNotBlank() &&
+                    existing.domain.equals(safeDomain, ignoreCase = true) &&
+                    existing.cleanedTitle.equals(safeTitle, ignoreCase = true))
+        }
+        current.add(
+            0,
+            ContinueWatchingItem(
+                url = cleanUrl,
+                cleanedTitle = safeTitle,
+                domain = safeDomain,
+                timestampMs = System.currentTimeMillis(),
+                progressSeconds = progressSeconds.coerceAtLeast(0L),
+                durationSeconds = durationSeconds.coerceAtLeast(0L),
+                thumbnailUrl = resolvedThumbUrl,
+                localThumbPath = resolvedLocalPath
+            )
+        )
+        if (current.size > MAX_CONTINUE_WATCHING_ITEMS) {
+            current.subList(MAX_CONTINUE_WATCHING_ITEMS, current.size).clear()
+        }
+        val snapshot = current.toList()
+        continueWatchingCache = snapshot
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            val array = JSONArray()
+            snapshot.forEach { array.put(it.toJson()) }
+            getPrefs(appCtx).edit().putString(KEY_CONTINUE_WATCHING, array.toString()).commit()
+        }
+    }
+
+    fun updateContinueWatchingLocalThumb(context: Context, url: String, localThumbPath: String) {
+        val normalizedUrl = normalizeContinueWatchingUrl(url)
+        val current = getContinueWatchingItems(context).toMutableList()
+        var changed = false
+        val updated = current.map { item ->
+            if (normalizeContinueWatchingUrl(item.url).equals(normalizedUrl, ignoreCase = true)) {
+                changed = true
+                item.copy(localThumbPath = localThumbPath)
+            } else {
+                item
+            }
+        }
+        if (!changed) return
+        continueWatchingCache = updated
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            val array = JSONArray()
+            updated.forEach { array.put(it.toJson()) }
+            getPrefs(appCtx).edit().putString(KEY_CONTINUE_WATCHING, array.toString()).commit()
+        }
+    }
+
+    fun removeContinueWatchingItem(context: Context, url: String) {
+        val normalizedUrl = normalizeContinueWatchingUrl(url)
+        val snapshot = getContinueWatchingItems(context).filterNot {
+            normalizeContinueWatchingUrl(it.url).equals(normalizedUrl, ignoreCase = true)
+        }
+        continueWatchingCache = snapshot
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            val array = JSONArray()
+            snapshot.forEach { array.put(it.toJson()) }
+            getPrefs(appCtx).edit().putString(KEY_CONTINUE_WATCHING, array.toString()).commit()
+        }
+    }
+
+    fun clearContinueWatching(context: Context) {
+        continueWatchingCache = emptyList()
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            getPrefs(appCtx).edit().remove(KEY_CONTINUE_WATCHING).commit()
+        }
+    }
+
+    fun flushPendingWrites(timeoutMs: Long = 300L) {
+        try {
+            ioExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {}
     }
 
     // --- Browser Tabs Management ---

@@ -178,7 +178,10 @@ object ContentBlocker : AdBlockingEngine {
             lower.contains("/jump/next.php") ||
             lower.contains("/pagead/") ||
             lower.contains("/ads/vmap") ||
-            lower.contains("/ads/vast")
+            lower.contains("/ads/vast") ||
+            (lower.contains("/cx/") && lower.contains("md=")) ||
+            ((host.endsWith(".cfd") || host.endsWith(".cyou") || host.endsWith(".sbs")) &&
+                (lower.contains("md=") || lower.contains("pmf=") || lower.contains("pmr=")))
         ) {
             return true
         }

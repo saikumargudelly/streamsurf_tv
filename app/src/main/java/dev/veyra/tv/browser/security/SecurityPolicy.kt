@@ -1016,28 +1016,25 @@ object SecurityPolicy {
                     })();
                 }
 
-                // 3. Anti-Popup & Clickjack Neutralization
-                var origOpen = window.open;
+                // 3. Anti-Popup & Clickjack Neutralization (return harmless stub Window so anti-popup detectors pass without opening ads)
+                var dummyPopup = {
+                    closed: false,
+                    close: function() { this.closed = true; },
+                    focus: function() {},
+                    blur: function() {},
+                    postMessage: function() {},
+                    addEventListener: function() {},
+                    removeEventListener: function() {},
+                    location: { href: '', assign: function() {}, replace: function() {} },
+                    document: { open: function() {}, write: function() {}, writeln: function() {}, close: function() {} }
+                };
+                try { dummyPopup.opener = window; } catch (e) {}
                 window.open = function(url, target, features) {
-                    if (!url || url === 'about:blank') return null;
-                    var lower = (url + '').toLowerCase();
-                    if (lower.indexOf('popads') !== -1 ||
-                        lower.indexOf('propeller') !== -1 ||
-                        lower.indexOf('adcash') !== -1 ||
-                        lower.indexOf('exoclick') !== -1 ||
-                        lower.indexOf('bet365') !== -1 ||
-                        lower.indexOf('1xbet') !== -1 ||
-                        lower.indexOf('adsterra') !== -1 ||
-                        lower.indexOf('clickadu') !== -1 ||
-                        lower.indexOf('popcash') !== -1 ||
-                        lower.indexOf('doubleclick') !== -1 ||
-                        lower.indexOf('onclickalgo') !== -1 ||
-                        lower.indexOf('/pop.') !== -1 ||
-                        lower.indexOf('jump/next') !== -1) {
-                        return null;
-                    }
-                    // Block unwanted popups without hijacking active tab navigation
-                    return null;
+                    try {
+                        dummyPopup.closed = false;
+                        dummyPopup.location.href = (url ? (url + '') : 'about:blank');
+                    } catch (e) {}
+                    return dummyPopup;
                 };
 
                 document.addEventListener('click', function(e) {
@@ -1204,6 +1201,15 @@ object SecurityPolicy {
             } catch (t: Throwable) {
                 android.util.Log.w("SecurityPolicy", "Failed to register single decoder slot script: ${t.message}")
             }
+            try {
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    CONTINUE_WATCHING_TRACKER_SCRIPT.trimIndent(),
+                    setOf("*")
+                )
+            } catch (t: Throwable) {
+                android.util.Log.w("SecurityPolicy", "Failed to register continue watching tracker: ${t.message}")
+            }
             if (!hasHardwareAv1Decoder() || isLowRamDevice(webView.context)) {
                 try {
                     WebViewCompat.addDocumentStartJavaScript(
@@ -1344,6 +1350,149 @@ object SecurityPolicy {
                 document.addEventListener('fullscreenchange', onFsChange, true);
                 document.addEventListener('webkitfullscreenchange', onFsChange, true);
             } catch(e) {}
+        })();
+    """
+
+    private const val CONTINUE_WATCHING_TRACKER_SCRIPT = """
+        (function() {
+            if (window.__veyraCwHooked) return;
+            window.__veyraCwHooked = true;
+            var activeVideo = null;
+            var accumulatedSec = 0;
+            var lastTickMs = 0;
+            var lastReportedMs = 0;
+            var qualified = false;
+
+            function bestTitle() {
+                var t = (document.title || '').trim();
+                if (!t) {
+                    var h1 = document.querySelector('h1');
+                    if (h1 && h1.textContent) t = h1.textContent.trim();
+                }
+                return t;
+            }
+
+            function bestPoster() {
+                var v = activeVideo || document.querySelector('video');
+                if (v && v.poster && v.poster.trim().indexOf('http') === 0) {
+                    return v.poster.trim();
+                }
+                var og = document.querySelector('meta[property="og:image"]');
+                if (og && og.content && og.content.trim().indexOf('http') === 0) {
+                    return og.content.trim();
+                }
+                var tw = document.querySelector('meta[name="twitter:image"]');
+                if (tw && tw.content && tw.content.trim().indexOf('http') === 0) {
+                    return tw.content.trim();
+                }
+                return '';
+            }
+
+            function report(force) {
+                var bridge = window.__veyraContinueWatching;
+                if (!bridge || typeof bridge.reportPlayback !== 'function') return;
+                var v = activeVideo || document.querySelector('video');
+                if (!v) return;
+                var cur = isFinite(v.currentTime) ? Math.floor(v.currentTime) : 0;
+                var dur = (isFinite(v.duration) && v.duration > 0) ? Math.floor(v.duration) : 0;
+                if (cur >= 5 || accumulatedSec >= 5) qualified = true;
+                if (!qualified) return;
+                var effectiveCur = Math.max(cur, Math.floor(accumulatedSec));
+                var now = Date.now();
+                if (!force && (now - lastReportedMs) < 15000) return;
+                lastReportedMs = now;
+                var rx = 0, ry = 0, rw = 0, rh = 0;
+                try {
+                    var rect = v.getBoundingClientRect();
+                    var vw = window.innerWidth || document.documentElement.clientWidth || 1;
+                    var vh = window.innerHeight || document.documentElement.clientHeight || 1;
+                    if (rect && rect.width > 40 && rect.height > 40) {
+                        rx = Math.max(0, Math.min(1, rect.left / vw));
+                        ry = Math.max(0, Math.min(1, rect.top / vh));
+                        rw = Math.max(0, Math.min(1 - rx, rect.width / vw));
+                        rh = Math.max(0, Math.min(1 - ry, rect.height / vh));
+                    }
+                } catch (e) {}
+                try {
+                    bridge.reportPlayback(bestTitle(), effectiveCur, dur, bestPoster(), rx, ry, rw, rh);
+                } catch (e) {}
+            }
+
+            window.__veyraFlushContinueWatching = function() {
+                report(true);
+                try {
+                    var frames = document.querySelectorAll('iframe');
+                    for (var i = 0; i < frames.length; i++) {
+                        if (frames[i].contentWindow) {
+                            frames[i].contentWindow.postMessage('__veyra_flush_cw', '*');
+                        }
+                    }
+                } catch (e) {}
+            };
+
+            window.addEventListener('message', function(e) {
+                if (e && e.data === '__veyra_flush_cw') {
+                    report(true);
+                }
+            }, false);
+
+            document.addEventListener('play', function(e) {
+                if (e.target && e.target.tagName === 'VIDEO') {
+                    if (activeVideo !== e.target) {
+                        activeVideo = e.target;
+                        accumulatedSec = 0;
+                        lastTickMs = Date.now();
+                        qualified = false;
+                    } else {
+                        lastTickMs = Date.now();
+                    }
+                }
+            }, true);
+
+            document.addEventListener('timeupdate', function(e) {
+                var v = e.target;
+                if (!v || v.tagName !== 'VIDEO') return;
+                activeVideo = v;
+                if (v.paused || v.ended || v.readyState < 2) {
+                    lastTickMs = 0;
+                    return;
+                }
+                var now = Date.now();
+                if (lastTickMs > 0) {
+                    var delta = (now - lastTickMs) / 1000;
+                    if (delta > 0 && delta < 5) accumulatedSec += delta;
+                }
+                lastTickMs = now;
+                if (!qualified && (v.currentTime >= 5 || accumulatedSec >= 5)) {
+                    qualified = true;
+                    report(true);
+                } else if (qualified) {
+                    report(false);
+                }
+            }, true);
+
+            document.addEventListener('pause', function(e) {
+                if (e.target && e.target.tagName === 'VIDEO') {
+                    lastTickMs = 0;
+                    report(true);
+                }
+            }, true);
+
+            document.addEventListener('ended', function(e) {
+                if (e.target && e.target.tagName === 'VIDEO') {
+                    lastTickMs = 0;
+                    report(true);
+                }
+            }, true);
+
+            function onFsChange() {
+                if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+                    report(true);
+                }
+            }
+            document.addEventListener('fullscreenchange', onFsChange, true);
+            document.addEventListener('webkitfullscreenchange', onFsChange, true);
+            window.addEventListener('pagehide', function() { report(true); }, true);
         })();
     """
 

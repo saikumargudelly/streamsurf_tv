@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.media.AudioManager
 import android.net.Uri
 import android.net.http.SslError
@@ -18,6 +20,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import android.provider.Settings
 import android.graphics.Color
 import android.graphics.Typeface
@@ -33,6 +37,7 @@ import java.util.concurrent.Executors
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.Keep
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -50,6 +55,7 @@ import dev.veyra.tv.browser.security.SecurityPolicy
 import dev.veyra.tv.browser.storage.Bookmark
 import dev.veyra.tv.browser.storage.BrowserPreferences
 import dev.veyra.tv.browser.storage.CacheManager
+import dev.veyra.tv.browser.storage.ContinueWatchingThumbCache
 import dev.veyra.tv.browser.storage.FaviconCache
 import dev.veyra.tv.browser.storage.HeroThumbnailCache
 import dev.veyra.tv.browser.storage.HistoryItem
@@ -162,11 +168,15 @@ class MainActivity : AppCompatActivity() {
         // Defer WebView warm-up, Safe Browsing, auto-trim, & GitHub update check until after first Home frame
         window.decorView.post {
             if (controller.webView == null && !isFinishing && !isDestroyed) {
-                if (controller.initializeWebView(webViewClient, webChromeClient) == null) {
+                val wv = controller.initializeWebView(webViewClient, webChromeClient)
+                if (wv == null) {
                     showHomeScreen()
-                } else if (binding.browserContainer.visibility != View.VISIBLE) {
-                    controller.onPause()
-        controller.setRendererActive(false)
+                } else {
+                    attachContinueWatchingBridge(wv)
+                    if (binding.browserContainer.visibility != View.VISIBLE) {
+                        controller.onPause()
+                        controller.setRendererActive(false)
+                    }
                 }
             }
             try {
@@ -238,11 +248,15 @@ class MainActivity : AppCompatActivity() {
         // Defer WebView warm-up, Safe Browsing, auto-trim, & GitHub update check until after first Home frame
         window.decorView.post {
             if (controller.webView == null && !isFinishing && !isDestroyed) {
-                if (controller.initializeWebView(webViewClient, webChromeClient) == null) {
+                val wv = controller.initializeWebView(webViewClient, webChromeClient)
+                if (wv == null) {
                     showHomeScreen()
-                } else if (binding.browserContainer.visibility != View.VISIBLE) {
-                    controller.onPause()
-        controller.setRendererActive(false)
+                } else {
+                    attachContinueWatchingBridge(wv)
+                    if (binding.browserContainer.visibility != View.VISIBLE) {
+                        controller.onPause()
+                        controller.setRendererActive(false)
+                    }
                 }
             }
             try {
@@ -1007,10 +1021,14 @@ class MainActivity : AppCompatActivity() {
     fun loadWebPage(url: String) {
         handler.removeCallbacks(idleParkRunnable)
         controller.cancelIdleParking()
-        if (controller.webView == null && controller.initializeWebView(webViewClient, webChromeClient) == null) {
-            showHomeScreen()
-            return
+        if (controller.webView == null) {
+            val wv = controller.initializeWebView(webViewClient, webChromeClient)
+            if (wv == null) {
+                showHomeScreen()
+                return
+            }
         }
+        controller.webView?.let { attachContinueWatchingBridge(it) }
         val resolved = UrlHandler.resolveInput(url)
         val targetHost = UrlHandler.extractHost(resolved)
         ContentBlocker.isEnabled = BrowserPreferences.getDomainShieldEnabled(
@@ -1072,6 +1090,7 @@ class MainActivity : AppCompatActivity() {
             updatePointerStatusUI(false)
         }
 
+        controller.setRendererActive(true)
         controller.onResume()
         if (controller.webView?.url != resolved) {
             controller.loadUrl(resolved)
@@ -1096,6 +1115,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (!currentUrl.isNullOrBlank()) {
             controller.webView?.let { wv ->
+                wv.evaluateJavascript("window.__veyraFlushContinueWatching && window.__veyraFlushContinueWatching();", null)
                 if (HeroThumbnailCache.get(this, currentUrl) == null) {
                     HeroThumbnailCache.captureFromWebView(this, currentUrl, wv) {
                         updateHeroCard()
@@ -1127,6 +1147,7 @@ class MainActivity : AppCompatActivity() {
         updatePointerStatusUI(pointerController.isPointerModeActive)
         updateHeroCard()
         refreshBookmarksShelf()
+        refreshContinueWatchingShelf()
         if (!pointerController.isPointerModeActive) {
             val restoreTarget = lastFocusedHomeView?.takeIf { it.isShown && it.isFocusable } ?: binding.btnHeroResume
             restoreTarget.requestFocus()
@@ -1805,6 +1826,8 @@ class MainActivity : AppCompatActivity() {
         } else if (binding.browserContainer.visibility == View.VISIBLE) {
             controller.setRendererActive(true)
             controller.onResume()
+        } else if (binding.homeContainer.visibility == View.VISIBLE) {
+            refreshContinueWatchingShelf()
         }
     }
 
@@ -1812,6 +1835,7 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         isActivityResumed = false
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        controller.webView?.evaluateJavascript("window.__veyraFlushContinueWatching && window.__veyraFlushContinueWatching();", null)
         controller.onPause()
         controller.setRendererActive(false)
     }
@@ -1823,6 +1847,7 @@ class MainActivity : AppCompatActivity() {
         controller.webView?.onPause()
         controller.webView?.pauseTimers()
         SecurityPolicy.flushCookies()
+        BrowserPreferences.flushPendingWrites(300L)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -2650,6 +2675,431 @@ class MainActivity : AppCompatActivity() {
             val activeIdx = tabs.indexOfFirst { it.isActive }
             val focusIdx = if (activeIdx >= 0) activeIdx else 0
             binding.containerTabCards.getChildAt(focusIdx)?.requestFocus()
+        }
+    }
+
+    // --- Continue Watching (Zero-Screenshot 16:9 Branded Gradient Shelf) ---
+
+    private var bridgedWebViewHash: Int = 0
+
+    private fun attachContinueWatchingBridge(webView: WebView) {
+        val idHash = System.identityHashCode(webView)
+        if (bridgedWebViewHash == idHash) return
+        bridgedWebViewHash = idHash
+        try {
+            webView.removeJavascriptInterface("__veyraContinueWatching")
+            webView.addJavascriptInterface(ContinueWatchingBridge(), "__veyraContinueWatching")
+        } catch (_: Throwable) {}
+    }
+
+    @Keep
+    private inner class ContinueWatchingBridge {
+        @JavascriptInterface
+        fun reportPlayback(
+            rawTitle: String?,
+            currentTimeSec: Double,
+            durationSec: Double,
+            posterUrl: String?,
+            relX: Double,
+            relY: Double,
+            relW: Double,
+            relH: Double
+        ) {
+            val cur = currentTimeSec.toLong().coerceAtLeast(0L)
+            val dur = durationSec.toLong().coerceAtLeast(0L)
+            if (cur < 5L) return
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val rawUrl = controller.webView?.url
+                val url = if (controller.isAuthOrTrapUrl(rawUrl) && !controller.lastTvEntryUrl.isNullOrBlank()) {
+                    controller.lastTvEntryUrl
+                } else {
+                    rawUrl
+                }
+                if (url.isNullOrBlank() || url == "about:blank") return@runOnUiThread
+                val host = (Uri.parse(url).host ?: "").removePrefix("www.").lowercase()
+                val genericPlayerTitles = setOf("streamvin", "vidsrc", "filemoon", "embed", "player", "video")
+                val candidateTitle = rawTitle?.trim()?.takeIf {
+                    it.isNotBlank() && it.lowercase() !in genericPlayerTitles
+                } ?: controller.webView?.title
+                val title = cleanContinueWatchingTitle(candidateTitle, url)
+                android.util.Log.i("VeyraCW", "reportPlayback url=$url cur=$cur dur=$dur title=$title")
+                val resolvedThumbUrl = ContinueWatchingThumbCache.extractYouTubeThumbnailUrl(url)
+                    ?: posterUrl?.trim()?.takeIf { it.startsWith("http") }
+
+                BrowserPreferences.saveContinueWatchingItem(
+                    context = this@MainActivity,
+                    url = url,
+                    cleanedTitle = title,
+                    domain = host,
+                    progressSeconds = cur,
+                    durationSeconds = dur,
+                    thumbnailUrl = resolvedThumbUrl
+                )
+                if (resolvedThumbUrl != null) {
+                    ContinueWatchingThumbCache.prefetchRemoteThumbnail(this@MainActivity, url, resolvedThumbUrl)
+                } else if (binding.browserContainer.visibility == View.VISIBLE) {
+                    val isFs = binding.fullscreenContainer.visibility == View.VISIBLE
+                    if (isFs || (relW > 0.25 && relH > 0.25)) {
+                        val targetView = if (isFs) {
+                            binding.fullscreenContainer
+                        } else {
+                            controller.webView ?: binding.browserContainer
+                        }
+                        ContinueWatchingThumbCache.capturePixelCopyFallback(
+                            activity = this@MainActivity,
+                            targetView = targetView,
+                            pageUrl = url,
+                            relX = if (isFs) 0f else relX.toFloat(),
+                            relY = if (isFs) 0f else relY.toFloat(),
+                            relW = if (isFs) 1f else relW.toFloat(),
+                            relH = if (isFs) 1f else relH.toFloat()
+                        )
+                    }
+                }
+                if (binding.homeContainer.visibility == View.VISIBLE) {
+                    refreshContinueWatchingShelf()
+                }
+            }
+        }
+    }
+
+    private fun cleanContinueWatchingTitle(rawTitle: String?, url: String): String {
+        var title = (rawTitle ?: "").trim()
+        if (title.isBlank()) {
+            return (Uri.parse(url).host ?: url).removePrefix("www.")
+        }
+        val bracketedTags = Regex("\\s*[\\[\\(](?:1080p|720p|480p|4K|UHD|HD|CAM|HDRip|WEB-DL|BluRay)[^\\]\\)]*[\\]\\)]", RegexOption.IGNORE_CASE)
+        title = title.replace(bracketedTags, "")
+        val seoSuffixes = listOf(
+            " - Watch Online", " | Watch Online", " - Full Movie", " | Full Movie",
+            " - Free Streaming", " | Free Streaming", " - Watch Free", " | Watch Free",
+            " - YouTube", " | YouTube", " - JioHotstar", " | JioHotstar",
+            " - Hotstar", " | Hotstar", " - Netflix", " | Netflix",
+            " - Prime Video", " | Prime Video", " - SonyLIV", " | SonyLIV",
+            " - ZEE5", " | ZEE5", " - MX Player", " | MX Player"
+        )
+        for (suffix in seoSuffixes) {
+            val idx = title.indexOf(suffix, ignoreCase = true)
+            if (idx > 0) {
+                title = title.substring(0, idx)
+            }
+        }
+        title = title.trim(' ', '-', '|', '•', ':', '—', '–')
+        return title.ifBlank { (Uri.parse(url).host ?: url).removePrefix("www.") }
+    }
+
+    private var lastRenderedContinueWatchingHash: Int? = null
+
+    private fun refreshContinueWatchingShelf() {
+        val items = BrowserPreferences.getContinueWatchingItems(this)
+        val dataHash = items.hashCode()
+        if (lastRenderedContinueWatchingHash == dataHash &&
+            ((items.isEmpty() && binding.layoutContinueWatchingSection.visibility == View.GONE) ||
+                (items.isNotEmpty() && binding.containerContinueWatching.childCount == items.size))
+        ) {
+            return
+        }
+        lastRenderedContinueWatchingHash = dataHash
+        val container = binding.containerContinueWatching
+        container.removeAllViews()
+
+        if (items.isEmpty()) {
+            binding.layoutContinueWatchingSection.visibility = View.GONE
+            binding.btnHeroResume.nextFocusDownId = R.id.tileYoutube
+            binding.btnHeroNewTab.nextFocusDownId = R.id.tileYoutube
+            return
+        }
+
+        binding.layoutContinueWatchingSection.visibility = View.VISIBLE
+        val density = resources.displayMetrics.density
+        val cardMarginEndPx = (8 * density).toInt()
+        val cardHeightPx = (76 * density).toInt()
+        val cardWidthPx = (cardHeightPx * 16f / 9f).toInt()
+
+        var firstCardId = View.NO_ID
+        items.forEachIndexed { index, item ->
+            val card = createContinueWatchingCard(item, cardWidthPx, cardHeightPx, cardMarginEndPx, index == items.lastIndex)
+            if (index == 0) firstCardId = card.id
+            container.addView(card)
+        }
+
+        if (firstCardId != View.NO_ID) {
+            binding.btnHeroResume.nextFocusDownId = firstCardId
+            binding.btnHeroNewTab.nextFocusDownId = firstCardId
+        }
+    }
+
+    private fun createContinueWatchingCard(
+        item: BrowserPreferences.ContinueWatchingItem,
+        widthPx: Int,
+        heightPx: Int,
+        marginEndPx: Int,
+        isLast: Boolean
+    ): FrameLayout {
+        val density = resources.displayMetrics.density
+        val card = FrameLayout(this).apply {
+            id = View.generateViewId()
+            layoutParams = LinearLayout.LayoutParams(widthPx, heightPx).apply {
+                marginEnd = if (isLast) 0 else marginEndPx
+            }
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            nextFocusUpId = R.id.btnHeroResume
+            nextFocusDownId = R.id.tileYoutube
+            background = buildDomainGradientDrawable(item.domain, density)
+            foreground = buildContinueWatchingFocusBorder(density)
+            clipToOutline = true
+        }
+
+        val thumbView = ImageView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            visibility = View.GONE
+        }
+        val scrimView = View(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.TRANSPARENT, Color.parseColor("#660A0B0F"), Color.parseColor("#E60A0B0F"))
+            )
+        }
+        card.addView(thumbView)
+        card.addView(scrimView)
+
+        val cachedThumb = ContinueWatchingThumbCache.loadThumbnail(this@MainActivity, item) { loadedBmp ->
+            if (!isFinishing && !isDestroyed && !loadedBmp.isRecycled) {
+                thumbView.setImageBitmap(loadedBmp)
+                thumbView.visibility = View.VISIBLE
+            }
+        }
+        if (cachedThumb != null && !cachedThumb.isRecycled) {
+            thumbView.setImageBitmap(cachedThumb)
+            thumbView.visibility = View.VISIBLE
+        }
+
+        val content = LinearLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            orientation = LinearLayout.VERTICAL
+            val padH = (7 * density).toInt()
+            val padV = (6 * density).toInt()
+            setPadding(padH, padV, padH, padV)
+        }
+
+        // Top row: favicon + domain + relative time
+        val topRow = LinearLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val faviconSize = (13 * density).toInt()
+        val faviconSlot = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(faviconSize, faviconSize).apply {
+                marginEnd = (4 * density).toInt()
+            }
+        }
+        val monogram = TextView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            gravity = Gravity.CENTER
+            text = (item.domain.firstOrNull()?.uppercaseChar() ?: 'W').toString()
+            textSize = 8f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#44FFFFFF"))
+            }
+        }
+        val faviconView = ImageView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = View.GONE
+        }
+        faviconSlot.addView(monogram)
+        faviconSlot.addView(faviconView)
+
+        val cached = FaviconCache.get(this@MainActivity, item.domain) { loadedBmp ->
+            if (!isFinishing && !isDestroyed && !loadedBmp.isRecycled) {
+                faviconView.setImageBitmap(loadedBmp)
+                faviconView.visibility = View.VISIBLE
+                monogram.visibility = View.GONE
+            }
+        }
+        if (cached != null && !cached.isRecycled) {
+            faviconView.setImageBitmap(cached)
+            faviconView.visibility = View.VISIBLE
+            monogram.visibility = View.GONE
+        }
+
+        val domainView = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            text = item.domain.ifBlank { "web" }
+            textSize = 8.5f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        topRow.addView(faviconSlot)
+        topRow.addView(domainView)
+
+        val spacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        val titleView = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            text = item.cleanedTitle
+            textSize = 10.5f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(Color.WHITE)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        content.addView(topRow)
+        content.addView(spacer)
+        content.addView(titleView)
+        card.addView(content)
+
+        // Thin bottom progress bar when durationSeconds > 0
+        if (item.durationSeconds > 0L) {
+            val pct = (item.progressSeconds.toFloat() / item.durationSeconds.toFloat()).coerceIn(0.03f, 1f)
+            val barTrack = FrameLayout(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    (3 * density).toInt(),
+                    Gravity.BOTTOM
+                )
+                setBackgroundColor(Color.parseColor("#44FFFFFF"))
+            }
+            val barFill = View(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    (widthPx * pct).toInt().coerceAtLeast((6 * density).toInt()),
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+                setBackgroundColor(Color.parseColor("#38BDF8"))
+            }
+            barTrack.addView(barFill)
+            card.addView(barTrack)
+        }
+
+        TvMotionHelper.attachTvFocusAnimation(
+            view = card,
+            scaleFactor = 1.05f,
+            elevationDp = 0f,
+            parentHorizontalScroll = binding.scrollShelfContinueWatching,
+            parentVerticalScroll = binding.homeContainer
+        )
+
+        card.setOnClickListener {
+            loadWebPage(item.url)
+        }
+
+        card.setOnLongClickListener {
+            showRemoveContinueWatchingDialog(item)
+            true
+        }
+
+        card.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_UP) {
+                showRemoveContinueWatchingDialog(item)
+                true
+            } else {
+                false
+            }
+        }
+
+        return card
+    }
+
+    private fun showRemoveContinueWatchingDialog(item: BrowserPreferences.ContinueWatchingItem) {
+        AlertDialog.Builder(this)
+            .setTitle("Remove from Continue Watching")
+            .setMessage("Remove \"${item.cleanedTitle}\"?")
+            .setPositiveButton("Remove") { _, _ ->
+                BrowserPreferences.removeContinueWatchingItem(this, item.url)
+                refreshContinueWatchingShelf()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun buildContinueWatchingFocusBorder(density: Float): StateListDrawable {
+        val focused = GradientDrawable().apply {
+            cornerRadius = 10f * density
+            setColor(Color.TRANSPARENT)
+            setStroke((2 * density).toInt().coerceAtLeast(2), Color.parseColor("#7C83FF"))
+        }
+        val normal = GradientDrawable().apply {
+            cornerRadius = 10f * density
+            setColor(Color.TRANSPARENT)
+            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#2EFFFFFF"))
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(), normal)
+        }
+    }
+
+    private fun buildDomainGradientDrawable(domain: String, density: Float): GradientDrawable {
+        val palettes = arrayOf(
+            intArrayOf(Color.parseColor("#4C1D24"), Color.parseColor("#111827")), // Crimson / Slate (YouTube)
+            intArrayOf(Color.parseColor("#1E2952"), Color.parseColor("#0F172A")), // Indigo / Navy (Hotstar)
+            intArrayOf(Color.parseColor("#13382C"), Color.parseColor("#0F172A")), // Emerald / Charcoal
+            intArrayOf(Color.parseColor("#422D15"), Color.parseColor("#111827")), // Amber / Slate
+            intArrayOf(Color.parseColor("#2E1D47"), Color.parseColor("#111827"))  // Violet / Slate
+        )
+        val idx = when {
+            domain.contains("youtube") -> 0
+            domain.contains("hotstar") -> 1
+            else -> kotlin.math.abs(domain.hashCode()) % palettes.size
+        }
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, palettes[idx]).apply {
+            cornerRadius = 10f * density
+            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#2EFFFFFF"))
+        }
+    }
+
+    private fun formatRelativeTime(timestampMs: Long): String {
+        if (timestampMs <= 0L) return ""
+        val diffMs = (System.currentTimeMillis() - timestampMs).coerceAtLeast(0L)
+        val mins = diffMs / 60_000L
+        val hours = mins / 60L
+        val days = hours / 24L
+        return when {
+            mins < 2L -> "Just now"
+            mins < 60L -> "${mins}m ago"
+            hours < 24L -> "${hours}h ago"
+            days == 1L -> "Yesterday"
+            else -> "${days}d ago"
         }
     }
 }

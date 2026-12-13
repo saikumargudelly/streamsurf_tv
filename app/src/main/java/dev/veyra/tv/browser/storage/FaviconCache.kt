@@ -19,7 +19,7 @@ import java.util.concurrent.Executors
  */
 object FaviconCache {
 
-    private const val TARGET_PX = 96
+    private const val TARGET_PX = 64
     private const val DEFAULT_MAX_BYTES_KB = 2 * 1024 // 2 MB
     private const val DISK_SUBDIR = "favicons"
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -124,8 +124,13 @@ object FaviconCache {
                 val dir = getDiskCacheDir(appContext)
                 if (!dir.exists()) dir.mkdirs()
                 val file = File(dir, "$key.png")
+                val toSave = if (bitmap.width > TARGET_PX || bitmap.height > TARGET_PX) {
+                    Bitmap.createScaledBitmap(bitmap, TARGET_PX, TARGET_PX, true)
+                } else {
+                    bitmap
+                }
                 FileOutputStream(file).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    toSave.compress(Bitmap.CompressFormat.PNG, 100, out)
                     out.flush()
                 }
             } catch (_: Exception) {
@@ -150,6 +155,6 @@ object FaviconCache {
     }
 
     private fun getDiskCacheDir(context: Context): File {
-        return File(context.applicationContext.cacheDir, DISK_SUBDIR)
+        return File(context.applicationContext.filesDir, DISK_SUBDIR)
     }
 }
