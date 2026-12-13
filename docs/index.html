@@ -20,41 +20,32 @@
   />
   <meta property="og:type" content="website" />
   <style>
-    /* Graphite Iris palette matching app/src/main/res/values/colors.xml */
     :root {
-      --bg: #0a0b10;
-      --bg-elev: #12141b;
-      --bg-elev-2: #1b1e28;
-      --bg-pill: #161922;
-      --panel-bg: rgba(18, 20, 27, 0.92);
-      --border: #20242f;
-      --border-strong: #2d3240;
+      --bg: #08090d;
+      --bg-tv: #0a0b10;
+      --surface: #11131a;
+      --surface-2: #181b25;
+      --pill: #161922;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
       --text: #f4f5f9;
       --muted: #9aa1b2;
-      --dim: #6e7689;
-      --indigo: #7c83ff;
-      --indigo-soft: #8f94ff;
+      --dim: #687084;
+      --iris: #8f94ff;
+      --iris-deep: #7c83ff;
       --focus-ring: #b4b7ff;
-      --focus-glow: rgba(143, 148, 255, 0.2);
-      --lilac: #b4b7ff;
-      --gold: #e6b96a;
-      --sky: #38bdf8;
       --green: #4caf50;
       --red: #ef5350;
       --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-      --maxw: 1240px;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --maxw: 1040px;
     }
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; }
     body {
       font-family: var(--sans);
-      background-color: var(--bg);
-      background-image:
-        radial-gradient(ellipse 70% 45% at 50% -10%, rgba(143, 148, 255, 0.11), transparent 70%),
-        radial-gradient(rgba(195, 200, 214, 0.05) 1px, transparent 1px);
-      background-size: 100% 100%, 24px 24px;
+      background: var(--bg);
       color: var(--text);
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
@@ -69,178 +60,163 @@
       width: 100%;
       max-width: var(--maxw);
       margin: 0 auto;
-      padding: 0 clamp(16px, 4vw, 32px);
+      padding: 0 24px;
     }
 
-    /* Top bar */
+    /* Minimal Top Navigation (Cursor / Maccy style) */
     .topbar {
       position: sticky;
       top: 0;
       z-index: 50;
-      background: rgba(10, 11, 16, 0.88);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      background: rgba(8, 9, 13, 0.8);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
       border-bottom: 1px solid var(--border);
     }
     .topbar-inner {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      height: 58px;
+      height: 56px;
       gap: 16px;
     }
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 1rem;
+      gap: 9px;
+      font-weight: 650;
+      font-size: 0.95rem;
       letter-spacing: -0.02em;
-      flex-shrink: 0;
     }
     .brand-icon {
-      width: 26px;
-      height: 26px;
-      border-radius: 7px;
-      background: var(--indigo-soft);
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--iris);
       display: grid;
       place-items: center;
-      flex-shrink: 0;
     }
     .brand-icon svg {
-      width: 16px;
-      height: 16px;
-      color: #0a0b10;
+      width: 14px;
+      height: 14px;
+      color: #08090d;
     }
     .brand-tag {
       font-family: var(--mono);
-      font-size: 0.72rem;
-      font-weight: 500;
-      color: var(--focus-ring);
-      border: 1px solid rgba(143, 148, 255, 0.35);
-      background: rgba(143, 148, 255, 0.14);
-      padding: 1px 7px;
-      border-radius: 4px;
+      font-size: 0.7rem;
+      color: var(--muted);
+      border: 1px solid var(--border-strong);
+      padding: 1px 6px;
+      border-radius: 999px;
     }
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 22px;
-      font-size: 0.88rem;
+      gap: 24px;
+      font-size: 0.86rem;
       color: var(--muted);
     }
     .nav-links a:hover { color: var(--text); }
     .nav-cta {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 7px 13px;
-      border-radius: 7px;
+      padding: 6px 13px;
+      border-radius: 999px;
       background: var(--text);
       color: var(--bg);
       font-weight: 600;
-      font-size: 0.84rem;
-      white-space: nowrap;
+      font-size: 0.82rem;
       transition: opacity 0.15s ease;
     }
-    .nav-cta:hover { opacity: 0.9; }
+    .nav-cta:hover { opacity: 0.88; }
 
-    /* Hero split */
+    /* Centered Hero (Maccy / Cursor layout) */
     .hero {
-      padding: clamp(40px, 6.5vw, 80px) 0 clamp(44px, 6vw, 72px);
-      border-bottom: 1px solid var(--border);
+      position: relative;
+      padding: clamp(48px, 7vw, 88px) 0 48px;
+      text-align: center;
+      overflow: hidden;
     }
-    .hero-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
-      gap: clamp(24px, 3.5vw, 44px);
+    .hero::before {
+      content: "";
+      position: absolute;
+      top: -120px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 780px;
+      height: 420px;
+      background: radial-gradient(ellipse at center, rgba(143, 148, 255, 0.16), transparent 70%);
+      pointer-events: none;
+    }
+    .hero-eyebrow {
+      display: inline-flex;
       align-items: center;
-    }
-    .hero-meta {
+      gap: 8px;
       font-family: var(--mono);
-      font-size: 0.78rem;
-      color: var(--indigo-soft);
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      margin-bottom: 14px;
+      font-size: 0.74rem;
+      color: var(--focus-ring);
+      background: rgba(143, 148, 255, 0.1);
+      border: 1px solid rgba(143, 148, 255, 0.25);
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 20px;
     }
     h1 {
-      font-size: clamp(2.05rem, 4.3vw, 3.2rem);
-      font-weight: 750;
-      letter-spacing: -0.035em;
-      line-height: 1.08;
-      margin-bottom: 18px;
+      font-size: clamp(2.2rem, 5vw, 3.6rem);
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      line-height: 1.06;
+      max-width: 18ch;
+      margin: 0 auto 16px;
     }
     .hero-lead {
       color: var(--muted);
-      font-size: clamp(0.98rem, 1.5vw, 1.08rem);
-      max-width: 52ch;
-      margin-bottom: 24px;
+      font-size: clamp(1rem, 1.5vw, 1.12rem);
+      max-width: 54ch;
+      margin: 0 auto 28px;
     }
     .hero-actions {
-      display: flex;
+      display: inline-flex;
       flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 22px;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 44px;
     }
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
-      min-height: 42px;
-      padding: 9px 18px;
-      border-radius: 8px;
+      padding: 11px 20px;
+      border-radius: 999px;
       font-size: 0.9rem;
       font-weight: 600;
-      border: 1px solid transparent;
-      transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+      transition: transform 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
     }
-    .btn:active { transform: translateY(1px); }
+    .btn:hover { transform: translateY(-1px); }
     .btn-primary {
-      background: var(--indigo-soft);
+      background: var(--text);
       color: var(--bg);
-      border-color: var(--focus-ring);
     }
-    .btn-primary:hover { background: var(--focus-ring); }
     .btn-outline {
-      background: var(--bg-elev);
-      border-color: var(--border-strong);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
       color: var(--text);
     }
     .btn-outline:hover { border-color: var(--focus-ring); }
 
-    .spec-strip {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px 18px;
-      padding-top: 18px;
-      border-top: 1px solid var(--border);
-      font-family: var(--mono);
-      font-size: 0.77rem;
-      color: var(--dim);
+    /* Centerpiece 16:9 TV Showcase */
+    .showcase-wrap {
+      max-width: 920px;
+      margin: 0 auto;
+      text-align: left;
     }
-    .spec-strip span strong {
-      color: var(--muted);
-      font-weight: 600;
-    }
-
-    /* Interactive 16:9 TV Preview */
-    .demo-col {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      min-width: 0;
-    }
-    .demo-caption {
+    .showcase-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px;
-      font-family: var(--mono);
-      font-size: 0.73rem;
-      color: var(--dim);
+      gap: 12px;
+      margin-bottom: 10px;
+      font-size: 0.78rem;
+      color: var(--muted);
     }
     .demo-controls {
       display: flex;
@@ -248,62 +224,63 @@
       gap: 8px;
     }
     .net-sim-btn {
-      padding: 3px 9px;
-      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      padding: 4px 10px;
+      border-radius: 999px;
       border: 1px solid var(--border-strong);
-      background: var(--bg-elev);
+      background: var(--surface);
       color: var(--muted);
-      font-size: 0.71rem;
-      transition: border-color 0.15s ease, color 0.15s ease;
     }
-    .net-sim-btn:hover {
-      border-color: var(--focus-ring);
-      color: var(--text);
-    }
+    .net-sim-btn:hover { color: var(--text); border-color: var(--focus-ring); }
     .view-switch {
       display: inline-flex;
-      border: 1px solid var(--border-strong);
-      border-radius: 6px;
-      overflow: hidden;
-      background: var(--bg-elev);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px;
     }
     .view-switch button {
-      padding: 3px 9px;
-      font-size: 0.71rem;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      padding: 3px 11px;
+      border-radius: 999px;
       color: var(--muted);
     }
     .view-switch button.active {
-      background: var(--bg-elev-2);
+      background: var(--surface-2);
       color: var(--text);
     }
 
+    /* Authentic 16:9 StreamSurf TV Frame */
     .tv-frame {
       position: relative;
       width: 100%;
       aspect-ratio: 16 / 9;
-      min-height: 360px;
-      border-radius: 14px;
-      background: var(--bg);
+      border-radius: 16px;
+      background: var(--bg-tv);
       border: 1px solid var(--border-strong);
-      box-shadow: 0 28px 64px -18px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      box-shadow:
+        0 32px 80px -20px rgba(0, 0, 0, 0.9),
+        0 0 0 1px rgba(255, 255, 255, 0.04),
+        0 0 90px -30px rgba(143, 148, 255, 0.25);
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      padding: 16px 22px;
+      padding: 22px 30px;
     }
 
-    /* Non-blocking TV Connectivity Pill */
     .tv-net-pill {
       position: absolute;
-      top: 12px;
-      right: 16px;
+      top: 16px;
+      right: 24px;
       z-index: 30;
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 10px;
+      padding: 5px 12px;
       border-radius: 999px;
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 500;
       background: #2a161b;
       border: 1px solid #ef5350;
@@ -311,474 +288,289 @@
       opacity: 0;
       transform: translateY(-6px);
       pointer-events: none;
-      transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+      transition: opacity 0.15s ease, transform 0.15s ease;
     }
-    .tv-net-pill.visible {
-      opacity: 1;
-      transform: translateY(0);
-    }
-    .tv-net-pill.online {
-      background: #13261e;
-      border-color: #4caf50;
-      color: var(--text);
-    }
-    .tv-net-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--red);
-    }
-    .tv-net-pill.online .tv-net-dot {
-      background: var(--green);
-    }
+    .tv-net-pill.visible { opacity: 1; transform: translateY(0); }
+    .tv-net-pill.online { background: #13261e; border-color: #4caf50; }
+    .tv-net-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
+    .tv-net-pill.online .tv-net-dot { background: var(--green); }
 
     /* TV Top Bar */
     .tv-topbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      height: 28px;
+      gap: 12px;
+      height: 32px;
       flex-shrink: 0;
-      margin-bottom: 10px;
-      flex-wrap: nowrap;
-    }
-    .tv-pills {
-      display: flex;
-      align-items: center;
-      gap: 3px;
-      flex-wrap: nowrap;
-      min-width: 0;
-    }
-    .tv-pill {
-      height: 24px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0 9px;
-      border-radius: 999px;
-      font-size: 10px;
-      line-height: 1;
-      font-weight: 500;
-      color: var(--muted);
-      border: 1px solid transparent;
-      white-space: nowrap;
-      transition: background 0.14s ease, color 0.14s ease, transform 0.14s ease;
-    }
-    .tv-pill:hover {
-      color: var(--text);
-      background: var(--bg-pill);
-    }
-    .tv-pill.active {
-      background: var(--text);
-      color: var(--bg);
-      font-weight: 650;
+      margin-bottom: 12px;
     }
     .tv-brand {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      font-size: 11.5px;
+      gap: 8px;
+      font-size: 13px;
       font-weight: 700;
       color: var(--text);
       letter-spacing: -0.02em;
       white-space: nowrap;
     }
-    .tv-brand-logo {
-      width: 15px;
-      height: 15px;
-      color: #7C83FF;
-      flex-shrink: 0;
+    .tv-brand-logo { width: 18px; height: 18px; color: var(--iris-deep); }
+    .tv-pills {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: nowrap;
     }
+    .tv-pill {
+      height: 28px;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 12px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--muted);
+      white-space: nowrap;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .tv-pill:hover { color: var(--text); background: var(--pill); }
+    .tv-pill.active { background: var(--text); color: var(--bg-tv); font-weight: 650; }
     .tv-util-btns {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       position: relative;
     }
     .tv-circle-btn {
-      width: 24px;
-      height: 24px;
+      width: 28px;
+      height: 28px;
       border-radius: 50%;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      color: #C3C8D6;
-      background: var(--bg-pill);
+      color: #c3c8d6;
+      background: var(--pill);
       border: 1px solid var(--border);
-      cursor: pointer;
       transition: border-color 0.12s ease, color 0.12s ease, transform 0.12s ease;
     }
-    .tv-circle-btn:hover,
-    .tv-circle-btn.active {
+    .tv-circle-btn:hover, .tv-circle-btn.active {
       color: var(--text);
       border-color: var(--focus-ring);
       transform: scale(1.06);
     }
     .tv-clock {
       font-family: var(--mono);
-      font-size: 9.5px;
-      color: #8B90A0;
-      padding-left: 2px;
+      font-size: 11px;
+      color: #8b90a0;
       white-space: nowrap;
+      padding-left: 4px;
     }
 
     /* Home Settings Popup */
     .tv-home-settings-popup {
       position: absolute;
-      top: 32px;
+      top: 36px;
       right: 0;
       z-index: 25;
-      width: 196px;
-      background: #12141B;
+      width: 220px;
+      background: #12141b;
       border: 1px solid var(--border-strong);
       border-radius: 10px;
       padding: 6px;
-      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.72);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.75);
       display: none;
       flex-direction: column;
       gap: 3px;
     }
-    .tv-home-settings-popup.open {
-      display: flex;
-    }
+    .tv-home-settings-popup.open { display: flex; }
     .tv-settings-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 6px 8px;
+      padding: 7px 10px;
       border-radius: 6px;
-      font-size: 10.5px;
+      font-size: 11.5px;
       color: var(--text);
       cursor: pointer;
     }
-    .tv-settings-row:hover {
-      background: #1B1E28;
-    }
-    .tv-settings-val {
-      font-family: var(--mono);
-      font-size: 9.5px;
-      color: var(--accent);
-    }
+    .tv-settings-row:hover { background: var(--surface-2); }
+    .tv-settings-val { font-family: var(--mono); font-size: 10.5px; color: var(--iris); }
 
-    /* Expandable Search Capsule Bar (hidden by default like activity_main.xml) */
+    /* Expandable Search Bar */
     .tv-search-bar {
       display: none;
       align-items: center;
-      gap: 6px;
-      background: var(--bg-surface);
+      gap: 8px;
+      background: var(--surface);
       border: 1px solid var(--border-strong);
       border-radius: 999px;
-      padding: 3px 4px 3px 12px;
+      padding: 4px 5px 4px 14px;
+      margin-bottom: 10px;
     }
-    .tv-search-bar.open {
-      display: flex;
-    }
-    .tv-search-bar:focus-within {
-      border-color: var(--focus-ring);
-    }
+    .tv-search-bar.open { display: flex; }
+    .tv-search-bar:focus-within { border-color: var(--focus-ring); }
     .tv-search-input {
       flex: 1;
       background: transparent;
       border: none;
       outline: none;
       color: var(--text);
-      font-size: 10.5px;
+      font-size: 11.5px;
       font-family: inherit;
     }
-    .tv-search-input::placeholder {
-      color: var(--muted);
-    }
+    .tv-search-input::placeholder { color: var(--muted); }
     .tv-search-go {
-      padding: 3px 10px;
+      padding: 4px 12px;
       border-radius: 999px;
-      background: var(--accent);
-      color: #0a0b10;
-      font-size: 10px;
+      background: var(--iris);
+      color: #08090d;
+      font-size: 11px;
       font-weight: 700;
-      cursor: pointer;
     }
 
-    /* Home Screen View */
+    /* Home Content */
     .tv-home-view {
       display: flex;
       flex-direction: column;
-      gap: 8px;
       flex: 1;
       min-height: 0;
     }
     .tv-tab-panel {
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 12px;
       flex: 1;
       min-height: 0;
     }
     .tv-hero-card {
       position: relative;
-      border-radius: 12px;
-      padding: 14px 16px;
+      border-radius: 14px;
+      padding: 20px 24px;
       background:
-        linear-gradient(90deg, #0A0B0F 0%, rgba(10, 11, 15, 0.86) 44%, rgba(10, 11, 15, 0.35) 100%),
+        linear-gradient(90deg, #0a0b0f 0%, rgba(10, 11, 15, 0.88) 45%, rgba(10, 11, 15, 0.35) 100%),
         radial-gradient(circle at 78% 36%, rgba(124, 131, 255, 0.32), transparent 56%),
         linear-gradient(135deg, #1b1e28 0%, #2b2646 55%, #12141b 100%);
       border: 1px solid rgba(255, 255, 255, 0.08);
       display: flex;
       align-items: flex-end;
       justify-content: space-between;
-      gap: 12px;
+      gap: 16px;
       flex: 1;
-      min-height: 148px;
+      min-height: 0;
       cursor: pointer;
-      transition: transform 0.12s ease, border-color 0.12s ease;
+      transition: border-color 0.14s ease;
     }
-    .tv-hero-left {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      max-width: 72%;
-    }
+    .tv-hero-card:hover { border-color: rgba(180, 183, 255, 0.4); }
+    .tv-hero-left { display: flex; flex-direction: column; gap: 5px; max-width: 72%; }
     .tv-hero-overline {
-      font-size: 8.5px;
+      font-size: 9.5px;
       font-weight: 700;
       letter-spacing: 0.18em;
-      color: #7C83FF;
+      color: var(--iris-deep);
       text-transform: uppercase;
+    }
+    .tv-hero-title {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #f2f3f5;
+      line-height: 1.15;
     }
     .tv-hero-meta-row {
       display: flex;
       align-items: center;
-      gap: 6px;
-      font-size: 10px;
-      color: #B4B8C5;
-      margin-bottom: 4px;
-    }
-    .tv-hero-meta-row strong {
-      color: #F2F3F5;
-      font-weight: 600;
-    }
-    .tv-hero-chip {
-      font-size: 9.5px;
-      font-weight: 500;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: rgba(18, 20, 27, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #F2F3F5;
-      white-space: nowrap;
-    }
-    .tv-hero-actions {
-      display: flex;
-      align-items: center;
       gap: 7px;
-      margin-top: 2px;
+      font-size: 11.5px;
+      color: #b4b8c5;
+      margin-bottom: 6px;
     }
+    .tv-hero-meta-row strong { color: #f2f3f5; font-weight: 600; }
+    .tv-hero-actions { display: flex; align-items: center; gap: 9px; }
     .tv-resume-pill {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 5px 13px;
+      gap: 6px;
+      padding: 7px 16px;
       border-radius: 999px;
-      background: #F2F3F5;
-      color: #0A0B0F;
-      font-size: 10.5px;
+      background: #f2f3f5;
+      color: #0a0b0f;
+      font-size: 11.5px;
       font-weight: 700;
-      cursor: pointer;
     }
     .tv-newtab-cta {
-      padding: 5px 12px;
+      padding: 7px 14px;
       border-radius: 999px;
       background: rgba(27, 30, 40, 0.85);
       border: 1px solid rgba(255, 255, 255, 0.16);
-      color: #F2F3F5;
-      font-size: 10.5px;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    .tv-newtab-cta:hover {
-      border-color: var(--focus-ring);
-    }
-    .tv-sub-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 11px;
-      font-weight: 650;
-      color: var(--text);
-    }
-    .tv-sub-hint {
-      font-size: 9.5px;
-      color: var(--muted);
+      color: #f2f3f5;
+      font-size: 11.5px;
       font-weight: 500;
     }
-    .tv-sub-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      overflow-y: auto;
-    }
-    .tv-sub-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      cursor: pointer;
-      transition: border-color 0.12s ease, background 0.12s ease;
-    }
-    .tv-sub-row:hover {
-      border-color: var(--focus-ring);
-      background: var(--bg-elevated);
-    }
-    .tv-sub-row-title {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--text);
-    }
-    .tv-sub-row-meta {
-      font-family: var(--mono);
-      font-size: 9.5px;
-      color: var(--muted);
-    }
-    .tv-hero-card:hover {
-      transform: scale(1.015);
-      border-color: var(--focus-ring);
-    }
-    .tv-hero-badge {
-      font-family: var(--mono);
-      font-size: 9px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--focus-ring);
-      margin-bottom: 3px;
-    }
-    .tv-hero-title {
-      font-size: 13.5px;
-      font-weight: 700;
-      color: var(--text);
-      line-height: 1.25;
-    }
-    .tv-hero-sub {
+    .tv-newtab-cta:hover { border-color: var(--focus-ring); }
+    .tv-hero-chip {
       font-size: 10.5px;
-      color: var(--muted);
-    }
-    .tv-resume-cta {
-      padding: 5px 11px;
-      border-radius: 6px;
-      background: var(--text);
-      color: var(--bg);
-      font-size: 10.5px;
-      font-weight: 700;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(18, 20, 27, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #f2f3f5;
       white-space: nowrap;
-      flex-shrink: 0;
     }
 
+    /* Streaming Shelf */
     .tv-shelf-label {
-      font-size: 10px;
-      font-weight: 650;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--muted);
-      margin-bottom: 5px;
       display: flex;
+      align-items: center;
       justify-content: space-between;
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--text);
+      margin-bottom: 8px;
     }
     .tv-shelf-label span:last-child {
       font-family: var(--mono);
-      font-size: 9.5px;
+      font-size: 10px;
+      font-weight: 400;
       color: var(--dim);
-      text-transform: none;
     }
-    .tv-cw-row {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
-    }
-    .tv-cw-card {
-      position: relative;
-      border-radius: 7px;
-      overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      padding: 8px 9px 7px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      min-height: 68px;
-      cursor: pointer;
-      transition: transform 0.12s ease, border-color 0.12s ease;
-    }
-    .tv-cw-card:hover, .tv-cw-card.focused {
-      transform: scale(1.04);
-      border-color: var(--indigo);
-    }
-    .tv-cw-domain {
-      font-family: var(--mono);
-      font-size: 9px;
-      color: #e2e8f0;
-    }
-    .tv-cw-title {
-      font-size: 10.5px;
-      font-weight: 650;
-      color: #fff;
-      line-height: 1.25;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-      margin: 4px 0 5px;
-    }
-    .tv-cw-bar {
-      height: 2.5px;
-      border-radius: 2px;
-      background: rgba(255, 255, 255, 0.25);
-      overflow: hidden;
-    }
-    .tv-cw-bar > i {
-      display: block;
-      height: 100%;
-      background: var(--sky);
-    }
-
     .tv-ott-row {
       display: grid;
       grid-template-columns: repeat(8, minmax(0, 1fr));
-      gap: 6px;
+      gap: 8px;
     }
     .tv-ott-tile {
-      border-radius: 8px;
+      border-radius: 10px;
       background: #141720;
       border: 1px solid var(--border);
-      padding: 6px 4px;
+      padding: 10px 6px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 5px;
+      gap: 6px;
       cursor: pointer;
       transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
     }
     .tv-ott-tile:hover {
       transform: scale(1.05);
       border-color: var(--focus-ring);
-      background: #1B1E28;
+      background: var(--surface-2);
     }
     .tv-ott-squircle {
-      width: 24px;
-      height: 24px;
-      border-radius: 7px;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 9.5px;
+      font-size: 11px;
       font-weight: 800;
       color: #fff;
-      letter-spacing: -0.02em;
     }
     .tv-ott-label {
-      font-size: 8.5px;
+      font-size: 10px;
       font-weight: 600;
       color: var(--text);
       white-space: nowrap;
@@ -787,425 +579,327 @@
       max-width: 100%;
     }
 
-    /* In-Browser Player View */
+    /* Sub-panels (Bookmarks / History / Tabs) */
+    .tv-sub-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 650;
+    }
+    .tv-sub-hint { font-size: 11px; color: var(--muted); font-weight: 400; }
+    .tv-sub-list { display: flex; flex-direction: column; gap: 7px; overflow-y: auto; }
+    .tv-sub-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .tv-sub-row:hover { border-color: var(--focus-ring); background: var(--surface-2); }
+    .tv-sub-row-title { font-size: 12px; font-weight: 600; }
+    .tv-sub-row-meta { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+
+    /* Browser / Player View */
     .tv-browser-view {
       display: none;
       flex-direction: column;
       flex: 1;
       min-height: 0;
-      gap: 8px;
+      gap: 10px;
+      position: relative;
     }
     .tv-nav-toolbar {
       display: flex;
       align-items: center;
-      gap: 5px;
-      padding: 5px 8px;
-      border-radius: 8px;
-      background: linear-gradient(180deg, rgba(10, 11, 16, 0.95), rgba(16, 18, 25, 0.9));
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      font-size: 10px;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgba(16, 18, 25, 0.94);
+      border: 1px solid var(--border);
     }
     .tv-tb-btn {
-      padding: 3px 6px;
-      border-radius: 5px;
-      color: #c3c8d6;
-      background: var(--bg-pill);
-      font-family: var(--mono);
-      font-size: 9.5px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+      background: var(--pill);
+      border: 1px solid var(--border);
+      white-space: nowrap;
     }
-    .tv-tb-btn:hover, .tv-tb-btn.active {
-      background: var(--focus-glow);
-      color: var(--indigo-soft);
-    }
+    .tv-tb-btn:hover, .tv-tb-btn.active { color: var(--text); border-color: var(--focus-ring); }
     .tv-url-bar {
       flex: 1;
-      min-width: 0;
-      padding: 3px 8px;
-      border-radius: 5px;
-      background: var(--bg);
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--bg-tv);
       border: 1px solid var(--border);
       font-family: var(--mono);
-      font-size: 9.5px;
+      font-size: 11px;
       color: var(--muted);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .tv-more-popup {
+      position: absolute;
+      top: 48px;
+      right: 0;
+      z-index: 25;
+      width: 220px;
+      background: #12141b;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 6px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.75);
+      display: none;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .tv-more-popup.open { display: flex; }
+    .tv-more-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .tv-more-row:hover { background: var(--surface-2); }
+    .tv-more-row span:last-child { font-family: var(--mono); font-size: 10.5px; color: var(--iris); }
     .tv-video-stage {
       position: relative;
       flex: 1;
-      border-radius: 9px;
-      background: radial-gradient(circle at 35% 40%, #1b1e28 0%, #0a0b10 78%);
+      border-radius: 12px;
+      background:
+        radial-gradient(circle at 50% 45%, rgba(143, 148, 255, 0.16), transparent 60%),
+        #05060a;
       border: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 10px;
       cursor: pointer;
       overflow: hidden;
     }
     .tv-play-hud {
-      padding: 6px 14px;
+      padding: 8px 16px;
       border-radius: 999px;
-      background: rgba(18, 20, 27, 0.92);
+      background: rgba(18, 20, 27, 0.85);
       border: 1px solid var(--border-strong);
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--indigo-soft);
+      font-size: 12px;
+      font-weight: 600;
     }
     .tv-codec-tag {
       font-family: var(--mono);
-      font-size: 9.5px;
-      color: var(--green);
+      font-size: 10.5px;
+      color: var(--muted);
     }
     .tv-cursor-dot {
       position: absolute;
       width: 14px;
       height: 14px;
       border-radius: 50%;
-      border: 2px solid var(--text);
-      background: var(--indigo-soft);
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
-      top: 56%;
-      left: 62%;
-      display: none;
+      background: var(--iris);
+      border: 2px solid #fff;
+      box-shadow: 0 0 12px rgba(143, 148, 255, 0.9);
+      transform: translate(-50%, -50%);
       pointer-events: none;
-    }
-    .tv-cursor-dot.active {
-      display: block;
-    }
-    .tv-more-popup {
-      position: absolute;
-      top: 46px;
-      right: 18px;
-      width: 185px;
-      border-radius: 8px;
-      background: #181a22;
-      border: 1px solid #2e3344;
-      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.75);
-      padding: 4px;
       display: none;
-      flex-direction: column;
-      gap: 2px;
-      z-index: 20;
-      font-size: 10px;
+      left: 50%;
+      top: 50%;
     }
-    .tv-more-popup.open {
+    .tv-cursor-dot.active { display: block; }
+
+    /* Spec Strip */
+    .spec-strip {
+      max-width: 920px;
+      margin: 24px auto 0;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .spec-item {
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      text-align: left;
+    }
+    .spec-val {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
       display: flex;
+      align-items: baseline;
+      gap: 8px;
     }
-    .tv-more-row {
-      display: flex;
-      justify-content: space-between;
-      padding: 4px 7px;
-      border-radius: 5px;
-      color: var(--muted);
-    }
-    .tv-more-row:first-child, .tv-more-row:hover {
-      background: var(--bg-elev-2);
-      color: var(--text);
-    }
-    .tv-more-row span:last-child {
+    .spec-val span {
       font-family: var(--mono);
-      color: var(--indigo-soft);
-      font-size: 9px;
+      font-size: 0.72rem;
+      color: var(--iris);
+      font-weight: 500;
     }
+    .spec-lbl { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
 
     /* Sections */
     .sec {
-      padding: clamp(48px, 6.5vw, 84px) 0;
-      border-bottom: 1px solid var(--border);
+      padding: 72px 0;
+      border-top: 1px solid var(--border);
     }
     .sec-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      flex-wrap: wrap;
-      gap: 16px;
-      margin-bottom: 32px;
+      max-width: 60ch;
+      margin-bottom: 36px;
     }
     .sec-label {
       font-family: var(--mono);
-      font-size: 0.76rem;
+      font-size: 0.74rem;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--indigo-soft);
+      letter-spacing: 0.08em;
+      color: var(--iris);
       margin-bottom: 8px;
     }
     h2 {
-      font-size: clamp(1.5rem, 3vw, 2.05rem);
+      font-size: clamp(1.5rem, 3vw, 2.1rem);
       font-weight: 700;
-      letter-spacing: -0.028em;
-      line-height: 1.18;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      margin-bottom: 10px;
     }
-    .sec-note {
-      color: var(--muted);
-      font-size: 0.94rem;
-      max-width: 44ch;
-    }
+    .sec-note { color: var(--muted); font-size: 0.96rem; }
 
-    /* Asymmetric 12-col engineering bento */
-    .bento {
+    /* Clean 3-Column Feature Grid */
+    .feat-grid {
       display: grid;
-      grid-template-columns: repeat(12, minmax(0, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
     }
-    .tile {
-      background: var(--bg-elev);
+    .feat-card {
+      padding: 22px;
+      border-radius: 14px;
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: clamp(20px, 2.6vw, 28px);
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
     }
-    .span-7 { grid-column: span 7; }
-    .span-5 { grid-column: span 5; }
-    .span-6 { grid-column: span 6; }
-    .tile-kicker {
-      font-family: var(--mono);
-      font-size: 0.74rem;
-      color: var(--dim);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-    .tile h3 {
-      font-size: 1.12rem;
+    .feat-card h3 {
+      font-size: 1rem;
       font-weight: 650;
       letter-spacing: -0.015em;
+      margin-bottom: 8px;
     }
-    .tile p {
+    .feat-card p {
+      font-size: 0.88rem;
       color: var(--muted);
-      font-size: 0.92rem;
-    }
-    .kv-list {
-      margin-top: auto;
-      padding-top: 12px;
-      border-top: 1px solid var(--border);
-      display: grid;
-      gap: 7px;
-      font-family: var(--mono);
-      font-size: 0.8rem;
-    }
-    .kv-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .kv-row span:first-child { color: var(--dim); }
-    .kv-row span:last-child { color: var(--text); text-align: right; }
-
-    .proto-box {
-      margin-top: auto;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px 14px;
-      font-family: var(--mono);
-      font-size: 0.79rem;
-      color: var(--focus-ring);
-      overflow-x: auto;
       line-height: 1.6;
     }
-    .proto-box .c { color: var(--dim); }
-
-    /* Benchmarks strip */
-    .bench-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 14px;
-      margin-top: 16px;
+    .feat-card code {
+      font-size: 0.8em;
+      color: var(--focus-ring);
+      background: rgba(143, 148, 255, 0.1);
+      padding: 1px 5px;
+      border-radius: 4px;
     }
-    .bench-card {
-      background: var(--bg-elev);
+
+    /* Remote Table */
+    .table-wrap {
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px 18px;
-    }
-    .bench-val {
-      font-family: var(--mono);
-      font-size: 1.35rem;
-      font-weight: 700;
-      color: var(--text);
-      margin-bottom: 3px;
-    }
-    .bench-val span {
-      font-size: 0.78rem;
-      color: var(--green);
-      font-weight: 600;
-      margin-left: 6px;
-    }
-    .bench-lbl {
-      font-size: 0.82rem;
-      color: var(--muted);
-    }
-
-    /* Shortcuts & commands split */
-    .ref-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
-      gap: 16px;
-      align-items: start;
-    }
-    .table-scroll {
-      width: 100%;
+      border-radius: 14px;
       overflow-x: auto;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      background: var(--bg-elev);
+      background: var(--surface);
     }
-    table {
-      width: 100%;
-      min-width: 460px;
-      border-collapse: collapse;
-    }
-    th, td {
-      text-align: left;
-      padding: 11px 16px;
-      border-bottom: 1px solid var(--border);
-      font-size: 0.89rem;
-    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { padding: 13px 16px; text-align: left; border-bottom: 1px solid var(--border); }
     th {
       font-family: var(--mono);
       font-size: 0.74rem;
-      color: var(--dim);
       text-transform: uppercase;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.06em;
+      color: var(--dim);
     }
     tr:last-child td { border-bottom: none; }
     kbd {
-      display: inline-block;
-      background: var(--bg-elev-2);
-      border: 1px solid var(--border-strong);
-      border-bottom-width: 2px;
+      font-size: 0.76rem;
+      padding: 2px 7px;
       border-radius: 5px;
-      padding: 1px 6px;
-      font-size: 0.79rem;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
       color: var(--text);
     }
 
-    .cmd-list {
-      background: var(--bg-elev);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 18px;
-      display: grid;
-      gap: 12px;
-    }
-    .cmd-item {
-      padding-bottom: 11px;
-      border-bottom: 1px solid var(--border);
-    }
-    .cmd-item:last-child { padding-bottom: 0; border-bottom: none; }
-    .cmd-item code {
-      display: inline-block;
-      color: var(--indigo-soft);
-      font-size: 0.84rem;
-      margin-bottom: 3px;
-    }
-    .cmd-item p {
-      font-size: 0.85rem;
-      color: var(--muted);
-    }
-
-    /* Download cards */
+    /* Install Cards */
     .dl-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 16px;
     }
     .dl-card {
-      background: var(--bg-elev);
+      padding: 24px;
+      border-radius: 14px;
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: clamp(20px, 3vw, 28px);
       display: flex;
       flex-direction: column;
       gap: 14px;
     }
-    .dl-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .dl-top h3 { font-size: 1.15rem; }
-    .dl-arch {
-      font-family: var(--mono);
-      font-size: 0.76rem;
-      color: var(--dim);
-    }
-    .dl-steps {
-      padding-left: 18px;
-      color: var(--muted);
-      font-size: 0.9rem;
-      display: grid;
-      gap: 8px;
-    }
+    .dl-card h3 { font-size: 1.05rem; font-weight: 650; }
+    .dl-sub { font-family: var(--mono); font-size: 0.74rem; color: var(--muted); }
+    .dl-steps { padding-left: 18px; color: var(--muted); font-size: 0.88rem; display: flex; flex-direction: column; gap: 8px; }
     .copy-cmd {
+      margin-top: 6px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
       background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 8px 10px;
-      margin-top: 6px;
       font-family: var(--mono);
-      font-size: 0.78rem;
-      color: var(--text);
+      font-size: 0.75rem;
+      color: var(--focus-ring);
       overflow-x: auto;
     }
-    .copy-cmd button {
+    .copy-btn {
       font-family: var(--mono);
       font-size: 0.72rem;
-      color: var(--muted);
-      border: 1px solid var(--border-strong);
-      padding: 3px 8px;
-      border-radius: 5px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--surface-2);
+      color: var(--text);
       flex-shrink: 0;
     }
-    .copy-cmd button:hover { color: var(--text); border-color: var(--focus-ring); }
-    .dl-card .btn { margin-top: auto; width: 100%; }
 
-    /* Footer */
     footer {
-      padding: 28px 0 40px;
+      border-top: 1px solid var(--border);
+      padding: 28px 0;
+      font-size: 0.82rem;
       color: var(--dim);
-      font-size: 0.84rem;
     }
     .foot-in {
       display: flex;
-      justify-content: space-between;
       align-items: center;
+      justify-content: space-between;
       flex-wrap: wrap;
-      gap: 14px;
+      gap: 12px;
     }
-    .foot-links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 18px;
-    }
+    .foot-links { display: flex; gap: 20px; }
     .foot-links a:hover { color: var(--text); }
 
-    /* Responsive breakpoints */
-    @media (max-width: 960px) {
-      .hero-grid { grid-template-columns: 1fr; }
-      .span-7, .span-5, .span-6 { grid-column: span 12; }
-      .bench-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .ref-grid { grid-template-columns: 1fr; }
+    @media (max-width: 860px) {
+      .feat-grid { grid-template-columns: 1fr; }
       .dl-grid { grid-template-columns: 1fr; }
+      .spec-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tv-frame { aspect-ratio: auto; min-height: 360px; padding: 14px; }
+      .tv-ott-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
-    @media (max-width: 640px) {
+    @media (max-width: 600px) {
       .nav-links a:not(.nav-cta) { display: none; }
-      .hero-actions .btn { flex: 1 1 100%; }
-      .bench-grid { grid-template-columns: 1fr; }
-      .tv-cw-row { grid-template-columns: 1fr; }
-      .tv-ott-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .kv-row { flex-direction: column; gap: 2px; }
-      .kv-row span:last-child { text-align: left; }
+      .tv-topbar { flex-wrap: wrap; height: auto; }
     }
   </style>
 </head>
@@ -1224,38 +918,30 @@
         <span class="brand-tag">v0.2.5</span>
       </a>
       <div class="nav-links">
-        <a href="#architecture">Architecture</a>
-        <a href="#controls">Remote &amp; UX</a>
+        <a href="#features">Features</a>
+        <a href="#controls">Controls</a>
         <a href="#install">Install</a>
         <a href="https://github.com/saikumargudelly/streamsurf_tv">GitHub</a>
-        <a class="nav-cta" href="#install">Download APK</a>
+        <a class="nav-cta" href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk">Download APK</a>
       </div>
     </div>
   </nav>
 
   <main>
     <section class="hero" id="top">
-      <div class="wrap hero-grid">
-        <div>
-          <div class="hero-meta">Android TV · Google TV · Fire OS</div>
-          <h1>A fast streaming browser built for 1 GB–2 GB TV hardware.</h1>
-          <p class="hero-lead">
-            StreamSurf TV pairs an ultra-lightweight ~1.8 MB native shell with hardware AV1 codec guarding, ad &amp; tracker blocking, persistent OTT logins, and a D-pad-first 10-foot interface—with zero Google Play Services dependencies.
-          </p>
-          <div class="hero-actions">
-            <a class="btn btn-primary" href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk">Download Latest APK</a>
-            <a class="btn btn-outline" href="https://github.com/saikumargudelly/streamsurf_tv">Source on GitHub</a>
-          </div>
-          <div class="spec-strip">
-            <span><strong>APK Size:</strong> ~1.8 MB (R8 Full)</span>
-            <span><strong>Host PSS:</strong> ~94.8 MB</span>
-            <span><strong>Graphics:</strong> ~15.6 MB GL</span>
-            <span><strong>GMS:</strong> Zero dependencies</span>
-          </div>
+      <div class="wrap">
+        <div class="hero-eyebrow">Android TV · Google TV · Fire OS · Zero GMS</div>
+        <h1>The fast streaming browser for 1 GB TV sticks.</h1>
+        <p class="hero-lead">
+          A ~1.8 MB native shell with hardware AV1 codec guarding, zero-allocation ad blocking, persistent OTT logins, and a 10-foot D-pad interface.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk">Download Latest APK</a>
+          <a class="btn btn-outline" href="https://github.com/saikumargudelly/streamsurf_tv">View Source on GitHub</a>
         </div>
 
-        <div class="demo-col">
-          <div class="demo-caption">
+        <div class="showcase-wrap">
+          <div class="showcase-bar">
             <span>Interactive 10-foot UI preview</span>
             <div class="demo-controls">
               <button type="button" class="net-sim-btn" id="simNetBtn">Test Reconnect</button>
@@ -1292,18 +978,18 @@
                 </div>
                 <div class="tv-util-btns">
                   <button type="button" class="tv-circle-btn" id="tvTopSearchBtn" title="Search or Enter URL" aria-label="Search or Enter URL">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="11" cy="11" r="7"></circle>
                       <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                     </svg>
                   </button>
                   <button type="button" class="tv-circle-btn" id="tvSettingsBtn" title="Settings" aria-label="Settings">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="3"></circle>
                       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
                     </svg>
                   </button>
-                  <span class="tv-clock" id="tvClock">11:25 PM</span>
+                  <span class="tv-clock" id="tvClock">11:55 PM</span>
 
                   <div class="tv-home-settings-popup" id="tvHomeSettingsPopup">
                     <div class="tv-settings-row" id="tvSettingShield">
@@ -1322,19 +1008,17 @@
                 </div>
               </div>
 
-              <!-- Expandable Search Capsule Bar (hidden until Search or Open new tab clicked) -->
               <form class="tv-search-bar" id="tvSearchForm">
                 <input type="text" class="tv-search-input" id="tvSearchInput" placeholder="Search DuckDuckGo or enter URL (e.g. youtube.com)..." aria-label="Search or enter URL" />
                 <button type="submit" class="tv-search-go">Go</button>
               </form>
 
-              <!-- Home Main Content -->
               <div class="tv-tab-panel" id="tvPanelHome">
                 <div class="tv-hero-card" id="tvHeroCard" title="Click Resume to open in Player preview">
                   <div class="tv-hero-left">
                     <div class="tv-hero-overline">CONTINUE WATCHING</div>
                     <div class="tv-hero-title" id="tvHeroTitle">Dhurandhar</div>
-                    <div class="tv-hero-meta-row" id="tvHeroMetaRow">
+                    <div class="tv-hero-meta-row">
                       <span>&#9654;</span>
                       <strong id="tvHeroPlatform">JioHotstar</strong>
                       <span>•</span>
@@ -1390,7 +1074,6 @@
                 </div>
               </div>
 
-              <!-- Dynamic Sub-Panel for Bookmarks / History / Tabs -->
               <div class="tv-tab-panel" id="tvPanelSub" style="display: none;">
                 <div class="tv-sub-header">
                   <span id="tvSubTitle">Bookmarks</span>
@@ -1403,12 +1086,12 @@
             <!-- IN-BROWSER PLAYER VIEW -->
             <div class="tv-browser-view" id="tvBrowserView">
               <div class="tv-nav-toolbar" id="tvNavToolbar">
-                <button type="button" class="tv-tb-btn" id="tvBackHomeBtn" title="Home">&#8962; Home</button>
-                <button type="button" class="tv-tb-btn" id="tvReloadBtn" title="Reload">&#8635;</button>
+                <button type="button" class="tv-tb-btn" id="tvBackHomeBtn">&#8962; Home</button>
+                <button type="button" class="tv-tb-btn" id="tvReloadBtn">&#8635;</button>
                 <div class="tv-url-bar" id="tvUrlBar">https://www.hotstar.com/in/home</div>
-                <button type="button" class="tv-tb-btn" id="tvBookmarkBtn" title="Bookmark">&#9734;</button>
+                <button type="button" class="tv-tb-btn" id="tvBookmarkBtn">&#9734;</button>
                 <button type="button" class="tv-tb-btn" id="tvPointerBtn">Pointer</button>
-                <button type="button" class="tv-tb-btn" id="tvFsBtn" title="Fullscreen">&#9974;</button>
+                <button type="button" class="tv-tb-btn" id="tvFsBtn">&#9974;</button>
                 <button type="button" class="tv-tb-btn" id="tvMoreBtn">More &#9662;</button>
               </div>
 
@@ -1428,91 +1111,60 @@
             </div>
           </div>
         </div>
+
+        <div class="spec-strip">
+          <div class="spec-item">
+            <div class="spec-val">~1.8 MB <span>R8 Full</span></div>
+            <div class="spec-lbl">Universal signed release APK</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-val">94.8 MB <span>-35.8%</span></div>
+            <div class="spec-lbl">Host app Total PSS (1080p)</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-val">15.6 MB <span>-73.7%</span></div>
+            <div class="spec-lbl">Graphics memory (GL + EGL)</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-val">Zero GMS <span>API 25+</span></div>
+            <div class="spec-lbl">No Play Services or Firebase</div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="sec" id="architecture">
+    <section class="sec" id="features">
       <div class="wrap">
         <div class="sec-head">
-          <div>
-            <div class="sec-label">Architecture</div>
-            <h2>Engineered for low-RAM TV sticks and boxes.</h2>
-          </div>
-          <p class="sec-note">
-            Every subsystem—from AOT compilation to WebView renderer priority—is tuned to prevent frame drops and OOM kills on 1 GB–2 GB devices.
-          </p>
+          <div class="sec-label">Architecture</div>
+          <h2>Built for 1 GB–2 GB TV sticks and boxes.</h2>
+          <p class="sec-note">Every subsystem is tuned to prevent frame drops and OOM kills on constrained TV hardware.</p>
         </div>
 
-        <div class="bento">
-          <article class="tile span-7">
-            <div class="tile-kicker">01 · Runtime &amp; Memory Hygiene</div>
-            <h3>Dynamic renderer priority, 75s idle teardown &amp; ART AOT.</h3>
-            <p>
-              StreamSurf TV bundles a custom Jetpack Baseline Profile (<code>speed-profile</code>) and builds with R8 Full Mode enabled. When returning to Home or backgrounding, Chromium's sandboxed renderer immediately drops to <code>RENDERER_PRIORITY_WAIVED</code> and tears down after 75 seconds of inactivity while keeping OTT cookies and sessions intact.
-            </p>
-            <div class="kv-list">
-              <div class="kv-row"><span>Compilation</span><span>ART Baseline Profile + R8 Full Mode (~1.8 MB APK)</span></div>
-              <div class="kv-row"><span>Idle Teardown</span><span>75s WebView park while preserving CookieManager</span></div>
-              <div class="kv-row"><span>Persistence</span><span>Background ioExecutor JSON + .commit() disk flushes</span></div>
-              <div class="kv-row"><span>Motion Layer</span><span>RenderThread-only transforms (alpha, translate, scale)</span></div>
-            </div>
-          </article>
-
-          <article class="tile span-5">
-            <div class="tile-kicker">02 · Media &amp; Codec Engine</div>
-            <h3>Hardware AV1 guard &amp; single decoder hygiene.</h3>
-            <p>
-              A unified document-start script (<code>SecurityPolicy</code>) inspects <code>MediaCodecList</code> at runtime. On TV sticks lacking a hardware AV1 decoder, it steers players to hardware VP9 or H.264, unloads background <code>&lt;video&gt;</code> tags, and auto-resumes embedded HTML5 players across <code>fullscreenchange</code>.
-            </p>
-            <div class="kv-list">
-              <div class="kv-row"><span>AV1 Guard</span><span>Blocks software AV1 on non-AV1 SoCs</span></div>
-              <div class="kv-row"><span>Decoder Slot</span><span>Pauses/unloads inactive &lt;video&gt; tags</span></div>
-              <div class="kv-row"><span>Chunk Fast-Path</span><span>Skips filter scans on .m4s / .ts / .m3u8</span></div>
-            </div>
-          </article>
-
-          <article class="tile span-5">
-            <div class="tile-kicker">03 · Continue Watching &amp; Shield</div>
-            <h3>Zero-screenshot thumbnails &amp; per-domain overrides.</h3>
-            <p>
-              Videos watched for at least 5 seconds automatically surface in a compact <code>16:9</code> shelf above Streaming OTT Sites using cleaned titles and sampled <code>320×180</code> <code>RGB_565</code> thumbnails. Ad &amp; tracker blocking uses zero-allocation suffix matching with per-domain overrides.
-            </p>
-            <div class="kv-list">
-              <div class="kv-row"><span>Thumbnail Cache</span><span>filesDir/cw_thumbs/ (survives cache clear)</span></div>
-              <div class="kv-row"><span>Per-Domain Memory</span><span>Desktop Mode &amp; Ad Shield saved per host</span></div>
-              <div class="kv-row"><span>Privacy</span><span>Zero GMS, zero Firebase, local-only data</span></div>
-            </div>
-          </article>
-
-          <article class="tile span-7">
-            <div class="tile-kicker">04 · Smart Network Reconnection</div>
-            <h3>Validated connectivity monitoring without interrupting playback.</h3>
-            <p>
-              <code>NetworkMonitor</code> listens via <code>ConnectivityManager</code> for true upstream internet (<code>NET_CAPABILITY_VALIDATED</code>) with an <code>800ms</code> offline debounce. A non-focusable HUD pill tracks status inside the 5% TV overscan safe zone without stealing D-pad focus.
-            </p>
-            <pre class="proto-box"><span class="c"># Context-aware recovery when NET_CAPABILITY_VALIDATED returns:</span>
-Failed Page Load  &rarr; webView.reload() / loadWebPage(lastFailedUrl)
-Active/Fullscreen &rarr; dispatchEvent('online') + stalledVideo.play()
-Home Update Check &rarr; retry GitHubUpdateChecker if startup was offline</pre>
-          </article>
-        </div>
-
-        <div class="bench-grid">
-          <div class="bench-card">
-            <div class="bench-val">94.8 MB<span>-35.8%</span></div>
-            <div class="bench-lbl">Host App Total PSS (1080p TV)</div>
+        <div class="feat-grid">
+          <div class="feat-card">
+            <h3>75s Idle WebView Teardown</h3>
+            <p>Single-WebView architecture drops renderer priority to <code>RENDERER_PRIORITY_WAIVED</code> on Home and tears down after 75s while keeping OTT logins intact.</p>
           </div>
-          <div class="bench-card">
-            <div class="bench-val">15.6 MB<span>-73.7%</span></div>
-            <div class="bench-lbl">Graphics Memory (GL + EGL)</div>
+          <div class="feat-card">
+            <h3>Hardware AV1 Codec Guard</h3>
+            <p>Inspects <code>MediaCodecList</code> at document-start and steers players to hardware VP9 or H.264 on TV sticks lacking hardware AV1.</p>
           </div>
-          <div class="bench-card">
-            <div class="bench-val">0.8 MB<span>-95.2%</span></div>
-            <div class="bench-lbl">zRAM Swap Pressure</div>
+          <div class="feat-card">
+            <h3>Zero-Alloc Ad &amp; Tracker Shield</h3>
+            <p>Pure-Kotlin EasyList engine with a lock-free 256-entry host cache, static empty payloads, and <code>.m4s</code>/<code>.ts</code>/<code>.m3u8</code> fast-path immunity.</p>
           </div>
-          <div class="bench-card">
-            <div class="bench-val">~1.8 MB<span>R8 + AOT</span></div>
-            <div class="bench-lbl">Universal Signed Release APK</div>
+          <div class="feat-card">
+            <h3>Smart Network Reconnect</h3>
+            <p><code>NetworkMonitor</code> tracks <code>NET_CAPABILITY_VALIDATED</code> with 800ms debounce and auto-resumes stalled streams without stealing D-pad focus.</p>
+          </div>
+          <div class="feat-card">
+            <h3>Continue Watching Shelf</h3>
+            <p>Automatically surfaces watched streams with <code>320×180</code> <code>RGB_565</code> thumbnails and per-domain Desktop/Shield overrides.</p>
+          </div>
+          <div class="feat-card">
+            <h3>10-Foot D-Pad &amp; Virtual Pointer</h3>
+            <p>RenderThread-only focus animations inside 5% overscan safe-zones, 5s toolbar auto-hide, and an accelerated virtual mouse cursor.</p>
           </div>
         </div>
       </div>
@@ -1521,78 +1173,48 @@ Home Update Check &rarr; retry GitHubUpdateChecker if startup was offline</pre>
     <section class="sec" id="controls">
       <div class="wrap">
         <div class="sec-head">
-          <div>
-            <div class="sec-label">Remote &amp; UX</div>
-            <h2>10-foot D-pad navigation &amp; fullscreen controls.</h2>
-          </div>
-          <p class="sec-note">
-            Designed around standard 5-way Android TV remotes with 48dp / 27dp overscan margins, 5-second toolbar auto-hide, and circular dropdown focus traps.
-          </p>
+          <div class="sec-label">Remote &amp; UX</div>
+          <h2>Standard 5-way remote controls.</h2>
+          <p class="sec-note">Consistent D-pad navigation across Home, dropdown menus, and fullscreen HTML5 video.</p>
         </div>
 
-        <div class="ref-grid">
-          <div class="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Context</th>
-                  <th>Remote Key</th>
-                  <th>Behavior</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Fullscreen Video (Cursor Hidden)</td>
-                  <td><kbd>OK</kbd> / <kbd>DPAD_CENTER</kbd></td>
-                  <td>Toggles Play/Pause directly across main frame &amp; iframes with HUD toast</td>
-                </tr>
-                <tr>
-                  <td>Fullscreen Video (Pointer Active)</td>
-                  <td><kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>&larr;</kbd> <kbd>&rarr;</kbd> + <kbd>OK</kbd></td>
-                  <td>Moves Virtual Cursor above video layer, clicks player UI, auto-hides after 3s</td>
-                </tr>
-                <tr>
-                  <td>In-Browser Playback</td>
-                  <td><kbd>OK</kbd> (Hold ~600ms)</td>
-                  <td>Toggles Virtual Pointer mode on or off anywhere on the page</td>
-                </tr>
-                <tr>
-                  <td>Dropdown Menus (<code>Settings</code> / <code>More</code>)</td>
-                  <td><kbd>&uarr;</kbd> <kbd>&darr;</kbd> / <kbd>&larr;</kbd> <kbd>&rarr;</kbd></td>
-                  <td>Wraps focus circularly top-to-bottom and traps left/right from leaking</td>
-                </tr>
-                <tr>
-                  <td>Continue Watching Shelf</td>
-                  <td><kbd>OK</kbd> (Long) / <kbd>MENU</kbd></td>
-                  <td>Opens quick option to remove an item from Continue Watching</td>
-                </tr>
-                <tr>
-                  <td>Scrolled Home / List</td>
-                  <td><kbd>BACK</kbd></td>
-                  <td>Scrolls smoothly to top &amp; focuses active nav pill before returning Home</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div class="cmd-list">
-            <div class="cmd-item">
-              <code>navToolbar Auto-Hide (5s)</code>
-              <p>Automatically slides out after 5 seconds of inactivity over video, pausing while URL bar or dropdowns are focused.</p>
-            </div>
-            <div class="cmd-item">
-              <code>Dynamic Stop / Reload</code>
-              <p>Switches automatically between Stop during active page loads and Reload once rendering finishes.</p>
-            </div>
-            <div class="cmd-item">
-              <code>TV QR / Code Sign-In</code>
-              <p>Pair OTT logins easily from your phone without typing long passwords with a TV remote.</p>
-            </div>
-            <div class="cmd-item">
-              <code>/docs Architecture Suite</code>
-              <p>Full PRD, FDD, TDD, Data Schema, Benchmarks, and ADRs maintained in-repo for contributors.</p>
-            </div>
-          </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Context</th>
+                <th>Remote Key</th>
+                <th>Behavior</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Fullscreen Video (Cursor Hidden)</td>
+                <td><kbd>OK</kbd> / <kbd>DPAD_CENTER</kbd></td>
+                <td>Toggles Play/Pause directly across main frame &amp; iframes with HUD toast</td>
+              </tr>
+              <tr>
+                <td>Fullscreen Video (Pointer Active)</td>
+                <td><kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>&larr;</kbd> <kbd>&rarr;</kbd> + <kbd>OK</kbd></td>
+                <td>Moves Virtual Cursor above video layer, clicks player UI, auto-hides after 3s</td>
+              </tr>
+              <tr>
+                <td>In-Browser Playback</td>
+                <td><kbd>OK</kbd> (Hold ~600ms)</td>
+                <td>Toggles Virtual Pointer mode on or off anywhere on the page</td>
+              </tr>
+              <tr>
+                <td>Dropdown Menus (<code>Settings</code> / <code>More</code>)</td>
+                <td><kbd>&uarr;</kbd> <kbd>&darr;</kbd> / <kbd>&larr;</kbd> <kbd>&rarr;</kbd></td>
+                <td>Wraps focus circularly top-to-bottom and traps left/right from leaking</td>
+              </tr>
+              <tr>
+                <td>Scrolled Home / List</td>
+                <td><kbd>BACK</kbd></td>
+                <td>Scrolls smoothly to top &amp; focuses active nav pill before returning Home</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -1600,26 +1222,22 @@ Home Update Check &rarr; retry GitHubUpdateChecker if startup was offline</pre>
     <section class="sec" id="install">
       <div class="wrap">
         <div class="sec-head">
-          <div>
-            <div class="sec-label">Install</div>
-            <h2>Sideload on Android TV, Google TV, or Fire OS.</h2>
-          </div>
-          <p class="sec-note">
-            Signed with a persistent release certificate—upgrade directly over older versions without losing bookmarks or OTT logins.
-          </p>
+          <div class="sec-label">Install</div>
+          <h2>Sideload on Android TV, Google TV, or Fire OS.</h2>
+          <p class="sec-note">Signed with a persistent release certificate—upgrade in place without losing bookmarks or OTT logins.</p>
         </div>
 
         <div class="dl-grid">
           <div class="dl-card">
-            <div class="dl-top">
+            <div>
               <h3>Downloader App (On TV)</h3>
-              <span class="dl-arch">No PC required · Direct latest alias</span>
+              <div class="dl-sub">No PC required · Direct latest alias</div>
             </div>
             <ol class="dl-steps">
-              <li>Install the free <strong>Downloader</strong> app on your Android TV, Google TV, or Fire TV Stick.</li>
-              <li>Enable <strong>Install unknown apps</strong> for Downloader in your TV's security settings.</li>
+              <li>Install <strong>Downloader</strong> on your Android TV, Google TV, or Fire TV Stick.</li>
+              <li>Enable <strong>Install unknown apps</strong> for Downloader.</li>
               <li>
-                Enter the permanent latest-release URL in Downloader and select <strong>Install</strong>:
+                Enter the latest-release URL and select <strong>Install</strong>:
                 <div class="copy-cmd">
                   <span id="dlUrlCmd">https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk</span>
                   <button type="button" class="copy-btn" data-target="dlUrlCmd">Copy</button>
@@ -1630,20 +1248,20 @@ Home Update Check &rarr; retry GitHubUpdateChecker if startup was offline</pre>
           </div>
 
           <div class="dl-card">
-            <div class="dl-top">
+            <div>
               <h3>ADB Sideload (From Mac / PC)</h3>
-              <span class="dl-arch">Android 7.1+ (API 25+) · Universal APK (~1.8 MB)</span>
+              <div class="dl-sub">Android 7.1+ (API 25+) · Universal APK (~1.8 MB)</div>
             </div>
             <ol class="dl-steps">
               <li>Enable <strong>USB / Network Debugging</strong> in Developer Options on your TV.</li>
               <li>
-                Connect over Wi-Fi and install the release APK in place:
+                Connect over Wi-Fi and install the release APK:
                 <div class="copy-cmd">
                   <span id="adbCmd">adb connect &lt;TV_IP&gt;:5555 &amp;&amp; adb install -r veyra-tv-v0.2.5-release.apk</span>
                   <button type="button" class="copy-btn" data-target="adbCmd">Copy</button>
                 </div>
               </li>
-              <li>Optional: trigger AOT profile compilation immediately via <code>adb shell cmd package compile -m speed-profile -f dev.veyra.tv.browser</code>.</li>
+              <li>Optional: trigger AOT compilation via <code>adb shell cmd package compile -m speed-profile -f dev.veyra.tv.browser</code>.</li>
             </ol>
             <a class="btn btn-outline" href="https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v0.2.5">View v0.2.5 Release Notes</a>
           </div>
