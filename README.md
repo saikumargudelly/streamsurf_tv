@@ -3,7 +3,7 @@
 **A fast, lightweight, remote-first web browser built specifically for television screens.**
 
 [![Platform](https://img.shields.io/badge/Platform-Android%20TV%20%7C%20Google%20TV%20%7C%20Fire%20OS-blue?logo=android)](https://github.com/saikumargudelly/streamsurf_tv)
-[![Latest Release](https://img.shields.io/badge/Release-v0.2.4-success)](https://github.com/saikumargudelly/streamsurf_tv/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v0.2.5-success)](https://github.com/saikumargudelly/streamsurf_tv/releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.1%2B%20%28API%2025%2B%29-3DDC84?logo=android)](https://github.com/saikumargudelly/streamsurf_tv)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 

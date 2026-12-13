@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.5] - 2026-12-13
+
+A stability, smart reconnection, and codebase consolidation release following `v0.2.4.2`—engineered for Android TV, Google TV, and Fire OS devices (1 GB–2 GB RAM) with no Google Play Services dependencies.
+
+### Network Connectivity & Smart Reconnection
+- **Validated Network Monitoring (`NetworkMonitor`):** Monitors `ConnectivityManager` with `NET_CAPABILITY_VALIDATED` and an `800ms` offline debounce so brief router blips do not flicker the UI.
+- **Non-Blocking TV HUD Pill:** Displays a subtle, non-focusable status pill (`Offline • Waiting for connection…` → `Back online • Reconnecting…`) inside the 5% TV overscan safe zone without interrupting D-pad focus.
+- **Context-Aware Recovery:** Automatically reloads pages that failed due to network errors once validated internet returns, while active or fullscreen `<video>` streams receive an `online` event and `.play()` nudge so playback resumes without exiting fullscreen.
+
+### Continue Watching & TV Home Polish
+- **Compact `16:9` Continue Watching Shelf:** Positioned directly above **Streaming OTT Sites** while preserving the full-height cinematic Hero banner, featuring cleaned video titles and persisted `320×180` `RGB_565` thumbnails (`filesDir/cw_thumbs/`).
+- **5% TV Overscan Safe Zone:** Aligned Home screen padding to `48dp` horizontal and `27dp` vertical so edge pills and cards remain visible on TVs with hardware overscan enabled.
+
+### Playback & Toolbar Refinements
+- **Unified Document-Start Media Engine (`SecurityPolicy`):** Consolidated the hardware AV1 codec guard, single hardware decoder slot cleanup, embedded HTML5 fullscreen auto-resume, and Continue Watching playback tracker into a single idempotent document-start script across main frames and video `<iframe>`s.
+- **Fullscreen Virtual Pointer & Direct Play/Pause:** Enabled the Virtual Pointer above fullscreen video with `3s` idle auto-hide, alongside direct `DPAD_CENTER` (`OK`) Play/Pause toggling when the cursor is hidden.
+- **Dynamic Stop/Reload Toggle:** Wired `isPageLoading` so `navToolbar` switches cleanly between **Stop** during page loads and **Reload** once loading completes, paired with `5s` idle auto-hide and circular D-pad `PopupWindow` dropdowns.
+
+### Codebase Consolidation & Architecture Docs
+- **Deduplicated Helpers & Leaner Resources:** Centralized host normalization (`UrlHandler`), sampled `RGB_565` thumbnail decoding (`ContinueWatchingThumbCache`), and dropdown row construction (`MainActivity`), while pruning unused methods, 8 orphaned XML drawables, and 10 unused color tokens.
+- **Reference Documentation Suite:** Added `AGENTS.md` and `/docs` (`PRD`, `FDD`, `TDD`, `DATA_SCHEMA`, `PERF_BENCHMARKS`, `RELEASE_RUNBOOK`, and `ADRs`).
+
+---
+
 ## [0.2.3] - 2026-12-05
 
 ### Added & Enhanced
