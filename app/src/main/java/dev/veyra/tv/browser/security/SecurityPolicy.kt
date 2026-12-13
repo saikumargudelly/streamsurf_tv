@@ -1189,6 +1189,15 @@ object SecurityPolicy {
             try {
                 WebViewCompat.addDocumentStartJavaScript(
                     webView,
+                    FULLSCREEN_AUTO_RESUME_SCRIPT.trimIndent(),
+                    setOf("*")
+                )
+            } catch (t: Throwable) {
+                android.util.Log.w("SecurityPolicy", "Failed to register fullscreen auto-resume script: ${t.message}")
+            }
+            try {
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
                     SINGLE_DECODER_SLOT_SCRIPT.trimIndent(),
                     setOf("*")
                 )
@@ -1295,6 +1304,45 @@ object SecurityPolicy {
                         return origDecodingInfo(config);
                     };
                 }
+            } catch(e) {}
+        })();
+    """
+
+    private const val FULLSCREEN_AUTO_RESUME_SCRIPT = """
+        (function() {
+            try {
+                if (window.__veyraFullscreenAutoResume) return;
+                window.__veyraFullscreenAutoResume = true;
+                var markActive = function(e) {
+                    var v = e && e.target;
+                    if (v && v.tagName === 'VIDEO') {
+                        v.__veyraLastActiveAt = Date.now();
+                    }
+                };
+                document.addEventListener('playing', markActive, true);
+                document.addEventListener('timeupdate', markActive, true);
+                var onFsChange = function() {
+                    if (!(document.fullscreenElement || document.webkitFullscreenElement)) return;
+                    var resumeCheck = function() {
+                        if (!(document.fullscreenElement || document.webkitFullscreenElement)) return;
+                        var videos = document.querySelectorAll('video');
+                        var now = Date.now();
+                        for (var i = 0; i < videos.length; i++) {
+                            var v = videos[i];
+                            var recentlyActive = v.__veyraLastActiveAt && (now - v.__veyraLastActiveAt < 5000);
+                            if ((v.currentTime > 0 || recentlyActive) && v.paused && !v.ended) {
+                                try {
+                                    var p = v.play();
+                                    if (p && typeof p.catch === 'function') p.catch(function() {});
+                                } catch(err) {}
+                            }
+                        }
+                    };
+                    setTimeout(resumeCheck, 150);
+                    setTimeout(resumeCheck, 400);
+                };
+                document.addEventListener('fullscreenchange', onFsChange, true);
+                document.addEventListener('webkitfullscreenchange', onFsChange, true);
             } catch(e) {}
         })();
     """

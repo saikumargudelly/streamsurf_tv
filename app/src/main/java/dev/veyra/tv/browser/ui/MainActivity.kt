@@ -118,6 +118,7 @@ class MainActivity : AppCompatActivity() {
             .translationY(0f)
             .alpha(1f)
             .setDuration(180L)
+            .withLayer()
             .start()
         scheduleToolbarAutoHide()
     }
@@ -132,6 +133,7 @@ class MainActivity : AppCompatActivity() {
             .translationY(-hideDistance)
             .alpha(0f)
             .setDuration(180L)
+            .withLayer()
             .start()
     }
 
@@ -139,9 +141,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-
-        // Modern Android TV renders RGBA_8888 by default; keep window background dark obsidian
-        window.setBackgroundDrawableResource(android.R.color.black)
+        window.setBackgroundDrawable(null)
 
         setupController()
         setupPointerController()
@@ -212,6 +212,9 @@ class MainActivity : AppCompatActivity() {
                     binding.scrollShelfStreaming,
                     binding.scrollShelfBookmarks
                 )
+            },
+            fullscreenTargetProvider = {
+                if (webChromeClient.isFullscreen) binding.fullscreenContainer else null
             }
         )
         pointerController.initialize()
@@ -330,8 +333,11 @@ class MainActivity : AppCompatActivity() {
                 if (isFullscreen) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     requestPlaybackAudioFocus()
-                    binding.tvCursorView.visibility = View.GONE
                     hideNavToolbar()
+                    pointerController.setFullscreenMode(true)
+                    if (pointerController.isPointerModeActive) {
+                        binding.tvCursorView.bringToFront()
+                    }
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     abandonPlaybackAudioFocus()
@@ -339,9 +345,8 @@ class MainActivity : AppCompatActivity() {
                     if (!inTv) {
                         showNavToolbar()
                     }
-                    if (pointerController.isPointerModeActive) {
-                        binding.tvCursorView.visibility = View.VISIBLE
-                    } else {
+                    pointerController.setFullscreenMode(false)
+                    if (!pointerController.isPointerModeActive) {
                         controller.webView?.requestFocus()
                     }
                 }
@@ -1018,8 +1023,24 @@ class MainActivity : AppCompatActivity() {
             controller.webView?.settings?.userAgentString =
                 if (domainDesktop) SecurityPolicy.DESKTOP_USER_AGENT else null
         }
+        if (binding.homeContainer.visibility == View.VISIBLE && currentFocus != null) {
+            lastFocusedHomeView = currentFocus
+        }
+        binding.homeContainer.animate().cancel()
         binding.homeContainer.visibility = View.GONE
+        binding.browserContainer.animate().cancel()
+        binding.browserContainer.alpha = 0f
+        binding.browserContainer.scaleX = 0.98f
+        binding.browserContainer.scaleY = 0.98f
         binding.browserContainer.visibility = View.VISIBLE
+        binding.browserContainer.animate()
+            .alpha(1f)
+            .scaleX(1.0f)
+            .scaleY(1.0f)
+            .setDuration(180L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .withLayer()
+            .start()
         binding.tvCurrentUrl.text = resolved
         updateBookmarkButtonState(resolved)
         tvContentNavDepth = 0
@@ -1084,9 +1105,21 @@ class MainActivity : AppCompatActivity() {
             updateLastVisited(currentUrl, if (currentUrl == rawUrl) controller.webView?.title else "YouTube TV")
         }
         tvContentNavDepth = 0
+        binding.browserContainer.animate().cancel()
         binding.browserContainer.visibility = View.GONE
         binding.fullscreenContainer.visibility = View.GONE
+        if (binding.homeContainer.visibility == View.VISIBLE && currentFocus != null) {
+            lastFocusedHomeView = currentFocus
+        }
+        binding.homeContainer.animate().cancel()
+        binding.homeContainer.alpha = 0f
         binding.homeContainer.visibility = View.VISIBLE
+        binding.homeContainer.animate()
+            .alpha(1f)
+            .setDuration(180L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .withLayer()
+            .start()
         showHomePage()
         controller.onPause()
         controller.setRendererActive(false)
@@ -1095,7 +1128,8 @@ class MainActivity : AppCompatActivity() {
         updateHeroCard()
         refreshBookmarksShelf()
         if (!pointerController.isPointerModeActive) {
-            binding.btnHeroResume.requestFocus()
+            val restoreTarget = lastFocusedHomeView?.takeIf { it.isShown && it.isFocusable } ?: binding.btnHeroResume
+            restoreTarget.requestFocus()
         }
         showNavToolbar()
         handler.removeCallbacks(idleParkRunnable)
@@ -1337,6 +1371,74 @@ class MainActivity : AppCompatActivity() {
         binding.zoomToastOverlay.postDelayed(runnable, 1500)
     }
 
+    private fun showHudToast(message: String) {
+        binding.tvZoomToastText.text = message
+        binding.zoomToastOverlay.visibility = View.VISIBLE
+        binding.zoomToastOverlay.alpha = 1f
+        binding.zoomToastOverlay.bringToFront()
+
+        zoomOverlayRunnable?.let { binding.zoomToastOverlay.removeCallbacks(it) }
+        val runnable = Runnable {
+            binding.zoomToastOverlay.animate()
+                .alpha(0f)
+                .setDuration(250)
+                .withEndAction { binding.zoomToastOverlay.visibility = View.GONE }
+                .start()
+        }
+        zoomOverlayRunnable = runnable
+        binding.zoomToastOverlay.postDelayed(runnable, 1200)
+    }
+
+    private fun toggleFullscreenVideoPlayPause() {
+        val wv = controller.webView ?: return
+        val js = """
+            (function() {
+                function toggleInDoc(doc) {
+                    if (!doc) return null;
+                    var videos = doc.querySelectorAll('video');
+                    var target = null;
+                    for (var i = 0; i < videos.length; i++) {
+                        var v = videos[i];
+                        if (v.currentSrc || v.src || v.readyState > 0) {
+                            target = v;
+                            if (!v.paused) break;
+                        }
+                    }
+                    if (!target && videos.length > 0) target = videos[0];
+                    if (target) {
+                        if (target.paused) {
+                            try {
+                                var p = target.play();
+                                if (p && typeof p.catch === 'function') p.catch(function() {});
+                            } catch(e) {}
+                            return 'playing';
+                        } else {
+                            try { target.pause(); } catch(e) {}
+                            return 'paused';
+                        }
+                    }
+                    var iframes = doc.querySelectorAll('iframe');
+                    for (var j = 0; j < iframes.length; j++) {
+                        try {
+                            var childDoc = iframes[j].contentDocument || (iframes[j].contentWindow && iframes[j].contentWindow.document);
+                            var res = toggleInDoc(childDoc);
+                            if (res) return res;
+                        } catch(e) {}
+                    }
+                    return null;
+                }
+                return toggleInDoc(document) || 'none';
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js) { result ->
+            val clean = result?.trim('"') ?: "none"
+            when (clean) {
+                "playing" -> showHudToast("▶ Playing")
+                "paused" -> showHudToast("⏸ Paused")
+            }
+        }
+    }
+
     private fun performZoomIn(): Boolean {
         if (binding.browserContainer.visibility == View.VISIBLE) {
             val newZoom = controller.zoomIn()
@@ -1427,7 +1529,7 @@ class MainActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(rawEvent: KeyEvent): Boolean {
         val event = TvKeyTranslator.translate(rawEvent)
         val isEditingText = currentFocus is android.widget.EditText
-        if (pointerController.isPointerModeActive && !isEditingText && !webChromeClient.isFullscreen) {
+        if (pointerController.isPointerModeActive && !isEditingText) {
             if (pointerController.handleKeyEvent(event)) {
                 return true
             }
@@ -1482,6 +1584,11 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (webChromeClient.isFullscreen && !pointerController.isPointerModeActive && event.repeatCount == 0) {
+                        toggleFullscreenVideoPlayPause()
+                        consumedActionDownKey = event.keyCode
+                        return true
+                    }
                     if (binding.browserContainer.visibility == View.VISIBLE && !binding.navToolbar.hasFocus()) {
                         if (inTvApp) {
                             tvContentNavDepth = 0
@@ -1659,6 +1766,18 @@ class MainActivity : AppCompatActivity() {
                     binding.btnTopSearch.requestFocus()
                     return true
                 }
+                if (binding.homeContainer.visibility == View.VISIBLE && binding.homeContainer.scrollY > 0) {
+                    binding.homeContainer.smoothScrollTo(0, 0)
+                    val activePill = when (activeNavTabIndex) {
+                        1 -> binding.btnNavPillStreaming
+                        2 -> binding.btnNavPillBookmarks
+                        3 -> binding.btnNavPillHistory
+                        4 -> binding.btnNavPillTabs
+                        else -> binding.btnNavPillHome
+                    }
+                    activePill.requestFocus()
+                    return true
+                }
             }
         }
         return super.dispatchKeyEvent(event)
@@ -1831,6 +1950,22 @@ class MainActivity : AppCompatActivity() {
         isMoreDropdownOpen = true
         handler.removeCallbacks(toolbarAutoHideRunnable)
         popup.showAsDropDown(anchor, (-220 * density).toInt(), 12)
+        card.post {
+            card.pivotX = card.width.toFloat()
+            card.pivotY = 0f
+            card.scaleX = 0.94f
+            card.scaleY = 0.94f
+            card.alpha = 0f
+            card.animate().cancel()
+            card.animate()
+                .scaleX(1.0f)
+                .scaleY(1.0f)
+                .alpha(1f)
+                .setDuration(130L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .withLayer()
+                .start()
+        }
         rowViews.firstOrNull()?.requestFocus()
     }
 
@@ -2099,11 +2234,57 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private var activeNavTabIndex: Int = 0
+    private var lastFocusedHomeView: View? = null
+
+    private fun animateTabTransition(outgoing: View?, incoming: View, targetIndex: Int) {
+        val slidePx = 24f * resources.displayMetrics.density
+        val forward = targetIndex >= activeNavTabIndex
+        val outOffset = if (forward) -slidePx else slidePx
+        val inOffset = if (forward) slidePx else -slidePx
+        val interp = android.view.animation.DecelerateInterpolator()
+
+        if (outgoing != null && outgoing !== incoming && outgoing.visibility == View.VISIBLE) {
+            outgoing.animate().cancel()
+            outgoing.animate()
+                .alpha(0f)
+                .translationX(outOffset)
+                .setDuration(150L)
+                .setInterpolator(interp)
+                .withLayer()
+                .withEndAction {
+                    outgoing.visibility = View.GONE
+                    outgoing.alpha = 1f
+                    outgoing.translationX = 0f
+                }
+                .start()
+        } else if (outgoing != null && outgoing !== incoming) {
+            outgoing.visibility = View.GONE
+        }
+
+        incoming.animate().cancel()
+        incoming.alpha = 0f
+        incoming.translationX = inOffset
+        incoming.visibility = View.VISIBLE
+        incoming.animate()
+            .alpha(1f)
+            .translationX(0f)
+            .setDuration(150L)
+            .setInterpolator(interp)
+            .withLayer()
+            .start()
+
+        activeNavTabIndex = targetIndex
+    }
+
     fun showHomePage() {
         selectNavPill(binding.btnNavPillHome)
-        binding.layoutHistoryPage.visibility = View.GONE
-        binding.layoutTabsPage.visibility = View.GONE
-        binding.layoutHomeMainContent.visibility = View.VISIBLE
+        val outgoing = when {
+            binding.layoutHistoryPage.visibility == View.VISIBLE -> binding.layoutHistoryPage
+            binding.layoutTabsPage.visibility == View.VISIBLE -> binding.layoutTabsPage
+            else -> null
+        }
+        animateTabTransition(outgoing, binding.layoutHomeMainContent, 0)
         binding.homeContainer.scrollTo(0, 0)
         updateDpadFocusGraph()
         if (!pointerController.isPointerModeActive) {
@@ -2113,26 +2294,43 @@ class MainActivity : AppCompatActivity() {
 
     fun showHistoryPage() {
         selectNavPill(binding.btnNavPillHistory)
-        binding.layoutHomeMainContent.visibility = View.GONE
-        binding.layoutTabsPage.visibility = View.GONE
-        binding.layoutHistoryPage.visibility = View.VISIBLE
+        val outgoing = when {
+            binding.layoutHomeMainContent.visibility == View.VISIBLE -> binding.layoutHomeMainContent
+            binding.layoutTabsPage.visibility == View.VISIBLE -> binding.layoutTabsPage
+            else -> null
+        }
+        animateTabTransition(outgoing, binding.layoutHistoryPage, 3)
         binding.homeContainer.scrollTo(0, 0)
-        renderHistoryPage()
-        updateDpadFocusGraph()
+        binding.layoutHistoryPage.post {
+            renderHistoryPage()
+            updateDpadFocusGraph()
+        }
     }
 
     fun showTabsPage() {
         selectNavPill(binding.btnNavPillTabs)
-        binding.layoutHomeMainContent.visibility = View.GONE
-        binding.layoutHistoryPage.visibility = View.GONE
-        binding.layoutTabsPage.visibility = View.VISIBLE
+        val outgoing = when {
+            binding.layoutHomeMainContent.visibility == View.VISIBLE -> binding.layoutHomeMainContent
+            binding.layoutHistoryPage.visibility == View.VISIBLE -> binding.layoutHistoryPage
+            else -> null
+        }
+        animateTabTransition(outgoing, binding.layoutTabsPage, 4)
         binding.homeContainer.scrollTo(0, 0)
-        renderTabsPage()
-        updateDpadFocusGraph()
+        binding.layoutTabsPage.post {
+            renderTabsPage()
+            updateDpadFocusGraph()
+        }
     }
+
+    private var lastRenderedHistoryHash: Int? = null
 
     private fun renderHistoryPage() {
         val history = BrowserPreferences.getHistory(this)
+        val dataHash = history.hashCode()
+        if (lastRenderedHistoryHash == dataHash && binding.containerHistoryItems.childCount > 0) {
+            return
+        }
+        lastRenderedHistoryHash = dataHash
         binding.tvHistoryCount.text = "${history.size} ${if (history.size == 1) "item" else "items"}"
         binding.containerHistoryItems.removeAllViews()
 
@@ -2274,8 +2472,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var lastRenderedTabsHash: Int? = null
+
     private fun renderTabsPage() {
         val tabs = BrowserPreferences.getTabs(this)
+        val dataHash = tabs.hashCode()
+        if (lastRenderedTabsHash == dataHash && binding.containerTabCards.childCount > 0) {
+            return
+        }
+        lastRenderedTabsHash = dataHash
         binding.tvTabsCount.text = "${tabs.size} ${if (tabs.size == 1) "open tab" else "open tabs"}"
         binding.containerTabCards.removeAllViews()
 

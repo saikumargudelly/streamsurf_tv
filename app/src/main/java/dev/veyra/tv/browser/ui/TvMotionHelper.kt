@@ -19,7 +19,7 @@ import androidx.core.view.ViewCompat
 object TvMotionHelper {
 
     private val TV_INTERPOLATOR: TimeInterpolator = DecelerateInterpolator(1.6f)
-    private const val ANIM_DURATION_MS: Long = 140L
+    private const val ANIM_DURATION_MS: Long = 120L
 
     /**
      * Attaches production TV focus motion to a card or actionable UI element.
@@ -28,7 +28,7 @@ object TvMotionHelper {
      */
     fun attachTvFocusAnimation(
         view: View,
-        scaleFactor: Float = 1.06f,
+        scaleFactor: Float = 1.05f,
         elevationDp: Float = 0f,
         parentHorizontalScroll: HorizontalScrollView? = null,
         parentVerticalScroll: ScrollView? = null
@@ -80,6 +80,31 @@ object TvMotionHelper {
                     }
                     .start()
             }
+        }
+
+        view.setOnKeyListener { v, keyCode, event ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
+                if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(0.96f)
+                        .scaleY(0.96f)
+                        .setDuration(70L)
+                        .setInterpolator(TV_INTERPOLATOR)
+                        .start()
+                } else if (event.action == android.view.KeyEvent.ACTION_UP) {
+                    val targetScale = if (v.hasFocus()) scaleFactor else 1.0f
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(targetScale)
+                        .scaleY(targetScale)
+                        .setDuration(ANIM_DURATION_MS)
+                        .setInterpolator(TV_INTERPOLATOR)
+                        .start()
+                }
+            }
+            false
         }
     }
 

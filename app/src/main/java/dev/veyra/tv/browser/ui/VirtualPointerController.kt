@@ -34,7 +34,8 @@ class VirtualPointerController(
     private val container: ViewGroup,
     private val toolbarProvider: () -> ViewGroup?,
     private val homeScrollProvider: () -> ScrollView? = { null },
-    private val horizontalShelvesProvider: () -> List<HorizontalScrollView> = { emptyList() }
+    private val horizontalShelvesProvider: () -> List<HorizontalScrollView> = { emptyList() },
+    private val fullscreenTargetProvider: () -> View? = { null }
 ) {
     var isPointerModeActive: Boolean = false
         private set
@@ -58,6 +59,61 @@ class VirtualPointerController(
     private val handler = Handler(Looper.getMainLooper())
     private var isHoveringClickable: Boolean = false
     private var isCheckingHover: Boolean = false
+    private var isFullscreenMode: Boolean = false
+
+    private val fullscreenAutoHideRunnable = Runnable {
+        if (isFullscreenMode && isPointerModeActive) {
+            cursorView.animate()
+                .alpha(0f)
+                .setDuration(200L)
+                .withEndAction {
+                    if (isFullscreenMode) {
+                        cursorView.visibility = View.GONE
+                    }
+                }
+                .start()
+        }
+    }
+
+    private fun scheduleFullscreenAutoHide() {
+        handler.removeCallbacks(fullscreenAutoHideRunnable)
+        if (isFullscreenMode && isPointerModeActive) {
+            handler.postDelayed(fullscreenAutoHideRunnable, 3000L)
+        }
+    }
+
+    private fun wakeCursorIfFullscreen() {
+        if (!isFullscreenMode || !isPointerModeActive) return
+        handler.removeCallbacks(fullscreenAutoHideRunnable)
+        cursorView.animate().cancel()
+        cursorView.alpha = 1f
+        if (cursorView.visibility != View.VISIBLE) {
+            cursorView.visibility = View.VISIBLE
+        }
+        cursorView.bringToFront()
+        scheduleFullscreenAutoHide()
+    }
+
+    fun setFullscreenMode(fullscreen: Boolean) {
+        isFullscreenMode = fullscreen
+        handler.removeCallbacks(fullscreenAutoHideRunnable)
+        if (fullscreen) {
+            if (isPointerModeActive) {
+                cursorView.animate().cancel()
+                cursorView.alpha = 1f
+                cursorView.visibility = View.VISIBLE
+                cursorView.bringToFront()
+                scheduleFullscreenAutoHide()
+            }
+        } else {
+            if (isPointerModeActive) {
+                cursorView.animate().cancel()
+                cursorView.alpha = 1f
+                cursorView.visibility = View.VISIBLE
+                cursorView.bringToFront()
+            }
+        }
+    }
 
     private val decelerateInterpolator = DecelerateInterpolator(1.4f)
     private val resetRotationRunnable = Runnable {
@@ -135,18 +191,22 @@ class VirtualPointerController(
                     cursorView.bringToFront()
                     cursorView.animate().alpha(1f).setDuration(150L).start()
                     scheduleHoverCheck()
+                    scheduleFullscreenAutoHide()
                 }
             } else {
                 cursorView.x = cursorX
                 cursorView.y = cursorY
+                cursorView.alpha = 1f
                 cursorView.visibility = View.VISIBLE
                 cursorView.bringToFront()
                 scheduleHoverCheck()
+                scheduleFullscreenAutoHide()
             }
         } else {
             cursorView.visibility = View.GONE
             handler.removeCallbacks(hoverDebounceRunnable)
             handler.removeCallbacks(resetRotationRunnable)
+            handler.removeCallbacks(fullscreenAutoHideRunnable)
         }
     }
 
@@ -164,6 +224,7 @@ class VirtualPointerController(
         val event = TvKeyTranslator.translate(rawEvent)
 
         if (event.action == KeyEvent.ACTION_DOWN) {
+            wakeCursorIfFullscreen()
             val maxX = (container.width - cursorView.width).toFloat().coerceAtLeast(0f)
             val maxY = (container.height - cursorView.height).toFloat().coerceAtLeast(0f)
 
@@ -501,15 +562,21 @@ class VirtualPointerController(
             }
         }
 
-        // 2. Check if clicking inside active WebView
+        // 2. Check if clicking inside fullscreen target or active WebView
+        val fullscreenTarget = fullscreenTargetProvider()
+        val dispatchTarget: View? = if (fullscreenTarget != null && fullscreenTarget.isShown) {
+            fullscreenTarget
+        } else {
+            webViewProvider()
+        }
         val targetWebView = webViewProvider()
-        if (targetWebView != null && targetWebView.isShown) {
-            val webLoc = IntArray(2)
-            targetWebView.getLocationOnScreen(webLoc)
-            val localX = targetX - webLoc[0]
-            val localY = targetY - webLoc[1]
+        if (dispatchTarget != null && dispatchTarget.isShown) {
+            val targetLoc = IntArray(2)
+            dispatchTarget.getLocationOnScreen(targetLoc)
+            val localX = targetX - targetLoc[0]
+            val localY = targetY - targetLoc[1]
 
-            if (localX >= 0 && localY >= 0 && localX <= targetWebView.width && localY <= targetWebView.height) {
+            if (localX >= 0 && localY >= 0 && localX <= dispatchTarget.width && localY <= dispatchTarget.height) {
                 // A. Dispatch trusted native touch event (activates Chromium UserActivation for Fullscreen API, video playback, etc.)
                 try {
                     val downEvent = MotionEvent.obtain(
@@ -520,7 +587,7 @@ class VirtualPointerController(
                     ).apply {
                         source = InputDevice.SOURCE_TOUCHSCREEN
                     }
-                    targetWebView.dispatchTouchEvent(downEvent)
+                    dispatchTarget.dispatchTouchEvent(downEvent)
                     downEvent.recycle()
 
                     handler.postDelayed({
@@ -532,7 +599,7 @@ class VirtualPointerController(
                         ).apply {
                             source = InputDevice.SOURCE_TOUCHSCREEN
                         }
-                        targetWebView.dispatchTouchEvent(upEvent)
+                        dispatchTarget.dispatchTouchEvent(upEvent)
                         upEvent.recycle()
                     }, 40L)
                 } catch (_: Exception) {}
@@ -580,7 +647,7 @@ class VirtualPointerController(
                         } catch(e) {}
                     })();
                 """.trimIndent()
-                targetWebView.evaluateJavascript(js, null)
+                targetWebView?.evaluateJavascript(js, null)
                 return
             }
         }
