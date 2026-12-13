@@ -43,7 +43,7 @@
       --red: #ef5350;
       --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-      --maxw: 1120px;
+      --maxw: 1240px;
     }
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -152,8 +152,8 @@
     }
     .hero-grid {
       display: grid;
-      grid-template-columns: minmax(0, 0.98fr) minmax(0, 1.02fr);
-      gap: clamp(28px, 4.5vw, 52px);
+      grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+      gap: clamp(24px, 3.5vw, 44px);
       align-items: center;
     }
     .hero-meta {
@@ -280,8 +280,8 @@
     .tv-frame {
       position: relative;
       width: 100%;
-      aspect-ratio: 16 / 10;
-      min-height: 315px;
+      aspect-ratio: 16 / 9;
+      min-height: 360px;
       border-radius: 14px;
       background: var(--bg);
       border: 1px solid var(--border-strong);
@@ -289,7 +289,7 @@
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      padding: 14px 18px;
+      padding: 16px 22px;
     }
 
     /* Non-blocking TV Connectivity Pill */
@@ -338,21 +338,31 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-bottom: 11px;
+      height: 28px;
+      flex-shrink: 0;
+      margin-bottom: 10px;
+      flex-wrap: nowrap;
     }
     .tv-pills {
       display: flex;
       align-items: center;
-      gap: 5px;
-      flex-wrap: wrap;
+      gap: 3px;
+      flex-wrap: nowrap;
+      min-width: 0;
     }
     .tv-pill {
-      padding: 3px 9px;
+      height: 24px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 9px;
       border-radius: 999px;
-      font-size: 10.5px;
+      font-size: 10px;
+      line-height: 1;
       font-weight: 500;
       color: var(--muted);
       border: 1px solid transparent;
+      white-space: nowrap;
       transition: background 0.14s ease, color 0.14s ease, transform 0.14s ease;
     }
     .tv-pill:hover {
@@ -364,45 +374,274 @@
       color: var(--bg);
       font-weight: 650;
     }
+    .tv-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+    .tv-brand-logo {
+      width: 15px;
+      height: 15px;
+      color: #7C83FF;
+      flex-shrink: 0;
+    }
     .tv-util-btns {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
+      position: relative;
     }
-    .tv-icon-pill {
-      padding: 3px 8px;
-      border-radius: 6px;
-      font-size: 10px;
-      color: var(--muted);
+    .tv-circle-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #C3C8D6;
       background: var(--bg-pill);
       border: 1px solid var(--border);
+      cursor: pointer;
+      transition: border-color 0.12s ease, color 0.12s ease, transform 0.12s ease;
     }
-    .tv-icon-pill:hover {
+    .tv-circle-btn:hover,
+    .tv-circle-btn.active {
       color: var(--text);
-      border-color: var(--border-strong);
+      border-color: var(--focus-ring);
+      transform: scale(1.06);
+    }
+    .tv-clock {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      color: #8B90A0;
+      padding-left: 2px;
+      white-space: nowrap;
+    }
+
+    /* Home Settings Popup */
+    .tv-home-settings-popup {
+      position: absolute;
+      top: 32px;
+      right: 0;
+      z-index: 25;
+      width: 196px;
+      background: #12141B;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 6px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.72);
+      display: none;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .tv-home-settings-popup.open {
+      display: flex;
+    }
+    .tv-settings-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .tv-settings-row:hover {
+      background: #1B1E28;
+    }
+    .tv-settings-val {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      color: var(--accent);
+    }
+
+    /* Expandable Search Capsule Bar (hidden by default like activity_main.xml) */
+    .tv-search-bar {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 3px 4px 3px 12px;
+    }
+    .tv-search-bar.open {
+      display: flex;
+    }
+    .tv-search-bar:focus-within {
+      border-color: var(--focus-ring);
+    }
+    .tv-search-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 10.5px;
+      font-family: inherit;
+    }
+    .tv-search-input::placeholder {
+      color: var(--muted);
+    }
+    .tv-search-go {
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #0a0b10;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
     }
 
     /* Home Screen View */
     .tv-home-view {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
+      flex: 1;
+      min-height: 0;
+    }
+    .tv-tab-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
       flex: 1;
       min-height: 0;
     }
     .tv-hero-card {
       position: relative;
-      border-radius: 10px;
-      padding: 12px 14px;
-      background: linear-gradient(125deg, #1b1e28 0%, #272b45 48%, #12141b 100%);
-      border: 1px solid rgba(143, 148, 255, 0.42);
+      border-radius: 12px;
+      padding: 14px 16px;
+      background:
+        linear-gradient(90deg, #0A0B0F 0%, rgba(10, 11, 15, 0.86) 44%, rgba(10, 11, 15, 0.35) 100%),
+        radial-gradient(circle at 78% 36%, rgba(124, 131, 255, 0.32), transparent 56%),
+        linear-gradient(135deg, #1b1e28 0%, #2b2646 55%, #12141b 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
       display: flex;
       align-items: flex-end;
       justify-content: space-between;
       gap: 12px;
-      min-height: 88px;
+      flex: 1;
+      min-height: 148px;
       cursor: pointer;
       transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .tv-hero-left {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      max-width: 72%;
+    }
+    .tv-hero-overline {
+      font-size: 8.5px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      color: #7C83FF;
+      text-transform: uppercase;
+    }
+    .tv-hero-meta-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10px;
+      color: #B4B8C5;
+      margin-bottom: 4px;
+    }
+    .tv-hero-meta-row strong {
+      color: #F2F3F5;
+      font-weight: 600;
+    }
+    .tv-hero-chip {
+      font-size: 9.5px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(18, 20, 27, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #F2F3F5;
+      white-space: nowrap;
+    }
+    .tv-hero-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-top: 2px;
+    }
+    .tv-resume-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 13px;
+      border-radius: 999px;
+      background: #F2F3F5;
+      color: #0A0B0F;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tv-newtab-cta {
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(27, 30, 40, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #F2F3F5;
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .tv-newtab-cta:hover {
+      border-color: var(--focus-ring);
+    }
+    .tv-sub-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 650;
+      color: var(--text);
+    }
+    .tv-sub-hint {
+      font-size: 9.5px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .tv-sub-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-y: auto;
+    }
+    .tv-sub-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+    .tv-sub-row:hover {
+      border-color: var(--focus-ring);
+      background: var(--bg-elevated);
+    }
+    .tv-sub-row-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .tv-sub-row-meta {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      color: var(--muted);
     }
     .tv-hero-card:hover {
       transform: scale(1.015);
@@ -505,27 +744,47 @@
 
     .tv-ott-row {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 7px;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 6px;
     }
     .tv-ott-tile {
-      border-radius: 6px;
-      background: var(--bg-elev);
+      border-radius: 8px;
+      background: #141720;
       border: 1px solid var(--border);
-      padding: 6px 8px;
-      font-size: 10px;
+      padding: 6px 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+    .tv-ott-tile:hover {
+      transform: scale(1.05);
+      border-color: var(--focus-ring);
+      background: #1B1E28;
+    }
+    .tv-ott-squircle {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9.5px;
+      font-weight: 800;
+      color: #fff;
+      letter-spacing: -0.02em;
+    }
+    .tv-ott-label {
+      font-size: 8.5px;
       font-weight: 600;
-      color: var(--muted);
-      text-align: center;
+      color: var(--text);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      transition: transform 0.12s ease, border-color 0.12s ease, color 0.12s ease;
-    }
-    .tv-ott-tile:hover {
-      transform: scale(1.04);
-      border-color: var(--focus-ring);
-      color: var(--text);
+      max-width: 100%;
     }
 
     /* In-Browser Player View */
@@ -1016,87 +1275,153 @@
             <!-- HOME VIEW -->
             <div class="tv-home-view" id="tvHomeView">
               <div class="tv-topbar">
+                <div class="tv-brand">
+                  <svg class="tv-brand-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="2" y="4" width="20" height="13" rx="2.5"></rect>
+                    <polygon points="10 8 15.5 10.5 10 13 10 8" fill="currentColor" stroke="none"></polygon>
+                    <line x1="8" y1="20.5" x2="16" y2="20.5"></line>
+                  </svg>
+                  <span>StreamSurf</span>
+                </div>
                 <div class="tv-pills" id="tvNavPills">
-                  <button type="button" class="tv-pill active">Home</button>
-                  <button type="button" class="tv-pill">Streaming</button>
-                  <button type="button" class="tv-pill">Bookmarks</button>
-                  <button type="button" class="tv-pill">History</button>
-                  <button type="button" class="tv-pill">Tabs</button>
+                  <button type="button" class="tv-pill active" data-tab="home">Home</button>
+                  <button type="button" class="tv-pill" data-tab="streaming">Streaming</button>
+                  <button type="button" class="tv-pill" data-tab="bookmarks">Bookmarks</button>
+                  <button type="button" class="tv-pill" data-tab="history">History</button>
+                  <button type="button" class="tv-pill" data-tab="tabs">Tabs</button>
                 </div>
                 <div class="tv-util-btns">
-                  <span class="tv-icon-pill">Search</span>
-                  <span class="tv-icon-pill">Settings</span>
+                  <button type="button" class="tv-circle-btn" id="tvTopSearchBtn" title="Search or Enter URL" aria-label="Search or Enter URL">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="11" cy="11" r="7"></circle>
+                      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                  </button>
+                  <button type="button" class="tv-circle-btn" id="tvSettingsBtn" title="Settings" aria-label="Settings">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="3"></circle>
+                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                    </svg>
+                  </button>
+                  <span class="tv-clock" id="tvClock">11:25 PM</span>
+
+                  <div class="tv-home-settings-popup" id="tvHomeSettingsPopup">
+                    <div class="tv-settings-row" id="tvSettingShield">
+                      <span>Ad &amp; Tracker Shield</span>
+                      <span class="tv-settings-val" id="tvSettingShieldVal">ON</span>
+                    </div>
+                    <div class="tv-settings-row" id="tvSettingPointer">
+                      <span>Virtual Pointer Mode</span>
+                      <span class="tv-settings-val" id="tvSettingPointerVal">OFF</span>
+                    </div>
+                    <div class="tv-settings-row" id="tvSettingCache">
+                      <span>Storage &amp; Cache</span>
+                      <span class="tv-settings-val" id="tvSettingCacheVal">37 MB</span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div class="tv-hero-card" id="tvHeroCard" title="Click to open in Player preview">
+              <!-- Expandable Search Capsule Bar (hidden until Search or Open new tab clicked) -->
+              <form class="tv-search-bar" id="tvSearchForm">
+                <input type="text" class="tv-search-input" id="tvSearchInput" placeholder="Search DuckDuckGo or enter URL (e.g. youtube.com)..." aria-label="Search or enter URL" />
+                <button type="submit" class="tv-search-go">Go</button>
+              </form>
+
+              <!-- Home Main Content -->
+              <div class="tv-tab-panel" id="tvPanelHome">
+                <div class="tv-hero-card" id="tvHeroCard" title="Click Resume to open in Player preview">
+                  <div class="tv-hero-left">
+                    <div class="tv-hero-overline">CONTINUE WATCHING</div>
+                    <div class="tv-hero-title" id="tvHeroTitle">Dhurandhar</div>
+                    <div class="tv-hero-meta-row" id="tvHeroMetaRow">
+                      <span>&#9654;</span>
+                      <strong id="tvHeroPlatform">JioHotstar</strong>
+                      <span>•</span>
+                      <span id="tvHeroSub">Last visited</span>
+                    </div>
+                    <div class="tv-hero-actions">
+                      <span class="tv-resume-pill" id="tvHeroResumeBtn">&#9654; Resume</span>
+                      <span class="tv-newtab-cta" id="tvHeroNewTabBtn">Open new tab</span>
+                    </div>
+                  </div>
+                  <span class="tv-hero-chip" id="tvHeroShieldChip">Ad blocking on</span>
+                </div>
+
                 <div>
-                  <div class="tv-hero-badge">Quick Resume · Active Session</div>
-                  <div class="tv-hero-title">YouTube TV — 4K HDR Live Stream</div>
-                  <div class="tv-hero-sub">tv.youtube.com · Hardware VP9 · Shield ON</div>
+                  <div class="tv-shelf-label">
+                    <span>Streaming</span>
+                    <span>Desktop UA + Ad Shield</span>
+                  </div>
+                  <div class="tv-ott-row">
+                    <div class="tv-ott-tile" data-url="https://tv.youtube.com" data-title="YouTube">
+                      <span class="tv-ott-squircle" style="background:#FF0000;">&#9654;</span>
+                      <span class="tv-ott-label">YouTube</span>
+                    </div>
+                    <div class="tv-ott-tile" data-url="https://primevideo.com" data-title="Prime Video">
+                      <span class="tv-ott-squircle" style="background:#00A8E1;">P</span>
+                      <span class="tv-ott-label">Prime Video</span>
+                    </div>
+                    <div class="tv-ott-tile" data-url="https://hotstar.com" data-title="JioHotstar">
+                      <span class="tv-ott-squircle" style="background:#1F45E8;">★</span>
+                      <span class="tv-ott-label">JioHotstar</span>
+                    </div>
+                    <div class="tv-ott-tile" data-url="https://netflix.com" data-title="Netflix">
+                      <span class="tv-ott-squircle" style="background:#E50914;">N</span>
+                      <span class="tv-ott-label">Netflix</span>
+                    </div>
+                    <div class="tv-ott-tile" data-url="https://sonyliv.com" data-title="Sony LIV">
+                      <span class="tv-ott-squircle" style="background:#3B2F63;">S</span>
+                      <span class="tv-ott-label">Sony LIV</span>
+                    </div>
+                    <div class="tv-ott-tile" data-url="https://zee5.com" data-title="ZEE5">
+                      <span class="tv-ott-squircle" style="background:#6C2BD9;">Z5</span>
+                      <span class="tv-ott-label">ZEE5</span>
+                    </div>
+                    <div class="tv-ott-tile" data-url="https://jiocinema.com" data-title="JioCinema">
+                      <span class="tv-ott-squircle" style="background:#D9008D;">JC</span>
+                      <span class="tv-ott-label">JioCinema</span>
+                    </div>
+                    <div class="tv-ott-tile" data-url="https://tv.apple.com" data-title="Apple TV">
+                      <span class="tv-ott-squircle" style="background:#262936;">tv</span>
+                      <span class="tv-ott-label">Apple TV</span>
+                    </div>
+                  </div>
                 </div>
-                <span class="tv-resume-cta">Resume</span>
               </div>
 
-              <div>
-                <div class="tv-shelf-label">
-                  <span>Continue Watching</span>
-                  <span>320×180 RGB_565 · Persisted</span>
+              <!-- Dynamic Sub-Panel for Bookmarks / History / Tabs -->
+              <div class="tv-tab-panel" id="tvPanelSub" style="display: none;">
+                <div class="tv-sub-header">
+                  <span id="tvSubTitle">Bookmarks</span>
+                  <span class="tv-sub-hint" id="tvSubHint">Click any item to launch</span>
                 </div>
-                <div class="tv-cw-row">
-                  <div class="tv-cw-card focused" style="background: linear-gradient(145deg, #4c1d24, #111827);">
-                    <span class="tv-cw-domain">youtube.com</span>
-                    <div class="tv-cw-title">Dune: Part Two — Official IMAX Featurette</div>
-                    <div class="tv-cw-bar"><i style="width: 68%;"></i></div>
-                  </div>
-                  <div class="tv-cw-card" style="background: linear-gradient(145deg, #1e2952, #0f172a);">
-                    <span class="tv-cw-domain">hotstar.com</span>
-                    <div class="tv-cw-title">Live Cricket — Ind vs Aus 3rd Test</div>
-                    <div class="tv-cw-bar"><i style="width: 42%;"></i></div>
-                  </div>
-                  <div class="tv-cw-card" style="background: linear-gradient(145deg, #13382c, #0f172a);">
-                    <span class="tv-cw-domain">twitch.tv</span>
-                    <div class="tv-cw-title">Speedrun World Record Showcase</div>
-                    <div class="tv-cw-bar"><i style="width: 84%;"></i></div>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <div class="tv-shelf-label">
-                  <span>Streaming OTT Sites</span>
-                  <span>Desktop UA + Ad Shield</span>
-                </div>
-                <div class="tv-ott-row">
-                  <div class="tv-ott-tile">YouTube</div>
-                  <div class="tv-ott-tile">JioHotstar</div>
-                  <div class="tv-ott-tile">Prime Video</div>
-                  <div class="tv-ott-tile">Netflix</div>
-                </div>
+                <div class="tv-sub-list" id="tvSubList"></div>
               </div>
             </div>
 
             <!-- IN-BROWSER PLAYER VIEW -->
             <div class="tv-browser-view" id="tvBrowserView">
-              <div class="tv-nav-toolbar">
-                <button type="button" class="tv-tb-btn" id="tvBackHomeBtn">&larr; Home</button>
-                <span class="tv-tb-btn">Reload</span>
-                <div class="tv-url-bar">https://tv.youtube.com/watch?v=4k_hdr_stream</div>
+              <div class="tv-nav-toolbar" id="tvNavToolbar">
+                <button type="button" class="tv-tb-btn" id="tvBackHomeBtn" title="Home">&#8962; Home</button>
+                <button type="button" class="tv-tb-btn" id="tvReloadBtn" title="Reload">&#8635;</button>
+                <div class="tv-url-bar" id="tvUrlBar">https://www.hotstar.com/in/home</div>
+                <button type="button" class="tv-tb-btn" id="tvBookmarkBtn" title="Bookmark">&#9734;</button>
                 <button type="button" class="tv-tb-btn" id="tvPointerBtn">Pointer</button>
+                <button type="button" class="tv-tb-btn" id="tvFsBtn" title="Fullscreen">&#9974;</button>
                 <button type="button" class="tv-tb-btn" id="tvMoreBtn">More &#9662;</button>
               </div>
 
               <div class="tv-more-popup" id="tvMorePopup">
-                <div class="tv-more-row"><span>Open Tabs (2)</span><span>2</span></div>
-                <div class="tv-more-row"><span>Desktop Mode</span><span>ON</span></div>
-                <div class="tv-more-row"><span>Ad &amp; Tracker Shield</span><span>ON</span></div>
-                <div class="tv-more-row"><span>Zoom Level</span><span>115%</span></div>
-                <div class="tv-more-row"><span>TV QR / Code Sign-In</span><span>&rarr;</span></div>
-                <div class="tv-more-row"><span>Storage &amp; Cache</span><span>37 MB</span></div>
+                <div class="tv-more-row" data-toggle="desktop"><span>Desktop Mode</span><span id="tvMoreDesktopVal">ON</span></div>
+                <div class="tv-more-row" data-toggle="shield"><span>Ad &amp; Tracker Shield</span><span id="tvMoreShieldVal">ON</span></div>
+                <div class="tv-more-row" data-toggle="zoom"><span>Zoom Level</span><span id="tvMoreZoomVal">100%</span></div>
+                <div class="tv-more-row" data-toggle="tabs"><span>Open Tabs</span><span>2</span></div>
+                <div class="tv-more-row" data-toggle="cache"><span>Storage &amp; Cache</span><span id="tvMoreCacheVal">37 MB</span></div>
               </div>
 
               <div class="tv-video-stage" id="tvVideoStage" title="Click to toggle Play/Pause HUD">
-                <div class="tv-play-hud" id="tvPlayHud">&#9654; Playing · Fullscreen Ready</div>
+                <div class="tv-play-hud" id="tvPlayHud">&#9654; Dhurandhar · JioHotstar</div>
                 <div class="tv-codec-tag">AV1 Guard Active &rarr; Hardware VP9 Negotiated</div>
                 <div class="tv-cursor-dot" id="tvCursorDot"></div>
               </div>
@@ -1345,15 +1670,77 @@ Home Update Check &rarr; retry GitHubUpdateChecker if startup was offline</pre>
       var browserView = document.getElementById("tvBrowserView");
       var viewBtns = document.querySelectorAll(".view-switch button");
       var morePopup = document.getElementById("tvMorePopup");
+      var homeSettingsPopup = document.getElementById("tvHomeSettingsPopup");
+      var searchForm = document.getElementById("tvSearchForm");
+      var searchInput = document.getElementById("tvSearchInput");
+      var topSearchBtn = document.getElementById("tvTopSearchBtn");
+      var settingsBtn = document.getElementById("tvSettingsBtn");
       var cursorDot = document.getElementById("tvCursorDot");
       var playHud = document.getElementById("tvPlayHud");
+      var urlBar = document.getElementById("tvUrlBar");
+      var panelHome = document.getElementById("tvPanelHome");
+      var panelSub = document.getElementById("tvPanelSub");
+      var subTitle = document.getElementById("tvSubTitle");
+      var subHint = document.getElementById("tvSubHint");
+      var subList = document.getElementById("tvSubList");
+      var heroShieldChip = document.getElementById("tvHeroShieldChip");
+      var navToolbar = document.getElementById("tvNavToolbar");
+      var pointerBtn = document.getElementById("tvPointerBtn");
       var isPlaying = true;
       var cursorOn = false;
+      var shieldOn = true;
+      var desktopOn = true;
+      var zoomLevels = ["100%", "115%", "125%"];
+      var zoomIdx = 0;
+      var bookmarked = false;
+      var fullscreenOn = false;
+
+      function updateClock() {
+        var el = document.getElementById("tvClock");
+        if (!el) return;
+        var d = new Date();
+        var h = d.getHours();
+        var ampm = h >= 12 ? "PM" : "AM";
+        h = h % 12 || 12;
+        el.textContent = h + ":" + String(d.getMinutes()).padStart(2, "0") + " " + ampm;
+      }
+      updateClock();
+      setInterval(updateClock, 30000);
+
+      function toggleSearchBar(forceOpen) {
+        var open = typeof forceOpen === "boolean" ? forceOpen : !searchForm.classList.contains("open");
+        searchForm.classList.toggle("open", open);
+        topSearchBtn.classList.toggle("active", open);
+        if (open) setTimeout(function () { searchInput.focus(); }, 20);
+      }
+
+      function syncShieldUi() {
+        var label = shieldOn ? "Ad blocking on" : "Ad blocking off";
+        if (heroShieldChip) heroShieldChip.textContent = label;
+        document.getElementById("tvSettingShieldVal").textContent = shieldOn ? "ON" : "OFF";
+        document.getElementById("tvMoreShieldVal").textContent = shieldOn ? "ON" : "OFF";
+      }
+
+      function syncPointerUi() {
+        cursorDot.classList.toggle("active", cursorOn);
+        pointerBtn.classList.toggle("active", cursorOn);
+        document.getElementById("tvSettingPointerVal").textContent = cursorOn ? "ON" : "OFF";
+      }
+
+      function openInPlayer(url, title) {
+        if (url && urlBar) urlBar.textContent = url;
+        if (title && playHud) {
+          isPlaying = true;
+          playHud.innerHTML = "&#9654; " + title + " · Fullscreen Ready";
+        }
+        setView("browser");
+      }
 
       function setView(mode) {
         viewBtns.forEach(function (b) {
           b.classList.toggle("active", b.getAttribute("data-view") === mode);
         });
+        homeSettingsPopup.classList.remove("open");
         if (mode === "browser") {
           homeView.style.display = "none";
           browserView.style.display = "flex";
@@ -1361,6 +1748,8 @@ Home Update Check &rarr; retry GitHubUpdateChecker if startup was offline</pre>
           browserView.style.display = "none";
           homeView.style.display = "flex";
           morePopup.classList.remove("open");
+          fullscreenOn = false;
+          navToolbar.style.display = "flex";
         }
       }
 
@@ -1370,26 +1759,145 @@ Home Update Check &rarr; retry GitHubUpdateChecker if startup was offline</pre>
         });
       });
 
-      document.getElementById("tvHeroCard").addEventListener("click", function () {
-        setView("browser");
+      topSearchBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        homeSettingsPopup.classList.remove("open");
+        toggleSearchBar();
       });
 
-      document.querySelectorAll(".tv-cw-card").forEach(function (card) {
-        card.addEventListener("click", function () {
-          setView("browser");
+      settingsBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        homeSettingsPopup.classList.toggle("open");
+      });
+
+      document.getElementById("tvSettingShield").addEventListener("click", function () {
+        shieldOn = !shieldOn;
+        syncShieldUi();
+      });
+
+      document.getElementById("tvSettingPointer").addEventListener("click", function () {
+        cursorOn = !cursorOn;
+        syncPointerUi();
+      });
+
+      document.getElementById("tvSettingCache").addEventListener("click", function () {
+        document.getElementById("tvSettingCacheVal").textContent = "Cleared";
+        document.getElementById("tvMoreCacheVal").textContent = "0 MB";
+      });
+
+      document.getElementById("tvHeroNewTabBtn").addEventListener("click", function (e) {
+        e.stopPropagation();
+        toggleSearchBar(true);
+      });
+
+      document.getElementById("tvHeroResumeBtn").addEventListener("click", function (e) {
+        e.stopPropagation();
+        openInPlayer("https://www.hotstar.com/in/home", "Dhurandhar · JioHotstar");
+      });
+
+      document.getElementById("tvHeroCard").addEventListener("click", function () {
+        openInPlayer("https://www.hotstar.com/in/home", "Dhurandhar · JioHotstar");
+      });
+
+      document.querySelectorAll(".tv-ott-tile").forEach(function (tile) {
+        tile.addEventListener("click", function () {
+          openInPlayer(tile.getAttribute("data-url"), tile.getAttribute("data-title"));
         });
+      });
+
+      searchForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var q = searchInput.value.trim();
+        if (!q) return;
+        var isUrl = q.indexOf(".") !== -1 && q.indexOf(" ") === -1;
+        var target = isUrl ? (q.indexOf("http") === 0 ? q : "https://" + q) : "https://duckduckgo.com/?q=" + encodeURIComponent(q);
+        openInPlayer(target, q);
       });
 
       document.getElementById("tvBackHomeBtn").addEventListener("click", function () {
         setView("home");
       });
 
+      document.getElementById("tvReloadBtn").addEventListener("click", function () {
+        playHud.innerHTML = "&#8635; Reloading stream…";
+        setTimeout(function () {
+          playHud.innerHTML = isPlaying ? "&#9654; Playing · Fullscreen Ready" : "&#9208; Paused · Press OK to Resume";
+        }, 650);
+      });
+
+      document.getElementById("tvBookmarkBtn").addEventListener("click", function (e) {
+        bookmarked = !bookmarked;
+        e.currentTarget.innerHTML = bookmarked ? "&#9733;" : "&#9734;";
+        e.currentTarget.classList.toggle("active", bookmarked);
+      });
+
+      document.getElementById("tvFsBtn").addEventListener("click", function () {
+        fullscreenOn = !fullscreenOn;
+        navToolbar.style.display = fullscreenOn ? "none" : "flex";
+        morePopup.classList.remove("open");
+        playHud.innerHTML = fullscreenOn
+          ? "&#9654; Fullscreen · Click video to show controls"
+          : "&#9654; Playing · Fullscreen Ready";
+      });
+
+      var subData = {
+        bookmarks: {
+          title: "Bookmarks",
+          hint: "Click any bookmark to launch",
+          items: [
+            { title: "YouTube", meta: "tv.youtube.com", url: "https://tv.youtube.com" },
+            { title: "JioHotstar", meta: "hotstar.com", url: "https://hotstar.com" },
+            { title: "Prime Video", meta: "primevideo.com", url: "https://primevideo.com" },
+            { title: "Netflix", meta: "netflix.com", url: "https://netflix.com" }
+          ]
+        },
+        history: {
+          title: "History",
+          hint: "Capped at 60 entries",
+          items: [
+            { title: "Dhurandhar", meta: "hotstar.com · Last visited", url: "https://www.hotstar.com/in/home" },
+            { title: "Dune: Part Two — IMAX Featurette", meta: "youtube.com · 12m ago", url: "https://youtube.com/watch?v=dune2" },
+            { title: "Live Cricket — Ind vs Aus 3rd Test", meta: "hotstar.com · 48m ago", url: "https://hotstar.com/in/sports" }
+          ]
+        },
+        tabs: {
+          title: "Open Tabs",
+          hint: "Single WebView · State persisted",
+          items: [
+            { title: "Dhurandhar — JioHotstar", meta: "hotstar.com · Active", url: "https://www.hotstar.com/in/home" },
+            { title: "YouTube TV — 4K HDR Live Stream", meta: "tv.youtube.com · Parked", url: "https://tv.youtube.com/watch?v=4k_hdr_stream" }
+          ]
+        }
+      };
+
       document.querySelectorAll("#tvNavPills .tv-pill").forEach(function (pill) {
         pill.addEventListener("click", function () {
+          homeSettingsPopup.classList.remove("open");
           document.querySelectorAll("#tvNavPills .tv-pill").forEach(function (p) {
             p.classList.remove("active");
           });
           pill.classList.add("active");
+          var tab = pill.getAttribute("data-tab");
+          if (tab === "home" || tab === "streaming") {
+            panelSub.style.display = "none";
+            panelHome.style.display = "flex";
+          } else if (subData[tab]) {
+            var data = subData[tab];
+            subTitle.textContent = data.title;
+            subHint.textContent = data.hint;
+            subList.innerHTML = "";
+            data.items.forEach(function (item) {
+              var row = document.createElement("div");
+              row.className = "tv-sub-row";
+              row.innerHTML = "<span class='tv-sub-row-title'>" + item.title + "</span><span class='tv-sub-row-meta'>" + item.meta + "</span>";
+              row.addEventListener("click", function () {
+                openInPlayer(item.url, item.title);
+              });
+              subList.appendChild(row);
+            });
+            panelHome.style.display = "none";
+            panelSub.style.display = "flex";
+          }
         });
       });
 
@@ -1398,19 +1906,54 @@ Home Update Check &rarr; retry GitHubUpdateChecker if startup was offline</pre>
         morePopup.classList.toggle("open");
       });
 
-      document.getElementById("tvPointerBtn").addEventListener("click", function (e) {
-        e.stopPropagation();
-        cursorOn = !cursorOn;
-        cursorDot.classList.toggle("active", cursorOn);
-        e.currentTarget.classList.toggle("active", cursorOn);
+      morePopup.querySelectorAll(".tv-more-row").forEach(function (row) {
+        row.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var t = row.getAttribute("data-toggle");
+          if (t === "desktop") {
+            desktopOn = !desktopOn;
+            document.getElementById("tvMoreDesktopVal").textContent = desktopOn ? "ON" : "OFF";
+          } else if (t === "shield") {
+            shieldOn = !shieldOn;
+            syncShieldUi();
+          } else if (t === "zoom") {
+            zoomIdx = (zoomIdx + 1) % zoomLevels.length;
+            document.getElementById("tvMoreZoomVal").textContent = zoomLevels[zoomIdx];
+          } else if (t === "cache") {
+            document.getElementById("tvMoreCacheVal").textContent = "0 MB";
+            document.getElementById("tvSettingCacheVal").textContent = "Cleared";
+          }
+        });
       });
 
-      document.getElementById("tvVideoStage").addEventListener("click", function () {
+      pointerBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        cursorOn = !cursorOn;
+        syncPointerUi();
+      });
+
+      var videoStage = document.getElementById("tvVideoStage");
+      videoStage.addEventListener("mousemove", function (e) {
+        if (!cursorOn) return;
+        var rect = videoStage.getBoundingClientRect();
+        cursorDot.style.left = (e.clientX - rect.left) + "px";
+        cursorDot.style.top = (e.clientY - rect.top) + "px";
+      });
+
+      videoStage.addEventListener("click", function () {
         morePopup.classList.remove("open");
+        if (fullscreenOn) {
+          fullscreenOn = false;
+          navToolbar.style.display = "flex";
+        }
         isPlaying = !isPlaying;
         playHud.innerHTML = isPlaying
           ? "&#9654; Playing · Fullscreen Ready"
           : "&#9208; Paused · Press OK to Resume";
+      });
+
+      document.addEventListener("click", function () {
+        homeSettingsPopup.classList.remove("open");
       });
 
       /* Network Reconnect Simulation */
