@@ -40,6 +40,7 @@ class VirtualPointerController(
         private set
 
     var onCursorNearTopToolbar: ((Boolean) -> Unit)? = null
+    var onPointerAutoHidden: (() -> Unit)? = null
 
     private var cursorX: Float = 0f
     private var cursorY: Float = 0f
@@ -72,6 +73,27 @@ class VirtualPointerController(
         }
     }
 
+    private val inactivityAutoHideRunnable = Runnable {
+        if (isPointerModeActive && cursorView.visibility == View.VISIBLE) {
+            cursorView.animate()
+                .alpha(0f)
+                .setDuration(200L)
+                .withEndAction {
+                    if (isPointerModeActive) {
+                        cursorView.visibility = View.GONE
+                    }
+                }
+                .start()
+        }
+    }
+
+    private fun scheduleInactivityAutoHide() {
+        handler.removeCallbacks(inactivityAutoHideRunnable)
+        if (isPointerModeActive) {
+            handler.postDelayed(inactivityAutoHideRunnable, 5_000L)
+        }
+    }
+
     private fun scheduleFullscreenAutoHide() {
         handler.removeCallbacks(fullscreenAutoHideRunnable)
         if (isFullscreenMode && isPointerModeActive) {
@@ -79,9 +101,10 @@ class VirtualPointerController(
         }
     }
 
-    private fun wakeCursorIfFullscreen() {
-        if (!isFullscreenMode || !isPointerModeActive) return
+    private fun wakeCursor() {
+        if (!isPointerModeActive) return
         handler.removeCallbacks(fullscreenAutoHideRunnable)
+        handler.removeCallbacks(inactivityAutoHideRunnable)
         cursorView.animate().cancel()
         cursorView.alpha = 1f
         if (cursorView.visibility != View.VISIBLE) {
@@ -89,6 +112,7 @@ class VirtualPointerController(
         }
         cursorView.bringToFront()
         scheduleFullscreenAutoHide()
+        scheduleInactivityAutoHide()
     }
 
     fun setFullscreenMode(fullscreen: Boolean) {
@@ -189,6 +213,7 @@ class VirtualPointerController(
                     cursorView.animate().alpha(1f).setDuration(150L).start()
                     scheduleHoverCheck()
                     scheduleFullscreenAutoHide()
+                    scheduleInactivityAutoHide()
                 }
             } else {
                 cursorView.x = cursorX
@@ -198,12 +223,15 @@ class VirtualPointerController(
                 cursorView.bringToFront()
                 scheduleHoverCheck()
                 scheduleFullscreenAutoHide()
+                scheduleInactivityAutoHide()
             }
         } else {
+            cursorView.animate().cancel()
             cursorView.visibility = View.GONE
             handler.removeCallbacks(hoverDebounceRunnable)
             handler.removeCallbacks(resetRotationRunnable)
             handler.removeCallbacks(fullscreenAutoHideRunnable)
+            handler.removeCallbacks(inactivityAutoHideRunnable)
         }
     }
 
@@ -221,7 +249,7 @@ class VirtualPointerController(
         val event = TvKeyTranslator.translate(rawEvent)
 
         if (event.action == KeyEvent.ACTION_DOWN) {
-            wakeCursorIfFullscreen()
+            wakeCursor()
             val maxX = (container.width - cursorView.width).toFloat().coerceAtLeast(0f)
             val maxY = (container.height - cursorView.height).toFloat().coerceAtLeast(0f)
 

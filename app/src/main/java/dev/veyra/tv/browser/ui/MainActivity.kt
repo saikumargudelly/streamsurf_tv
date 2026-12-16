@@ -21,6 +21,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.JavascriptInterface
@@ -79,7 +80,7 @@ class MainActivity : AppCompatActivity() {
     private var isMoreDropdownOpen: Boolean = false
     private val toolbarAutoHideRunnable = Runnable {
         if (!isFinishing && !isDestroyed && binding.browserContainer.visibility == View.VISIBLE) {
-            if (!isMoreDropdownOpen && !binding.tvCurrentUrl.hasFocus()) {
+            if (!isMoreDropdownOpen && !binding.navToolbar.hasFocus()) {
                 hideNavToolbar()
             } else {
                 scheduleToolbarAutoHide()
@@ -94,6 +95,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private var consumedActionDownKey: Int = KeyEvent.KEYCODE_UNKNOWN
+    private var pointerOverrideHost: String? = null
     private var pendingReleaseUpdate: GitHubUpdateChecker.ReleaseInfo? = null
     private var isDownloadingUpdate: Boolean = false
     private var isActivityResumed: Boolean = false
@@ -113,10 +115,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun showNavToolbar() {
+        binding.navToolbar.animate().cancel()
         isNavToolbarVisible = true
         binding.navToolbar.visibility = View.VISIBLE
+        binding.navToolbar.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         binding.navToolbar.bringToFront()
-        binding.navToolbar.animate().cancel()
         binding.navToolbar.animate()
             .translationY(0f)
             .alpha(1f)
@@ -128,14 +131,29 @@ class MainActivity : AppCompatActivity() {
 
     fun hideNavToolbar() {
         handler.removeCallbacks(toolbarAutoHideRunnable)
-        isNavToolbarVisible = false
         binding.navToolbar.animate().cancel()
+        isNavToolbarVisible = false
+        binding.navToolbar.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        if (binding.navToolbar.hasFocus()) {
+            binding.navToolbar.clearFocus()
+            val targetFocus = if (webChromeClient.isFullscreen) {
+                binding.fullscreenContainer.getChildAt(0)
+            } else {
+                controller.webView
+            }
+            targetFocus?.requestFocus()
+        }
         val hideDistance = if (binding.navToolbar.height > 0) binding.navToolbar.height.toFloat() else (56f * resources.displayMetrics.density)
         binding.navToolbar.animate()
             .translationY(-hideDistance)
             .alpha(0f)
             .setDuration(180L)
             .withLayer()
+            .withEndAction {
+                if (!isNavToolbarVisible) {
+                    binding.navToolbar.visibility = View.GONE
+                }
+            }
             .start()
     }
 
@@ -241,6 +259,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        pointerController.onPointerAutoHidden = {
+            updatePointerStatusUI(false)
+            restoreNonCursorFocus()
+        }
         updatePointerStatusUI(pointerController.isPointerModeActive)
     }
 
@@ -342,6 +364,9 @@ class MainActivity : AppCompatActivity() {
                 setPageLoadingState(true)
                 binding.tvCurrentUrl.text = url
                 updateBookmarkButtonState(url)
+                if (binding.browserContainer.visibility == View.VISIBLE) {
+                    applyAutoPointerModeForUrl(url)
+                }
             },
             onPageFinishedCallback = { url ->
                 setPageLoadingState(false)
@@ -550,10 +575,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnTilePointer.setOnClickListener {
-            val active = pointerController.togglePointerMode()
-            updatePointerStatusUI(active)
-            val msg = if (active) "TV Virtual Pointer: ON" else "TV Virtual Pointer: OFF"
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            togglePointerMode()
         }
 
         binding.btnTileSignInCode.setOnClickListener {
@@ -611,8 +633,10 @@ class MainActivity : AppCompatActivity() {
         TvMotionHelper.attachTvFocusAnimation(binding.btnClearSearch, scaleFactor = 1.06f, parentVerticalScroll = binding.homeContainer)
 
         selectNavPill(binding.btnNavPillHome)
+        pointerOverrideHost = null
+        pointerController.setPointerMode(false)
         updateShieldStatusUI(ContentBlocker.isEnabled)
-        updatePointerStatusUI(pointerController.isPointerModeActive)
+        updatePointerStatusUI(false)
         refreshBookmarksShelf()
         binding.homeContainer.scrollTo(0, 0)
         if (!pointerController.isPointerModeActive) {
@@ -716,8 +740,17 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnHeroResume.nextFocusRightId = R.id.btnHeroNewTab
         binding.btnHeroNewTab.nextFocusLeftId = R.id.btnHeroResume
-        binding.btnHeroResume.nextFocusDownId = R.id.tileYoutube
-        binding.btnHeroNewTab.nextFocusDownId = R.id.tileYoutube
+        val firstContinueCardId = if (
+            binding.layoutContinueWatchingSection.visibility == View.VISIBLE &&
+            binding.containerContinueWatching.childCount > 0
+        ) {
+            binding.containerContinueWatching.getChildAt(0).id.takeIf { it != View.NO_ID }
+        } else {
+            null
+        }
+        val heroDownTargetId = firstContinueCardId ?: R.id.tileYoutube
+        binding.btnHeroResume.nextFocusDownId = heroDownTargetId
+        binding.btnHeroNewTab.nextFocusDownId = heroDownTargetId
 
         listOf(
             binding.tileYoutube,
@@ -1043,11 +1076,7 @@ class MainActivity : AppCompatActivity() {
             BrowserPreferences.addTab(this, resolved, hostTitle)
         }
 
-        // For 10-foot TV interfaces, default to Remote Focus Mode so TV remotes navigate natively
-        if (isTvAppUrl(resolved)) {
-            pointerController.setPointerMode(false)
-            updatePointerStatusUI(false)
-        }
+        applyAutoPointerModeForUrl(resolved)
 
         controller.setRendererActive(true)
         controller.onResume()
@@ -1102,8 +1131,10 @@ class MainActivity : AppCompatActivity() {
         showHomePage()
         controller.onPause()
         controller.setRendererActive(false)
+        pointerOverrideHost = null
+        pointerController.setPointerMode(false)
         updateShieldStatusUI(ContentBlocker.isEnabled)
-        updatePointerStatusUI(pointerController.isPointerModeActive)
+        updatePointerStatusUI(false)
         updateHeroCard()
         refreshBookmarksShelf()
         refreshContinueWatchingShelf()
@@ -1609,6 +1640,16 @@ class MainActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(rawEvent: KeyEvent): Boolean {
         val event = TvKeyTranslator.translate(rawEvent)
         val isEditingText = currentFocus is android.widget.EditText
+
+        // Quick Remote Toggle: Hold OK/Enter (~600ms) toggles Virtual Pointer Mode both ON and OFF
+        if (event.action == KeyEvent.ACTION_DOWN && !isEditingText &&
+            binding.browserContainer.visibility == View.VISIBLE && event.repeatCount == 12 &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
+            togglePointerMode()
+            consumedActionDownKey = event.keyCode
+            return true
+        }
+
         if (pointerController.isPointerModeActive && !isEditingText) {
             if (pointerController.handleKeyEvent(event)) {
                 return true
@@ -1619,14 +1660,6 @@ class MainActivity : AppCompatActivity() {
         val inTvApp = binding.browserContainer.visibility == View.VISIBLE && isTvAppUrl(currentBrowserUrl)
 
         if (event.action == KeyEvent.ACTION_DOWN) {
-            // Quick Remote Toggle: Hold OK/Enter (~600ms) to toggle Virtual Pointer Mode (works in TV apps too)
-            if (binding.browserContainer.visibility == View.VISIBLE && event.repeatCount == 12 &&
-                (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                togglePointerMode()
-                consumedActionDownKey = event.keyCode
-                return true
-            }
-
             // Prevent intermediate key-repeat double-taps on OK/Enter inside 10-foot TV apps
             if (inTvApp && event.repeatCount in 1..11 &&
                 (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -1635,36 +1668,17 @@ class MainActivity : AppCompatActivity() {
 
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    // Down Arrow: Hide header address bar automatically and transfer focus to web content
-                    if (binding.browserContainer.visibility == View.VISIBLE) {
-                        if (isNavToolbarVisible && (!inTvApp || binding.navToolbar.hasFocus())) {
+                    // Down Arrow: Hide header address bar and transfer focus when toolbar is focused;
+                    // if WebView already has focus, hide toolbar passively without swallowing the key.
+                    if (binding.browserContainer.visibility == View.VISIBLE && !isMoreDropdownOpen) {
+                        if (binding.navToolbar.hasFocus()) {
                             hideNavToolbar()
                             controller.webView?.requestFocus()
                             consumedActionDownKey = KeyEvent.KEYCODE_DPAD_DOWN
                             return true
+                        } else if (isNavToolbarVisible && !inTvApp) {
+                            hideNavToolbar()
                         }
-                    }
-                }
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    // In 10-foot TV apps (youtube.com/tv), pass DPAD_UP directly to WebView (use MENU for toolbar)
-                    if (binding.browserContainer.visibility == View.VISIBLE && !webChromeClient.isFullscreen && !inTvApp) {
-                        if (!isNavToolbarVisible) {
-                            showNavToolbar()
-                        }
-                        val wv = controller.webView
-                        val canScrollUp = wv?.canScrollVertically(-1) ?: false
-                        if (!canScrollUp && !binding.navToolbar.hasFocus()) {
-                            binding.btnNavHome.requestFocus()
-                            consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
-                            return true
-                        }
-                    }
-                }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    if (webChromeClient.isFullscreen && !pointerController.isPointerModeActive && event.repeatCount == 0) {
-                        toggleFullscreenVideoPlayPause()
-                        consumedActionDownKey = event.keyCode
-                        return true
                     }
                 }
                 KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_BOOKMARK -> {
@@ -1851,7 +1865,23 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        return super.dispatchKeyEvent(event)
+        val handled = super.dispatchKeyEvent(event)
+        if (!handled &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            event.keyCode == KeyEvent.KEYCODE_DPAD_UP &&
+            binding.browserContainer.visibility == View.VISIBLE &&
+            !webChromeClient.isFullscreen &&
+            !inTvApp &&
+            !binding.navToolbar.hasFocus()
+        ) {
+            if (!isNavToolbarVisible) {
+                showNavToolbar()
+            }
+            binding.btnNavHome.requestFocus()
+            consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
+            return true
+        }
+        return handled
     }
 
     override fun onStart() {
@@ -2256,8 +2286,47 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
+    private fun applyAutoPointerModeForUrl(url: String) {
+        if (url.isBlank() || url == "about:blank") return
+        val host = UrlHandler.extractHost(url).lowercase()
+        if (host.isNotBlank() && host == pointerOverrideHost) {
+            updatePointerStatusUI(pointerController.isPointerModeActive)
+            return
+        }
+        pointerOverrideHost = null
+        val desiredPointer = !isTvAppUrl(url)
+        if (pointerController.isPointerModeActive != desiredPointer) {
+            pointerController.setPointerMode(desiredPointer)
+        }
+        updatePointerStatusUI(pointerController.isPointerModeActive)
+        if (!desiredPointer && binding.browserContainer.visibility == View.VISIBLE) {
+            restoreNonCursorFocus()
+        }
+    }
+
+    private fun restoreNonCursorFocus() {
+        when {
+            webChromeClient.isFullscreen -> {
+                binding.fullscreenContainer.getChildAt(0)?.requestFocus()
+            }
+            binding.browserContainer.visibility == View.VISIBLE -> {
+                controller.webView?.requestFocus()
+            }
+            binding.homeContainer.visibility == View.VISIBLE -> {
+                val restoreTarget = lastFocusedHomeView?.takeIf { it.isShown && it.isFocusable }
+                    ?: binding.btnTilePointer.takeIf { it.isShown && it.isFocusable }
+                    ?: binding.btnHeroResume
+                restoreTarget.requestFocus()
+            }
+        }
+    }
+
     private fun togglePointerMode() {
         val active = pointerController.togglePointerMode()
+        if (binding.browserContainer.visibility == View.VISIBLE) {
+            val currentHost = UrlHandler.extractHost(controller.webView?.url ?: "").lowercase()
+            pointerOverrideHost = currentHost.takeIf { it.isNotBlank() }
+        }
         updatePointerStatusUI(active)
         val message = if (active) {
             "TV Virtual Pointer: ON (Move with D-pad, OK to click anywhere)"
@@ -2266,7 +2335,7 @@ class MainActivity : AppCompatActivity() {
         }
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         if (!active) {
-            controller.webView?.requestFocus()
+            restoreNonCursorFocus()
         }
     }
 
