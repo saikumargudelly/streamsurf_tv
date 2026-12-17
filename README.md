@@ -15,8 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/demo_tv_navigation.gif" width="49%" alt="10-Foot Remote Navigation" />
-  <img src="docs/assets/demo_video_streaming.gif" width="49%" alt="Zero-Stall Streaming Playback" />
+  <img src="docs/assets/demo_streamsurf_v03.gif" width="100%" alt="StreamSurf TV v0.3.0 Feature Demo" />
 </p>
 
 ---
