@@ -4,13 +4,13 @@
         <shape android:shape="rectangle">
             <corners android:radius="19dp" />
             <solid android:color="#FFFFFF" />
-            <stroke android:width="2dp" android:color="#7C83FF" />
+            <stroke android:width="2dp" android:color="@color/focus_ring" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
             <corners android:radius="19dp" />
-            <solid android:color="#F2F3F5" />
+            <solid android:color="@color/text_primary" />
         </shape>
     </item>
 </selector>

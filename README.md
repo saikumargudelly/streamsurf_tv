@@ -1,27 +1,18 @@
 # StreamSurf TV
 
-**A fast, lightweight, remote-first web browser built specifically for television screens.**
+**A lightweight, zero-GMS Android TV, Google TV, and Fire OS web browser engineered for 1–2 GB RAM devices.**
 
-[![Platform](https://img.shields.io/badge/Platform-Android%20TV%20%7C%20Google%20TV%20%7C%20Fire%20OS-blue?logo=android)](https://github.com/saikumargudelly/streamsurf_tv)
-[![Latest Release](https://img.shields.io/badge/Release-v0.2.5-success)](https://github.com/saikumargudelly/streamsurf_tv/releases/latest)
-[![Android](https://img.shields.io/badge/Android-7.1%2B%20%28API%2025%2B%29-3DDC84?logo=android)](https://github.com/saikumargudelly/streamsurf_tv)
+[![Kotlin](https://img.shields.io/badge/Kotlin-1.9%2B-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Min SDK](https://img.shields.io/badge/Min%20SDK-25%20(Android%207.1%2B)-3DDC84?logo=android&logoColor=white)](https://github.com/saikumargudelly/streamsurf_tv)
+[![Zero GMS](https://img.shields.io/badge/Google%20Play%20Services-None-00C853)](docs/adr/001-zero-gms-and-r8-full-mode.md)
+[![APK Size](https://img.shields.io/badge/R8%20Release%20APK-~1.7%20MB-1E88E5)](https://github.com/saikumargudelly/streamsurf_tv/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
 <p align="center">
-  <a href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk">
-    <img src="https://img.shields.io/badge/⬇️%20Download-Latest%20Release%20APK-2ea44f?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest APK" height="40">
-  </a>
-  <br>
-  <sub>Universal signed APK (~1.8 MB) • Works on Google TV, Android TV, Fire TV (Fire OS 6+), & AOSP boxes</sub>
+  <a href="https://streamsurftv.github.io/"><strong>streamsurftv.github.io</strong></a> •
+  <a href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk"><strong>Download Latest APK (v0.3.0)</strong></a> •
+  <a href="CHANGELOG.md"><strong>Changelog</strong></a>
 </p>
-
----
-
-## Why StreamSurf TV?
-
-Most mobile browsers feel awkward on a TV—tiny touch targets, surprise pop-ups, and endless D-pad clicking just to hit play. **StreamSurf TV** is designed from scratch for a 10-foot living room screen and a standard TV remote.
-
-It keeps a single active WebView to stay light on low-RAM streaming sticks, strips out intrusive ads and playback interruptions before they reach the player, and stays completely free of Google Play Services, Firebase, and background telemetry.
 
 <p align="center">
   <img src="docs/assets/demo_tv_navigation.gif" width="49%" alt="10-Foot Remote Navigation" />
@@ -30,81 +21,113 @@ It keeps a single active WebView to stay light on low-RAM streaming sticks, stri
 
 ---
 
-## What It Does
+## Why StreamSurf TV?
 
-- **Built-in Ad & Intervention Shield**  
-  Blocks ad networks, pop-ups, and `target="_blank"` / `window.open()` traps at the network and DOM level. On YouTube TV and JioHotstar, it prunes pre-roll and intervention JSON payloads before player initialization while keeping HLS/DASH media segments untouched so streams don't stall.
-- **Smoother YouTube TV Experience**  
-  Automatically skips past the startup profile picker (unless you explicitly choose *Switch account*), keeps `<video>` transitions clean across codec switches, and lets a single **Back** press on YouTube Home return straight to StreamSurf Home.
-- **OTT Shelf, Continue Watching, Tabs & History**  
-  Quick-launch tiles for YouTube TV, Prime Video, Hotstar / JioHotstar, Netflix, Sony LIV, ZEE5, JioCinema, and Apple TV, paired with a *Continue Watching* hero card (with live thumbnail capture), Bookmarks, History, and Tab switching.
-- **Remote & Virtual Mouse Pointer**  
-  Navigate natively with your D-pad on 10-foot TV apps, or toggle **Pointer Mode** anytime to move a smooth virtual cursor across desktop websites. Hardware media and HDMI-CEC keys (Play/Pause, Next, Previous, Rewind, Fast Forward) map directly to player controls.
-- **Universal TV Compatibility**  
-  Ships as a single ~1.8 MB R8-minified APK with zero Google Play Services dependencies—installing cleanly on Google TV, Android TV, Amazon Fire TV (Fire OS 6+ / API 25+), and Ethernet-only AOSP boxes.
-- **In-App GitHub Updater**  
-  Checks GitHub Releases quietly in the background (at most once every 12 hours). When a new version drops, an **Update Available** pill appears on the Home screen so you can read the release notes and install the update right from your TV.
-- **ART Baseline Profile (`speed-profile`) & R8 Full Mode**  
-  Bundles an ahead-of-time ART profile and full R8 minification in a ~1.8 MB universal APK for faster cold starts and smoother 60fps D-pad scrolling.
-- **Idle Memory Reclamation & Dynamic Renderer Priority**  
-  Immediately lowers background WebView renderer priority (`RENDERER_PRIORITY_WAIVED`) on Home and unloads idle WebView instances after 75 seconds (cutting host RAM by ~35% and GL graphics memory by ~73%) while preserving logins.
-- **Zero-Allocation Ad Shield & Service Worker Filtering**  
-  Uses zero-copy domain suffix matching, shared static empty blocked payloads (eliminating ad-SDK retry churn), and Service Worker interception.
-- **Hardware-Aware AV1 Guard & Single Decoder Slot**  
-  Detects hardware AV1 support via `MediaCodecList` to steer older TV SoCs to hardware VP9/H.264, clamps streams to 1080p on low-RAM TVs, fast-paths HLS/DASH chunks (`.m4s`, `.ts`, `.mpd`, `.m3u8`), and manages exclusive hardware decoder access with fullscreen wake lock and audio focus.
-- **Async Preferences & Two-Tier Cache Cleaner**  
-  Moves history/tab JSON serialization off the main thread and adds a Home-screen Cache cleaner (Clear Cache keeping logins, Reset All Site Data, and 200 MB automatic background pruning).
+Budget Android TVs, Google TV dongles, and Fire TV sticks (1–2 GB RAM) punish bloated browsers. Multi-tab mobile browsers spawn competing Chromium renderers until the OS kills the stream mid-playback, desktop streaming sites flood the screen with pop-ups and overlays, and desktop SPAs break D-pad focus navigation.
+
+**StreamSurf TV** (`dev.veyra.tv.browser`) solves this with strict hardware-first engineering:
+
+- **Zero Google Play Services (GMS):** No Firebase, Crashlytics, or Play Core dependencies—runs cleanly on Fire OS 6+ and AOSP TV boxes.
+- **~1.7 MB R8 APK:** Pure Kotlin and native Android Views (no Compose, blur, or Lottie overhead).
+- **~94.8 MB Host Total PSS:** Uses a single active browser engine that drops to low priority on Home and automatically frees memory after 75 seconds idle.
+- **Lazy-Loaded UI:** Heavy overlays (Side-Drawer, Search Modal, History, Tabs) inflate only when opened.
 
 ---
 
-## Remote Control Guide
+## What's Inside
 
-| Remote Button | What It Does |
+### Cinema-Grade 10-Foot UI (Graphite Iris)
+- **Hero & Continue Watching Shelf:** A `288dp` last-watched Hero card sits alongside a `16:9` Continue Watching shelf backed by lightweight persisted thumbnails (`320×180`).
+- **Strict 5% Overscan Safe-Zone:** `48dp` horizontal and `27dp` vertical margins keep all focusable UI clear of TV bezel clipping.
+- **Unified Right-Side TV Drawer:** Replaces legacy modal dialogs with a focus-trapped side-drawer featuring inline `DPAD_LEFT`/`DPAD_RIGHT` Zoom & Volume steppers, in-drawer destructive confirmations, and a blocking SSL warning sheet.
+- **Top-Anchored Search & URL Modal:** `680dp` card pinned to the `27dp` top safe-zone with one-click TLD/quick chips (`.com`, `.tv`, `.in`, `youtube.com`), recent sites, and voice search when supported by your TV.
+- **Unified HUD Pill & Lazy Sub-Screens:** Non-blocking status pills for playback, zoom, and cache actions, plus fast, on-demand History and Tabs screens.
+
+### Smart Hybrid Navigation
+- **Context-Aware Virtual Pointer:** Automatically enables the D-pad-driven virtual cursor on desktop web pages (with progressive `5.5dp–50dp` acceleration, `±7°` tilt, 5s inactivity / 3s fullscreen auto-vanish, and per-host manual override).
+- **Native D-Pad First:** Automatically yields to native D-pad navigation on Home and 10-foot TV apps (such as `youtube.com/tv`) while keeping native HTML5 fullscreen player controls accessible.
+
+### Streaming Stability & Privacy
+- **Built-in Ad & Tracker Shield:** Built-in EasyList filtering paired with hard-blocked video ad servers, zero-allocation blocked responses, and HLS/DASH media segment immunity so streams never stall.
+- **Hardware-Aware Playback Guard:** Automatically steers older TV SoCs away from unsupported AV1 streams to hardware VP9/H.264, enforces single hardware decoder cleanup, auto-resumes HTML5 fullscreen, and tracks Continue Watching progress.
+- **Resilient Network Recovery:** Monitors validated internet connectivity with an `800ms` offline debounce to ignore brief Wi-Fi micro-drops, surfacing a non-blocking reconnection pill and automatically recovering streams when connectivity returns.
+
+---
+
+## How It Works
+
+1. **Single-Engine Low-RAM Design:** Keeps one active browser engine instead of per-tab processes, dropping renderer priority on Home and tearing down idle sessions after 75s to keep host memory around **~94.8 MB**.
+2. **Hybrid D-Pad + Virtual Pointer Switching:** Uses native D-pad navigation on Home and 10-foot TV apps, and switches to a smooth virtual cursor on desktop sites—with per-host manual overrides remembered.
+3. **Built-In Stream-Safe Ad Shield:** Blocks ad networks, pop-ups, and trackers at the request and document level while leaving HLS/DASH video chunks untouched.
+4. **Lazy-Loaded 10-Foot UI:** Defers inflation of drawers, modals, History, and Tabs until opened, keeping the R8-minified APK at **~1.7 MB** with ahead-of-time ART profile compilation for snappy D-pad scrolling.
+
+<details>
+<summary>For Developers: Architecture &amp; Codebase Map</summary>
+
+| Component | File | Responsibility |
+|---|---|---|
+| **App Host & D-Pad Router** | [`MainActivity.kt`](app/src/main/java/dev/veyra/tv/browser/ui/MainActivity.kt) | Single-activity 10-foot Home + Browser host, `dispatchKeyEvent` routing, Continue Watching shelf, HUD pills, and `ViewStub` coordination. |
+| **Single-WebView Engine** | [`VeyraWebViewController.kt`](app/src/main/java/dev/veyra/tv/browser/engine/VeyraWebViewController.kt) | Owns the single `WebView`, dynamic `RENDERER_PRIORITY_IMPORTANT`/`WAIVED`, 75s idle teardown, crash recovery, and zoom/scroll. |
+| **Virtual Mouse Cursor** | [`VirtualPointerController.kt`](app/src/main/java/dev/veyra/tv/browser/ui/VirtualPointerController.kt) | D-pad virtual cursor with acceleration curve, tip-anchored hit-testing, synthesized touch + DOM click, and auto-hide timers. |
+| **TV Side-Drawer** | [`TvSideDrawerController.kt`](app/src/main/java/dev/veyra/tv/browser/ui/TvSideDrawerController.kt) | Lazy `ViewStub` right-side drawer with focus trapping, inline `DPAD_LEFT`/`RIGHT` steppers, confirmations, and SSL warning sheet. |
+| **Search & URL Modal** | [`TvSearchModalController.kt`](app/src/main/java/dev/veyra/tv/browser/ui/TvSearchModalController.kt) | Lazy `ViewStub` top-anchored search/URL modal with TLD chips, recent sites, and `resolveActivity`-gated voice input. |
+| **History & Tabs Lists** | [`TvHistoryAdapter.kt`](app/src/main/java/dev/veyra/tv/browser/ui/TvHistoryAdapter.kt) / [`TvTabsAdapter.kt`](app/src/main/java/dev/veyra/tv/browser/ui/TvTabsAdapter.kt) | Virtualized `ListAdapter`s (`DiffUtil`) for History rows and `260×176dp` Tab preview cards. |
+| **Security & Media Policy** | [`SecurityPolicy.kt`](app/src/main/java/dev/veyra/tv/browser/security/SecurityPolicy.kt) | Hardened `WebSettings`, Service Worker blocking, AV1 hardware check, single-decoder guard, and document-start media scripts. |
+| **Ad & Tracker Shield** | [`ContentBlocker.kt`](app/src/main/java/dev/veyra/tv/browser/filter/ContentBlocker.kt) / [`FilterListAdBlockingEngine.kt`](app/src/main/java/dev/veyra/tv/browser/filter/FilterListAdBlockingEngine.kt) | Hard-blocked ad domains, EasyList rule parsing, zero-GC empty responses, and streaming segment fast-path. |
+| **Connectivity Guard** | [`NetworkMonitor.kt`](app/src/main/java/dev/veyra/tv/browser/navigation/NetworkMonitor.kt) | GMS-free `ConnectivityManager` monitor with `NET_CAPABILITY_VALIDATED` checks and `800ms` offline debounce. |
+
+</details>
+
+---
+
+## How to Use & Build
+
+### TV Remote Controls
+
+| Remote Input | Action |
 |---|---|
-| **D-Pad (Up / Down / Left / Right)** | Moves focus across tiles, shelves, and page links—or glides the cursor in Pointer Mode |
-| **OK / Center** | Selects the focused item, toggles fullscreen, or clicks under the virtual cursor |
-| **Back** | Closes dialogs, exits fullscreen, steps back in page history, or returns to StreamSurf Home |
-| **Menu / Bookmark / Long-Press Back** | Brings up the top navigation bar (URL bar, Home, Bookmarks, Pointer toggle) |
-| **Media Keys (Play/Pause, Next, Prev, RW, FF)** | Controls video playback directly via HDMI-CEC or media remotes |
+| **D-Pad (`UP` / `DOWN` / `LEFT` / `RIGHT`)** | Moves focus across Home shelves and TV apps, or glides the cursor in Pointer Mode (`DPAD_UP` in browser reveals the top nav bar). |
+| **OK / Center (`DPAD_CENTER` / `ENTER`)** | Opens focused tile/link, clicks under the virtual cursor, or interacts with page controls. |
+| **Hold OK (~600ms) or Pointer Key** | Toggles **Virtual Pointer Mode** ON/OFF in the browser (`GUIDE`, `INFO`, `CAPTIONS`, or Color keys also toggle). |
+| **Hold OK or `MENU` (on Card)** | Opens options drawer to remove a **Continue Watching** item or manage/close a **Tab** card. |
+| **Back (`BACK` / `ESCAPE` / `BUTTON_B`)** | Closes drawer/modal, exits HTML5 fullscreen, steps back in history (skipping auth traps), or returns to Home. |
+| **Menu / Bookmark (`MENU` / `BOOKMARK`)** | Toggles the browser top navigation bar (also triggered by **Long-Press Back** inside 10-foot TV apps). |
+| **Media Keys (`PLAY_PAUSE`, `NEXT`, `PREV`, `FF`, `RW`)** | Controls playback in 10-foot TV apps; `FF` / `RW` step page zoom outside fullscreen TV apps. |
+| **Channel / Page (`CHANNEL_UP`/`DOWN`, `PAGE_UP`/`DOWN`)** | Scrolls web pages and Home shelves vertically. |
+| **Fullscreen (`WINDOW` / `MEDIA_TOP_MENU`)** | Toggles browser fullscreen mode. |
+| **Zoom (`+` / `-` / Drawer `LEFT` & `RIGHT`)** | Adjusts page zoom or volume directly inside the TV Side-Drawer steppers. |
 
----
+### Install via ADB
 
-## Installing on Your TV
-
-### Option 1: Direct Download on TV
-Open any downloader app (such as *Downloader by AFTVnews*) on your TV and enter:
-
-```text
-https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk
-```
-
-### Option 2: Sideload via ADB
 ```bash
+# Connect to your Android TV / Google TV / Fire TV over Wi-Fi or Ethernet
 adb connect <TV-IP-ADDRESS>:5555
+
+# Install the latest release APK (replace path if using a downloaded veyra-tv-latest.apk)
 adb install -r veyra-tv-latest.apk
-adb shell am start -n dev.veyra.tv.browser/.ui.MainActivity
+
+# Launch StreamSurf TV
+adb shell am start -W -n dev.veyra.tv.browser/.ui.MainActivity
 ```
 
----
+*(You can also download `https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk` directly on your TV using an app like Downloader by AFTVnews.)*
 
-## Building from Source
+### Build from Source
+
+Requires JDK 17 and Android SDK (`compileSdk = 35`, `minSdk = 25`, `targetSdk = 35`).
 
 ```bash
 git clone https://github.com/saikumargudelly/streamsurf_tv.git
 cd streamsurf_tv
 
+# Run unit tests & build debug APK
+./gradlew assembleDebug test
+
+# Build R8 Full Mode release APK (outputs to app/build/outputs/apk/release/app-release.apk & dist/)
 ./gradlew assembleRelease
 ```
 
-The compiled universal APK is written to `app/build/outputs/apk/release/app-release.apk` and copied to `dist/`.  
-*(If `keystore.properties` or `KEYSTORE_PATH` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD` aren't set locally, Gradle automatically falls back to debug signing for local builds.)*
-
----
-
-## Changelog & Contributing
-
-- See [CHANGELOG.md](CHANGELOG.md) for the full version history.
-- Bug reports and pull requests are always welcome—check [CONTRIBUTING.md](CONTRIBUTING.md) for setup and TV testing notes.
+*(If `keystore.properties` or `KEYSTORE_PATH` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD` are not configured locally, Gradle automatically falls back to debug signing for local builds.)*
 
 ---
 

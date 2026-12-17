@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/layoutTabsPage"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="16dp"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <!-- Header: Title, Tab Count, Hint, + New Tab, Close All -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:src="@drawable/ic_nav_tabs"
+            app:tint="@color/accent_iris"
+            tools:ignore="ContentDescription" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="Open Tabs"
+            android:textColor="@color/text_primary"
+            android:textSize="@dimen/tv_text_section_title"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvTabsCount"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_chip_status"
+            android:paddingStart="10dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="3dp"
+            android:text="1 open"
+            android:textColor="@color/text_secondary"
+            android:textSize="@dimen/tv_text_badge" />
+
+        <TextView
+            android:id="@+id/tvTabsHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:fontFamily="sans-serif"
+            android:text="Hold OK or press Menu to close tab"
+            android:textColor="@color/text_muted"
+            android:textSize="14sp" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/btnTabsNewTab"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_pill_resume_white"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:nextFocusUp="@+id/btnNavPillTabs"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:text="+ New Tab"
+            android:textColor="@color/bg_canvas"
+            android:textSize="@dimen/tv_text_control_label"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnTabsCloseAll"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_pill_new_tab_dark"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:nextFocusUp="@+id/btnNavPillTabs"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="Close All"
+            android:textColor="@color/text_primary"
+            android:textSize="@dimen/tv_text_control_label" />
+    </LinearLayout>
+
+    <!-- Horizontal RecyclerView of 260dp x 176dp Tab Preview Cards -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvTabCards"
+        android:layout_width="match_parent"
+        android:layout_height="200dp"
+        android:layout_marginTop="16dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:descendantFocusability="afterDescendants"
+        android:overScrollMode="never"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp" />
+</LinearLayout>
