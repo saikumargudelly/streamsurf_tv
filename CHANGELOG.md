@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.3.0] - 2026-12-17
+
+### Non-Cursor D-Pad & Hybrid Pointer Navigation
+- Fixed `hideNavToolbar()` focus trap (`FOCUS_BLOCK_DESCENDANTS`, `clearFocus()`, `View.GONE`), stopped swallowing `DPAD_DOWN` on focused WebView and `DPAD_CENTER`/`ENTER` in HTML5 fullscreen, added contextual pointer-off focus restoration, and enabled auto Virtual Pointer on desktop pages with per-host manual override.
+
+### 4-Phase Graphite Iris 10-Foot UI/UX Redesign
+- Standardized Graphite Iris tokens (`#858CA3` muted text, `48dp`/`27dp` overscan safe-zone) and removed 13 zombie views and placeholder assets.
+- Added lazy `ViewStub` `TvSideDrawerController` (inline `LEFT`/`RIGHT` Zoom & Volume steppers, focus-trapped SSL warning) and unified non-blocking HUD pill.
+- Rebalanced `288dp` Hero + `200×112dp` Continue Watching + `144×88dp` tiles, added top-anchored `TvSearchModalController` (`resolveActivity`-gated Voice), and migrated History & Tabs to lazy `ViewStub` + `RecyclerView` (`TvHistoryAdapter`, `TvTabsAdapter`).
+
+### New Brand Identity
+- Two-tone Kinetic Wave-Play mark (`#8F94FF` / `#D6D8FF`) across adaptive icon, compressed legacy PNGs, `320×180` TV banner, in-app header, and `favicon.svg`.
+
+### Docs
+- Rewritten `README.md` with Why/What/How highlights.
+
+---
+
 ## [0.2.5] - 2026-12-13
 
 A stability, smart reconnection, and codebase consolidation release following `v0.2.4.2`—engineered for Android TV, Google TV, and Fire OS devices (1 GB–2 GB RAM) with no Google Play Services dependencies.

@@ -52,7 +52,6 @@
                         android:layout_width="24dp"
                         android:layout_height="24dp"
                         android:src="@drawable/ic_streamsurf_mark"
-                        app:tint="#7C83FF"
                         tools:ignore="ContentDescription" />
 
                     <TextView
@@ -92,46 +91,26 @@
                         android:textColor="@color/color_nav_pill_text"
                         android:textSize="14sp"
                         android:fontFamily="sans-serif-medium"
-                        android:nextFocusRight="@+id/btnNavPillStreaming"
+                        android:nextFocusRight="@+id/btnNavPillTabs"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
-                    <!-- Streaming Pill -->
+                    <!-- Tabs (N) Pill -->
                     <TextView
-                        android:id="@+id/btnNavPillStreaming"
+                        android:id="@+id/btnNavPillTabs"
                         android:layout_width="wrap_content"
                         android:layout_height="34dp"
-                        android:layout_marginStart="4dp"
+                        android:layout_marginStart="6dp"
                         android:background="@drawable/bg_nav_pill_selector"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp"
-                        android:text="Streaming"
+                        android:text="Tabs (1)"
                         android:textColor="@color/color_nav_pill_text"
                         android:textSize="14sp"
                         android:fontFamily="sans-serif-medium"
                         android:nextFocusLeft="@+id/btnNavPillHome"
-                        android:nextFocusRight="@+id/btnNavPillBookmarks"
-                        android:nextFocusDown="@+id/btnHeroResume" />
-
-                    <!-- Bookmarks Pill -->
-                    <TextView
-                        android:id="@+id/btnNavPillBookmarks"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="4dp"
-                        android:background="@drawable/bg_nav_pill_selector"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp"
-                        android:text="Bookmarks"
-                        android:textColor="@color/color_nav_pill_text"
-                        android:textSize="14sp"
-                        android:fontFamily="sans-serif-medium"
-                        android:nextFocusLeft="@+id/btnNavPillStreaming"
                         android:nextFocusRight="@+id/btnNavPillHistory"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
@@ -140,7 +119,7 @@
                         android:id="@+id/btnNavPillHistory"
                         android:layout_width="wrap_content"
                         android:layout_height="34dp"
-                        android:layout_marginStart="4dp"
+                        android:layout_marginStart="6dp"
                         android:background="@drawable/bg_nav_pill_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -151,27 +130,7 @@
                         android:textColor="@color/color_nav_pill_text"
                         android:textSize="14sp"
                         android:fontFamily="sans-serif-medium"
-                        android:nextFocusLeft="@+id/btnNavPillBookmarks"
-                        android:nextFocusRight="@+id/btnNavPillTabs"
-                        android:nextFocusDown="@+id/btnHeroResume" />
-
-                    <!-- Tabs Pill -->
-                    <TextView
-                        android:id="@+id/btnNavPillTabs"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="4dp"
-                        android:background="@drawable/bg_nav_pill_selector"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp"
-                        android:text="Tabs"
-                        android:textColor="@color/color_nav_pill_text"
-                        android:textSize="14sp"
-                        android:fontFamily="sans-serif-medium"
-                        android:nextFocusLeft="@+id/btnNavPillHistory"
+                        android:nextFocusLeft="@+id/btnNavPillTabs"
                         android:nextFocusRight="@+id/btnTopSearch"
                         android:nextFocusDown="@+id/btnHeroResume" />
                 </LinearLayout>
@@ -201,7 +160,7 @@
                         android:padding="8dp"
                         android:src="@drawable/ic_ref_search"
                         app:tint="@color/icon_default"
-                        android:nextFocusLeft="@+id/btnNavPillTabs"
+                        android:nextFocusLeft="@+id/btnNavPillHistory"
                         android:nextFocusRight="@+id/btnTileSettings"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
@@ -222,26 +181,6 @@
                         android:nextFocusRight="@+id/btnHomeUpdate"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
-                    <!-- Hidden legacy action buttons (consolidated into btnTileSettings) -->
-                    <ImageButton
-                        android:id="@+id/btnTileShield"
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:visibility="gone"
-                        tools:ignore="ContentDescription" />
-                    <ImageButton
-                        android:id="@+id/btnTilePointer"
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:visibility="gone"
-                        tools:ignore="ContentDescription" />
-                    <ImageButton
-                        android:id="@+id/btnTileCache"
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:visibility="gone"
-                        tools:ignore="ContentDescription" />
-
                     <!-- In-App GitHub Update Pill (hidden unless newer release exists) -->
                     <Button
                         android:id="@+id/btnHomeUpdate"
@@ -257,25 +196,10 @@
                         android:text="Update Available"
                         android:textAllCaps="false"
                         android:textColor="@color/text_primary"
-                        android:textSize="12sp"
+                        android:textSize="@dimen/tv_text_control_label"
                         android:visibility="gone"
-                        android:nextFocusLeft="@+id/btnTileCache"
+                        android:nextFocusLeft="@+id/btnTileSettings"
                         android:nextFocusDown="@+id/btnHeroResume" />
-
-                    <!-- Hidden legacy buttons for ViewBinding backward compatibility -->
-                    <ImageButton
-                        android:id="@+id/btnTileSignInCode"
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:visibility="gone"
-                        tools:ignore="ContentDescription" />
-
-                    <ImageButton
-                        android:id="@+id/btnTopTheme"
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:visibility="gone"
-                        tools:ignore="ContentDescription" />
 
                     <!-- Live Digital Clock (Tabular numerals) -->
                     <TextClock
@@ -285,84 +209,10 @@
                         android:layout_marginStart="14dp"
                         android:format12Hour="h:mm a"
                         android:format24Hour="HH:mm"
-                        android:textColor="#8B90A0"
-                        android:textSize="12sp"
+                        android:textColor="@color/text_muted"
+                        android:textSize="@dimen/tv_text_meta"
                         android:fontFamily="sans-serif-medium" />
                 </LinearLayout>
-            </LinearLayout>
-
-            <!-- 2. Expandable Search Capsule Bar (Reveals smoothly on Search click or Open new tab) -->
-            <LinearLayout
-                android:id="@+id/searchBarLayout"
-                android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_search_capsule_bar"
-                android:focusable="false"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="16dp"
-                android:paddingEnd="12dp"
-                android:visibility="gone">
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/ic_ref_search"
-                    app:tint="@color/icon_default"
-                    tools:ignore="ContentDescription" />
-
-                <EditText
-                    android:id="@+id/inputUrlOrSearch"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="10dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:background="@null"
-                    android:hint="@string/search_hint"
-                    android:imeOptions="actionGo"
-                    android:inputType="textUri"
-                    android:singleLine="true"
-                    android:textColor="@color/text_primary"
-                    android:textColorHint="@color/text_secondary"
-                    android:textSize="14sp"
-                    android:focusable="true"
-                    android:nextFocusUp="@+id/btnTopSearch"
-                    android:nextFocusDown="@+id/btnHeroResume"
-                    android:nextFocusRight="@+id/btnClearSearch" />
-
-                <ImageView
-                    android:id="@+id/btnClearSearch"
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:background="@drawable/bg_circle_icon_button"
-                    android:focusable="true"
-                    android:padding="5dp"
-                    android:src="@drawable/ic_clear"
-                    app:tint="@color/icon_default"
-                    android:visibility="gone"
-                    android:nextFocusUp="@+id/btnTopSearch"
-                    android:nextFocusLeft="@+id/inputUrlOrSearch"
-                    android:nextFocusRight="@+id/btnGo"
-                    android:nextFocusDown="@+id/btnHeroResume"
-                    tools:ignore="ContentDescription" />
-
-                <ImageView
-                    android:id="@+id/btnGo"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="4dp"
-                    android:background="@drawable/bg_circle_icon_button"
-                    android:contentDescription="@string/btn_go"
-                    android:focusable="true"
-                    android:padding="6dp"
-                    android:src="@drawable/ic_nav_forward"
-                    app:tint="@color/accent_primary"
-                    android:nextFocusUp="@+id/btnTopSearch"
-                    android:nextFocusLeft="@+id/inputUrlOrSearch"
-                    android:nextFocusDown="@+id/btnHeroResume"
-                    tools:ignore="ContentDescription" />
             </LinearLayout>
 
             <LinearLayout
@@ -374,12 +224,13 @@
                 android:clipToPadding="false"
                 android:visibility="visible">
 
-            <!-- 3. Cinematic Hero Card (Height 338dp for grander immersive backdrop artwork) -->
+            <!-- 3. Big Last-Watched / Welcome Hero Card (Always visible) -->
             <FrameLayout
                 android:id="@+id/cardHeroContinue"
                 android:layout_width="match_parent"
-                android:layout_height="338dp"
-                android:layout_marginTop="12dp"
+                android:layout_height="288dp"
+                android:layout_marginTop="14dp"
+                android:layout_marginBottom="14dp"
                 android:background="@drawable/bg_hero_card"
                 android:clipToOutline="true"
                 android:clipChildren="false"
@@ -428,8 +279,8 @@
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
                         android:text="Ad blocking on"
-                        android:textColor="#F2F3F5"
-                        android:textSize="11sp"
+                        android:textColor="@color/text_primary"
+                        android:textSize="@dimen/tv_text_badge"
                         android:fontFamily="sans-serif-medium" />
 
                     <!-- Chip 2: Recency (Removed duplicate chip, kept for binding compatibility) -->
@@ -443,47 +294,47 @@
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
                         android:text="Last visited today"
-                        android:textColor="#F2F3F5"
-                        android:textSize="11sp"
+                        android:textColor="@color/text_primary"
+                        android:textSize="@dimen/tv_text_badge"
                         android:fontFamily="sans-serif-medium"
                         android:visibility="gone" />
                 </LinearLayout>
 
                 <!-- Left Content Stack: Overline, Big Title, Metadata, Action buttons -->
                 <LinearLayout
-                    android:layout_width="430dp"
+                    android:layout_width="480dp"
                     android:layout_height="wrap_content"
                     android:layout_gravity="bottom|start"
-                    android:layout_marginStart="32dp"
-                    android:layout_marginBottom="24dp"
+                    android:layout_marginStart="28dp"
+                    android:layout_marginBottom="18dp"
                     android:clipChildren="false"
                     android:clipToPadding="false"
                     android:orientation="vertical">
 
-                    <!-- Overline: CONTINUE WATCHING in signature Iris #7C83FF -->
+                    <!-- Overline: CONTINUE WATCHING in signature Iris -->
                     <TextView
                         android:id="@+id/tvHeroOverline"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:letterSpacing="0.18"
                         android:text="CONTINUE WATCHING"
-                        android:textColor="#7C83FF"
-                        android:textSize="10sp"
+                        android:textColor="@color/accent_iris"
+                        android:textSize="@dimen/tv_text_badge"
                         android:textStyle="bold" />
 
-                    <!-- Headline: Large Bold Title with loosened -0.02 tracking -->
+                    <!-- Headline: Large Bold Title (34sp) -->
                     <TextView
                         android:id="@+id/tvHeroTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="4dp"
                         android:ellipsize="end"
                         android:fontFamily="sans-serif-medium"
                         android:letterSpacing="-0.02"
                         android:maxLines="1"
-                        android:text="Dhurandhar"
-                        android:textColor="#F2F3F5"
-                        android:textSize="30sp"
+                        android:text="Ready to Stream"
+                        android:textColor="@color/text_primary"
+                        android:textSize="34sp"
                         android:textStyle="bold" />
 
                     <!-- Metadata Row: Platform squircle mark + Name • Last visited -->
@@ -509,24 +360,24 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
-                            android:text="JioHotstar"
-                            android:textColor="#F2F3F5"
-                            android:textSize="12sp" />
+                            android:text="StreamSurf"
+                            android:textColor="@color/text_primary"
+                            android:textSize="@dimen/tv_text_meta" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="  •  "
-                            android:textColor="#5B6070"
-                            android:textSize="12sp" />
+                            android:textColor="@color/text_muted"
+                            android:textSize="@dimen/tv_text_meta" />
 
                         <TextView
                             android:id="@+id/tvHeroSubtitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Last visited"
-                            android:textColor="#B4B8C5"
-                            android:textSize="12sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="@dimen/tv_text_meta" />
                     </LinearLayout>
 
                     <!-- Progress Bar (Hidden unless real playback position exists) -->
@@ -550,8 +401,8 @@
                         android:lineSpacingExtra="3dp"
                         android:maxLines="2"
                         android:text="Pick up right where you left off. Press OK to resume playback in your last tab."
-                        android:textColor="#D5D8E2"
-                        android:textSize="12sp"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="@dimen/tv_text_body"
                         android:visibility="gone" />
 
                     <!-- Action Buttons: Solid High-Contrast White Resume + Translucent Dark Open New Tab -->
@@ -591,7 +442,7 @@
                                 android:layout_height="12dp"
                                 android:layout_marginEnd="8dp"
                                 android:src="@drawable/ic_ref_play"
-                                app:tint="#0A0B0F"
+                                app:tint="@color/bg_canvas"
                                 tools:ignore="ContentDescription" />
 
                             <TextView
@@ -599,8 +450,8 @@
                                 android:layout_height="wrap_content"
                                 android:fontFamily="sans-serif-medium"
                                 android:text="Resume"
-                                android:textColor="#0A0B0F"
-                                android:textSize="13sp"
+                                android:textColor="@color/bg_canvas"
+                                android:textSize="@dimen/tv_text_control_label"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
@@ -627,39 +478,56 @@
                                 android:layout_height="wrap_content"
                                 android:fontFamily="sans-serif-medium"
                                 android:text="Open new tab"
-                                android:textColor="#F2F3F5"
-                                android:textSize="13sp" />
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/tv_text_control_label" />
                         </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
             </FrameLayout>
 
-            <!-- 3b. Continue Watching Shelf (Matches Streaming Tile Size 104dp x 76dp) -->
+            <!-- 3b. Continue Watching Shelf (16:9 200dp x 112dp Cards) -->
             <LinearLayout
                 android:id="@+id/layoutContinueWatchingSection"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="0dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:orientation="vertical"
                 android:visibility="gone">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:letterSpacing="-0.01"
-                    android:text="Continue Watching"
-                    android:textColor="@color/text_primary"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:letterSpacing="-0.01"
+                        android:text="Continue Watching"
+                        android:textColor="@color/text_primary"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvContinueWatchingHint"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:fontFamily="sans-serif"
+                        android:text="Hold OK or press Menu for options"
+                        android:textColor="@color/text_muted"
+                        android:textSize="14sp" />
+                </LinearLayout>
 
                 <HorizontalScrollView
                     android:id="@+id/scrollShelfContinueWatching"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:clipChildren="false"
                     android:clipToPadding="false"
                     android:descendantFocusability="afterDescendants"
@@ -677,23 +545,23 @@
                 </HorizontalScrollView>
             </LinearLayout>
 
-            <!-- 4. Streaming Shelf (16:9 Widescreen Cards 140dp x 80dp) -->
+            <!-- 4. Streaming Shelf (Unified 144dp x 88dp Tiles) -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="16dp"
                 android:fontFamily="sans-serif-medium"
                 android:letterSpacing="-0.01"
                 android:text="Streaming"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
             <HorizontalScrollView
                 android:id="@+id/scrollShelfStreaming"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:descendantFocusability="afterDescendants"
@@ -711,9 +579,9 @@
                     <!-- YouTube -->
                     <FrameLayout
                         android:id="@+id/tileYoutube"
-                        android:layout_width="104dp"
-                        android:layout_height="76dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="144dp"
+                        android:layout_height="88dp"
+                        android:layout_marginEnd="12dp"
                         android:background="@drawable/bg_streaming_card_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -721,15 +589,15 @@
                         android:nextFocusRight="@+id/tilePrime">
 
                         <FrameLayout
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
                             android:layout_gravity="top|center_horizontal"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="14dp"
                             android:background="@drawable/bg_squircle_mark">
 
                             <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
                                 android:layout_gravity="center"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_ott_youtube"
@@ -737,26 +605,27 @@
                         </FrameLayout>
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_gravity="bottom|center_horizontal"
-                            android:layout_marginBottom="6dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:layout_marginBottom="10dp"
                             android:fontFamily="sans-serif-medium"
                             android:gravity="center"
                             android:singleLine="true"
                             android:ellipsize="end"
                             android:text="YouTube"
                             android:textColor="@color/text_primary"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
+                            android:textSize="@dimen/tv_text_meta" />
                     </FrameLayout>
 
                     <!-- Prime Video -->
                     <FrameLayout
                         android:id="@+id/tilePrime"
-                        android:layout_width="104dp"
-                        android:layout_height="76dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="144dp"
+                        android:layout_height="88dp"
+                        android:layout_marginEnd="12dp"
                         android:background="@drawable/bg_streaming_card_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -765,15 +634,15 @@
                         android:nextFocusRight="@+id/tileHotstar">
 
                         <FrameLayout
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
                             android:layout_gravity="top|center_horizontal"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="14dp"
                             android:background="@drawable/bg_squircle_mark">
 
                             <ImageView
-                                android:layout_width="32dp"
-                                android:layout_height="20dp"
+                                android:layout_width="28dp"
+                                android:layout_height="18dp"
                                 android:layout_gravity="center"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_ott_prime"
@@ -781,26 +650,27 @@
                         </FrameLayout>
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_gravity="bottom|center_horizontal"
-                            android:layout_marginBottom="6dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:layout_marginBottom="10dp"
                             android:fontFamily="sans-serif-medium"
                             android:gravity="center"
                             android:singleLine="true"
                             android:ellipsize="end"
                             android:text="Prime Video"
                             android:textColor="@color/text_primary"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
+                            android:textSize="@dimen/tv_text_meta" />
                     </FrameLayout>
 
                     <!-- Hotstar -->
                     <FrameLayout
                         android:id="@+id/tileHotstar"
-                        android:layout_width="104dp"
-                        android:layout_height="76dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="144dp"
+                        android:layout_height="88dp"
+                        android:layout_marginEnd="12dp"
                         android:background="@drawable/bg_streaming_card_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -809,15 +679,15 @@
                         android:nextFocusRight="@+id/tileNetflix">
 
                         <FrameLayout
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
                             android:layout_gravity="top|center_horizontal"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="14dp"
                             android:background="@drawable/bg_squircle_mark">
 
                             <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
                                 android:layout_gravity="center"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_ott_hotstar"
@@ -825,26 +695,27 @@
                         </FrameLayout>
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_gravity="bottom|center_horizontal"
-                            android:layout_marginBottom="6dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:layout_marginBottom="10dp"
                             android:fontFamily="sans-serif-medium"
                             android:gravity="center"
                             android:singleLine="true"
                             android:ellipsize="end"
                             android:text="Hotstar"
                             android:textColor="@color/text_primary"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
+                            android:textSize="@dimen/tv_text_meta" />
                     </FrameLayout>
 
                     <!-- Netflix -->
                     <FrameLayout
                         android:id="@+id/tileNetflix"
-                        android:layout_width="104dp"
-                        android:layout_height="76dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="144dp"
+                        android:layout_height="88dp"
+                        android:layout_marginEnd="12dp"
                         android:background="@drawable/bg_streaming_card_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -853,15 +724,15 @@
                         android:nextFocusRight="@+id/tileSonyLiv">
 
                         <FrameLayout
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
                             android:layout_gravity="top|center_horizontal"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="14dp"
                             android:background="@drawable/bg_squircle_mark">
 
                             <ImageView
-                                android:layout_width="26dp"
-                                android:layout_height="26dp"
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
                                 android:layout_gravity="center"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_ott_netflix"
@@ -869,26 +740,27 @@
                         </FrameLayout>
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_gravity="bottom|center_horizontal"
-                            android:layout_marginBottom="6dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:layout_marginBottom="10dp"
                             android:fontFamily="sans-serif-medium"
                             android:gravity="center"
                             android:singleLine="true"
                             android:ellipsize="end"
                             android:text="Netflix"
                             android:textColor="@color/text_primary"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
+                            android:textSize="@dimen/tv_text_meta" />
                     </FrameLayout>
 
                     <!-- Sony LIV -->
                     <FrameLayout
                         android:id="@+id/tileSonyLiv"
-                        android:layout_width="104dp"
-                        android:layout_height="76dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="144dp"
+                        android:layout_height="88dp"
+                        android:layout_marginEnd="12dp"
                         android:background="@drawable/bg_streaming_card_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -897,15 +769,15 @@
                         android:nextFocusRight="@+id/tileZee5">
 
                         <FrameLayout
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
                             android:layout_gravity="top|center_horizontal"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="14dp"
                             android:background="@drawable/bg_squircle_mark">
 
                             <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
                                 android:layout_gravity="center"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_ott_sonyliv"
@@ -913,26 +785,27 @@
                         </FrameLayout>
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_gravity="bottom|center_horizontal"
-                            android:layout_marginBottom="6dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:layout_marginBottom="10dp"
                             android:fontFamily="sans-serif-medium"
                             android:gravity="center"
                             android:singleLine="true"
                             android:ellipsize="end"
                             android:text="Sony LIV"
                             android:textColor="@color/text_primary"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
+                            android:textSize="@dimen/tv_text_meta" />
                     </FrameLayout>
 
                     <!-- ZEE5 -->
                     <FrameLayout
                         android:id="@+id/tileZee5"
-                        android:layout_width="104dp"
-                        android:layout_height="76dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="144dp"
+                        android:layout_height="88dp"
+                        android:layout_marginEnd="12dp"
                         android:background="@drawable/bg_streaming_card_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -941,15 +814,15 @@
                         android:nextFocusRight="@+id/tileJioCinema">
 
                         <FrameLayout
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
                             android:layout_gravity="top|center_horizontal"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="14dp"
                             android:background="@drawable/bg_squircle_mark">
 
                             <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
                                 android:layout_gravity="center"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_ott_zee5"
@@ -957,26 +830,27 @@
                         </FrameLayout>
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_gravity="bottom|center_horizontal"
-                            android:layout_marginBottom="6dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:layout_marginBottom="10dp"
                             android:fontFamily="sans-serif-medium"
                             android:gravity="center"
                             android:singleLine="true"
                             android:ellipsize="end"
                             android:text="ZEE5"
                             android:textColor="@color/text_primary"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
+                            android:textSize="@dimen/tv_text_meta" />
                     </FrameLayout>
 
                     <!-- JioCinema -->
                     <FrameLayout
                         android:id="@+id/tileJioCinema"
-                        android:layout_width="104dp"
-                        android:layout_height="76dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="144dp"
+                        android:layout_height="88dp"
+                        android:layout_marginEnd="12dp"
                         android:background="@drawable/bg_streaming_card_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -985,15 +859,15 @@
                         android:nextFocusRight="@+id/tileAppleTv">
 
                         <FrameLayout
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
                             android:layout_gravity="top|center_horizontal"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="14dp"
                             android:background="@drawable/bg_squircle_mark">
 
                             <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
                                 android:layout_gravity="center"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_ott_jiocinema"
@@ -1001,25 +875,26 @@
                         </FrameLayout>
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_gravity="bottom|center_horizontal"
-                            android:layout_marginBottom="6dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:layout_marginBottom="10dp"
                             android:fontFamily="sans-serif-medium"
                             android:gravity="center"
                             android:singleLine="true"
                             android:ellipsize="end"
                             android:text="JioCinema"
                             android:textColor="@color/text_primary"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
+                            android:textSize="@dimen/tv_text_meta" />
                     </FrameLayout>
 
                     <!-- Apple TV -->
                     <FrameLayout
                         android:id="@+id/tileAppleTv"
-                        android:layout_width="104dp"
-                        android:layout_height="76dp"
+                        android:layout_width="144dp"
+                        android:layout_height="88dp"
                         android:layout_marginEnd="0dp"
                         android:background="@drawable/bg_streaming_card_selector"
                         android:clickable="true"
@@ -1028,15 +903,15 @@
                         android:nextFocusLeft="@+id/tileJioCinema">
 
                         <FrameLayout
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
                             android:layout_gravity="top|center_horizontal"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="14dp"
                             android:background="@drawable/bg_squircle_mark">
 
                             <ImageView
-                                android:layout_width="26dp"
-                                android:layout_height="26dp"
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
                                 android:layout_gravity="center"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_ott_appletv"
@@ -1044,35 +919,36 @@
                         </FrameLayout>
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_gravity="bottom|center_horizontal"
-                            android:layout_marginBottom="6dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:layout_marginBottom="10dp"
                             android:fontFamily="sans-serif-medium"
                             android:gravity="center"
                             android:singleLine="true"
                             android:ellipsize="end"
                             android:text="Apple TV"
                             android:textColor="@color/text_primary"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
+                            android:textSize="@dimen/tv_text_meta" />
                     </FrameLayout>
 
                     <!-- Add Shortcut Button (Hidden to display exactly 8 OTT platforms across screen width) -->
                     <FrameLayout
                         android:id="@+id/tileAddShortcut"
-                        android:layout_width="104dp"
-                        android:layout_height="76dp"
+                        android:layout_width="144dp"
+                        android:layout_height="88dp"
                         android:visibility="gone"
                         android:background="@drawable/bg_streaming_card_selector"
                         android:clickable="true"
                         android:focusable="false">
 
                         <FrameLayout
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
                             android:layout_gravity="top|center_horizontal"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="14dp"
                             android:background="@drawable/bg_squircle_mark">
 
                             <ImageView
@@ -1080,23 +956,24 @@
                                 android:layout_height="20dp"
                                 android:layout_gravity="center"
                                 android:src="@drawable/ic_ref_plus"
-                                app:tint="#F2F3F5"
+                                app:tint="@color/text_primary"
                                 tools:ignore="ContentDescription" />
                         </FrameLayout>
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_gravity="bottom|center_horizontal"
-                            android:layout_marginBottom="6dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:layout_marginBottom="10dp"
                             android:fontFamily="sans-serif-medium"
                             android:gravity="center"
                             android:singleLine="true"
                             android:ellipsize="end"
                             android:text="Add"
                             android:textColor="@color/text_primary"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
+                            android:textSize="@dimen/tv_text_meta" />
                     </FrameLayout>
                 </LinearLayout>
             </HorizontalScrollView>
@@ -1128,7 +1005,7 @@
                     android:layout_marginStart="10dp"
                     android:text="• Saved web pages"
                     android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
+                    android:textSize="@dimen/tv_text_meta" />
             </LinearLayout>
 
             <HorizontalScrollView
@@ -1155,233 +1032,21 @@
 
             </LinearLayout>
 
-            <!-- DEDICATED HISTORY PAGE (Brave Browser TV Style) -->
-            <LinearLayout
-                android:id="@+id/layoutHistoryPage"
+            <!-- LAZY HISTORY PAGE -->
+            <ViewStub
+                android:id="@+id/stubHistoryPage"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:orientation="vertical"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                android:visibility="gone">
+                android:inflatedId="@+id/layoutHistoryPage"
+                android:layout="@layout/layout_history_page" />
 
-                <!-- Header: Title, Item Count, Clear History Button -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_nav_history"
-                        app:tint="#7C83FF"
-                        tools:ignore="ContentDescription" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="Browsing History"
-                        android:textColor="@color/text_primary"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvHistoryCount"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:background="@drawable/bg_chip_status"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp"
-                        android:paddingTop="3dp"
-                        android:paddingBottom="3dp"
-                        android:text="0 items"
-                        android:textColor="#B4B8C5"
-                        android:textSize="11sp" />
-
-                    <View
-                        android:layout_width="0dp"
-                        android:layout_height="1dp"
-                        android:layout_weight="1" />
-
-                    <TextView
-                        android:id="@+id/btnClearHistory"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:background="@drawable/bg_pill_new_tab_dark"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp"
-                        android:text="Clear History"
-                        android:textColor="#F2F3F5"
-                        android:textSize="12sp"
-                        android:fontFamily="sans-serif-medium"
-                        android:nextFocusUp="@+id/btnNavPillHistory" />
-                </LinearLayout>
-
-                <!-- Empty State -->
-                <LinearLayout
-                    android:id="@+id/layoutHistoryEmpty"
-                    android:layout_width="match_parent"
-                    android:layout_height="260dp"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <ImageView
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:src="@drawable/ic_nav_history"
-                        app:tint="#4A4E5E"
-                        tools:ignore="ContentDescription" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="No browsing history yet"
-                        android:textColor="#8B90A0"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Websites and video streams you visit will appear here."
-                        android:textColor="#5B6070"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <!-- History Items List Container (Dynamically Populated) -->
-                <LinearLayout
-                    android:id="@+id/containerHistoryItems"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:clipChildren="false"
-                    android:clipToPadding="false"
-                    android:orientation="vertical" />
-            </LinearLayout>
-
-            <!-- DEDICATED TABS PAGE (Brave Browser TV Style) -->
-            <LinearLayout
-                android:id="@+id/layoutTabsPage"
+            <!-- LAZY TABS PAGE -->
+            <ViewStub
+                android:id="@+id/stubTabsPage"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:orientation="vertical"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                android:visibility="gone">
-
-                <!-- Header: Title, Tab Count, New Tab (+), Close All -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_nav_tabs"
-                        app:tint="#7C83FF"
-                        tools:ignore="ContentDescription" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="Open Tabs"
-                        android:textColor="@color/text_primary"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvTabsCount"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:background="@drawable/bg_chip_status"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp"
-                        android:paddingTop="3dp"
-                        android:paddingBottom="3dp"
-                        android:text="1 open"
-                        android:textColor="#B4B8C5"
-                        android:textSize="11sp" />
-
-                    <View
-                        android:layout_width="0dp"
-                        android:layout_height="1dp"
-                        android:layout_weight="1" />
-
-                    <TextView
-                        android:id="@+id/btnTabsNewTab"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:background="@drawable/bg_pill_resume_white"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingStart="18dp"
-                        android:paddingEnd="18dp"
-                        android:text="+ New Tab"
-                        android:textColor="#0A0B0F"
-                        android:textSize="12sp"
-                        android:fontFamily="sans-serif-medium"
-                        android:textStyle="bold"
-                        android:nextFocusUp="@+id/btnNavPillTabs" />
-
-                    <TextView
-                        android:id="@+id/btnTabsCloseAll"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="10dp"
-                        android:background="@drawable/bg_pill_new_tab_dark"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp"
-                        android:text="Close All"
-                        android:textColor="#F2F3F5"
-                        android:textSize="12sp"
-                        android:fontFamily="sans-serif-medium"
-                        android:nextFocusUp="@+id/btnNavPillTabs" />
-                </LinearLayout>
-
-                <!-- Tabs Cards Grid Container (Horizontally scrollable visual cards like Brave TV) -->
-                <HorizontalScrollView
-                    android:id="@+id/scrollTabsGrid"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:clipChildren="false"
-                    android:clipToPadding="false"
-                    android:descendantFocusability="afterDescendants"
-                    android:focusable="false"
-                    android:overScrollMode="never"
-                    android:scrollbars="none">
-
-                    <LinearLayout
-                        android:id="@+id/containerTabCards"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:clipChildren="false"
-                        android:clipToPadding="false"
-                        android:orientation="horizontal" />
-                </HorizontalScrollView>
-            </LinearLayout>
+                android:inflatedId="@+id/layoutTabsPage"
+                android:layout="@layout/layout_tabs_page" />
 
         </LinearLayout>
     </ScrollView>
@@ -1416,12 +1081,15 @@
             android:progressTint="@color/accent_primary"
             android:visibility="gone" />
 
-        <!-- Top Navigation Toolbar with Full Remote D-pad focus chain (Floating Overlay) -->
+        <!-- Top Navigation Toolbar with Full Remote D-pad focus chain (Floating Overlay inside 5% overscan safe-zone) -->
         <LinearLayout
             android:id="@+id/navToolbar"
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:layout_gravity="top"
+            android:layout_marginStart="@dimen/tv_overscan_horizontal"
+            android:layout_marginTop="@dimen/tv_overscan_vertical"
+            android:layout_marginEnd="@dimen/tv_overscan_horizontal"
             android:elevation="12dp"
             android:background="@drawable/bg_toolbar_overlay"
             android:gravity="center_vertical"
@@ -1506,7 +1174,7 @@
                 android:paddingEnd="16dp"
                 android:singleLine="true"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textSize="@dimen/tv_text_control_label"
                 android:nextFocusLeft="@+id/btnNavHome"
                 android:nextFocusRight="@+id/btnNavBookmark"
                 android:nextFocusDown="@+id/activeWebView"
@@ -1538,17 +1206,10 @@
                 android:contentDescription="Toggle TV Pointer Mode"
                 android:focusable="true"
                 android:nextFocusLeft="@+id/btnNavBookmark"
-                android:nextFocusRight="@+id/btnNavDesktop"
+                android:nextFocusRight="@+id/btnNavFullscreen"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_ref_pointer"
                 app:tint="@color/icon_default" />
-
-            <ImageButton
-                android:id="@+id/btnNavDesktop"
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:visibility="gone"
-                tools:ignore="ContentDescription" />
 
             <!-- Fullscreen Toggle Action -->
             <ImageButton
@@ -1579,118 +1240,7 @@
                 android:clickable="true"
                 android:nextFocusLeft="@+id/btnNavFullscreen"
                 android:nextFocusDown="@+id/activeWebView"
-                android:src="@android:drawable/ic_menu_preferences"
-                app:tint="@color/icon_default" />
-
-            <!-- Zoom Controls -->
-            <ImageButton
-                android:id="@+id/btnNavZoomOut"
-                android:layout_width="34dp"
-                android:layout_height="38dp"
-                android:padding="8dp"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/bg_nav_btn_selector"
-                android:contentDescription="Zoom Out / Reduce Text Size"
-                android:focusable="true"
-                android:nextFocusLeft="@+id/btnNavFullscreen"
-                android:nextFocusRight="@+id/tvNavZoomLevel"
-                android:nextFocusDown="@+id/activeWebView"
-                android:src="@drawable/ic_nav_zoom_out"
-                app:tint="@color/icon_default" />
-
-            <TextView
-                android:id="@+id/tvNavZoomLevel"
-                android:layout_width="44dp"
-                android:layout_height="38dp"
-                android:layout_marginStart="2dp"
-                android:background="@drawable/bg_nav_btn_selector"
-                android:contentDescription="Current Zoom Level (Click to Reset)"
-                android:focusable="true"
-                android:gravity="center"
-                android:nextFocusLeft="@+id/btnNavZoomOut"
-                android:nextFocusRight="@+id/btnNavZoomIn"
-                android:nextFocusDown="@+id/activeWebView"
-                android:textColor="@color/accent_primary"
-                android:textSize="11sp"
-                android:fontFamily="sans-serif-medium"
-                android:textStyle="bold"
-                tools:text="115%" />
-
-            <ImageButton
-                android:id="@+id/btnNavZoomIn"
-                android:layout_width="34dp"
-                android:layout_height="38dp"
-                android:padding="8dp"
-                android:layout_marginStart="2dp"
-                android:background="@drawable/bg_nav_btn_selector"
-                android:contentDescription="Zoom In / Magnify Content"
-                android:focusable="true"
-                android:nextFocusLeft="@+id/tvNavZoomLevel"
-                android:nextFocusRight="@+id/btnNavVolumeDown"
-                android:nextFocusDown="@+id/activeWebView"
-                android:src="@drawable/ic_nav_zoom_in"
-                app:tint="@color/icon_default" />
-
-            <!-- Master TV Audio Volume Controls -->
-            <ImageButton
-                android:id="@+id/btnNavVolumeDown"
-                android:layout_width="34dp"
-                android:layout_height="38dp"
-                android:padding="8dp"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/bg_nav_btn_selector"
-                android:contentDescription="@string/nav_volume_down"
-                android:focusable="true"
-                android:nextFocusLeft="@+id/btnNavZoomIn"
-                android:nextFocusRight="@+id/btnNavVolumeUp"
-                android:nextFocusDown="@+id/activeWebView"
-                android:src="@drawable/ic_nav_volume_down"
-                app:tint="@color/icon_default" />
-
-            <ImageButton
-                android:id="@+id/btnNavVolumeUp"
-                android:layout_width="34dp"
-                android:layout_height="38dp"
-                android:padding="8dp"
-                android:layout_marginStart="2dp"
-                android:background="@drawable/bg_nav_btn_selector"
-                android:contentDescription="@string/nav_volume_up"
-                android:focusable="true"
-                android:nextFocusLeft="@+id/btnNavVolumeDown"
-                android:nextFocusRight="@+id/btnNavShield"
-                android:nextFocusDown="@+id/activeWebView"
-                android:src="@drawable/ic_nav_volume_up"
-                app:tint="@color/icon_default" />
-
-            <!-- Shield AdBlock Button -->
-            <ImageButton
-                android:id="@+id/btnNavShield"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:padding="8dp"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/bg_nav_btn_selector"
-                android:contentDescription="Toggle In-App Ad Blocker"
-                android:focusable="true"
-                android:nextFocusLeft="@+id/btnNavVolumeUp"
-                android:nextFocusRight="@+id/btnNavQrLogin"
-                android:nextFocusDown="@+id/activeWebView"
-                android:src="@drawable/ic_ref_shield"
-                app:tint="@color/icon_default" />
-
-            <!-- TV QR Code Button -->
-            <ImageButton
-                android:id="@+id/btnNavQrLogin"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:padding="8dp"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/bg_nav_btn_selector"
-                android:contentDescription="TV QR and Code Easy Sign-In"
-                android:focusable="true"
-                android:nextFocusLeft="@+id/btnNavShield"
-                android:nextFocusDown="@+id/activeWebView"
-                android:src="@drawable/ic_nav_qr_login"
+                android:src="@drawable/ic_nav_more"
                 app:tint="@color/icon_default" />
         </LinearLayout>
     </FrameLayout>
@@ -1713,31 +1263,38 @@
         android:visibility="gone"
         android:importantForAccessibility="no" />
 
-    <!-- 5. FLOATING ZOOM / MAGNIFIER HUD (Pill Overlay with Auto-Fade) -->
+    <!-- 5. UNIFIED NON-BLOCKING HUD PILL (Inside 48dp/27dp safe-zone) -->
     <LinearLayout
         android:id="@+id/zoomToastOverlay"
-
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="72dp"
-        android:background="@drawable/bg_input_selector"
+        android:layout_marginStart="@dimen/tv_overscan_horizontal"
+        android:layout_marginTop="@dimen/tv_overscan_vertical"
+        android:layout_marginEnd="@dimen/tv_overscan_horizontal"
+        android:background="@drawable/bg_hud_pill"
+        android:clickable="false"
         android:elevation="60dp"
+        android:focusable="false"
+        android:focusableInTouchMode="false"
         android:gravity="center"
-        android:paddingStart="24dp"
-        android:paddingTop="12dp"
-        android:paddingEnd="24dp"
-        android:paddingBottom="12dp"
+        android:importantForAccessibility="no"
+        android:paddingStart="20dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="10dp"
         android:visibility="gone">
 
         <TextView
             android:id="@+id/tvZoomToastText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="@color/accent_primary"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            tools:text="🔍 Zoom: 115%" />
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="2"
+            android:textColor="@color/text_primary"
+            android:textSize="@dimen/tv_text_card_title"
+            tools:text="Zoom: 115%" />
     </LinearLayout>
 
     <!-- 6. NON-BLOCKING TV CONNECTIVITY STATUS PILL (Above fullscreenContainer, inside 48dp/27dp safe zone) -->
@@ -1746,18 +1303,19 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_marginTop="27dp"
-        android:layout_marginEnd="48dp"
+        android:layout_marginTop="@dimen/tv_overscan_vertical"
+        android:layout_marginEnd="@dimen/tv_overscan_horizontal"
         android:elevation="62dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:focusable="false"
         android:focusableInTouchMode="false"
         android:clickable="false"
-        android:paddingStart="14dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="8dp"
+        android:importantForAccessibility="no"
+        android:paddingStart="16dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="10dp"
         android:visibility="gone">
 
         <View
@@ -1770,11 +1328,27 @@
             android:id="@+id/tvNetworkStatusText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="@android:color/white"
-            android:textSize="13sp"
+            android:textColor="@color/text_primary"
+            android:textSize="@dimen/tv_text_body"
             android:fontFamily="sans-serif-medium"
-            tools:text="Offline • Waiting for connection…" />
+            tools:text="Offline • Waiting for connection" />
     </LinearLayout>
+
+    <!-- 7. LAZY RIGHT-SIDE TV DRAWER -->
+    <ViewStub
+        android:id="@+id/stubSideDrawer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:inflatedId="@+id/tvSideDrawerRoot"
+        android:layout="@layout/layout_tv_side_drawer" />
+
+    <!-- 8. LAZY TOP-ANCHORED SEARCH & URL MODAL -->
+    <ViewStub
+        android:id="@+id/stubSearchModal"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:inflatedId="@+id/tvSearchModalRoot"
+        android:layout="@layout/layout_tv_search_modal" />
 
 </FrameLayout>
 

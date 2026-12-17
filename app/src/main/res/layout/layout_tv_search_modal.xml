@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/tvSearchModalRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clickable="true"
+    android:elevation="46dp"
+    android:focusable="false"
+    android:visibility="gone">
+
+    <!-- Dimmed backdrop scrim -->
+    <View
+        android:id="@+id/tvSearchModalScrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#B30A0B10"
+        android:clickable="true"
+        android:focusable="false" />
+
+    <!-- Top-anchored 680dp modal card inside 27dp top overscan safe-zone -->
+    <LinearLayout
+        android:id="@+id/tvSearchModalCard"
+        android:layout_width="680dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="@dimen/tv_overscan_vertical"
+        android:background="@drawable/bg_search_modal_card"
+        android:clickable="true"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:descendantFocusability="afterDescendants"
+        android:focusable="false"
+        android:orientation="vertical"
+        android:padding="18dp">
+
+        <!-- 52dp Search / URL Input Row -->
+        <LinearLayout
+            android:id="@+id/tvSearchModalInputRow"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:background="@drawable/bg_input_selector"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingEnd="10dp">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_ref_search"
+                app:tint="@color/icon_default"
+                tools:ignore="ContentDescription" />
+
+            <EditText
+                android:id="@+id/etSearchModalInput"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:background="@null"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:hint="@string/search_hint"
+                android:imeOptions="actionGo"
+                android:inputType="textUri"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_secondary"
+                android:textSize="18sp" />
+
+            <ImageButton
+                android:id="@+id/btnSearchModalClear"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_circle_icon_button"
+                android:contentDescription="Clear"
+                android:focusable="true"
+                android:padding="7dp"
+                android:src="@drawable/ic_clear"
+                android:visibility="gone"
+                app:tint="@color/icon_default" />
+
+            <ImageButton
+                android:id="@+id/btnSearchModalVoice"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_circle_icon_button"
+                android:contentDescription="Voice Search"
+                android:focusable="true"
+                android:padding="7dp"
+                android:src="@drawable/ic_mic"
+                android:visibility="gone"
+                app:tint="@color/icon_default" />
+
+            <ImageButton
+                android:id="@+id/btnSearchModalGo"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_circle_icon_button"
+                android:contentDescription="@string/btn_go"
+                android:focusable="true"
+                android:padding="7dp"
+                android:src="@drawable/ic_nav_forward"
+                app:tint="@color/accent_iris" />
+        </LinearLayout>
+
+        <!-- Horizontal 1-Click TLD & Shortcut Chips -->
+        <LinearLayout
+            android:id="@+id/tvSearchModalChipsRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/chipSearchDotCom"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_nav_pill_selector"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text=".com"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/chipSearchDotTv"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_nav_pill_selector"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text=".tv"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/chipSearchDotIn"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_nav_pill_selector"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text=".in"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/chipSearchYoutube"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_nav_pill_selector"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="youtube.com"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <!-- Recent History / Top Bookmarks (Max 5 Items, 15sp) -->
+        <LinearLayout
+            android:id="@+id/tvSearchModalRecentsSection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/divider" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="6dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="Recent &amp; Bookmarks"
+                android:textColor="@color/text_muted"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/tvSearchModalRecentsContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:orientation="vertical" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

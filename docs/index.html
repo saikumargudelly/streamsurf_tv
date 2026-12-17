@@ -11,7 +11,7 @@
   <link
     rel="icon"
     type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%238F94FF'/%3E%3Cpath d='M8 10.5C8 9.67 8.67 9 9.5 9h13c.83 0 1.5.67 1.5 1.5v8c0 .83-.67 1.5-1.5 1.5h-13c-.83 0-1.5-.67-1.5-1.5v-8z' fill='none' stroke='%230A0B10' stroke-width='2'/%3E%3Cpath d='M14.2 12.6l4.6 2.9-4.6 2.9v-5.8z' fill='%230A0B10'/%3E%3Cpath d='M12 23h8' stroke='%230A0B10' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"
+    href="favicon.svg"
   />
   <meta property="og:title" content="StreamSurf TV — Lightweight Android TV Streaming Browser" />
   <meta
@@ -92,14 +92,15 @@
       width: 24px;
       height: 24px;
       border-radius: 6px;
-      background: var(--iris);
+      background: #141722;
+      border: 1px solid rgba(255, 255, 255, 0.1);
       display: grid;
       place-items: center;
+      overflow: hidden;
     }
     .brand-icon svg {
-      width: 14px;
-      height: 14px;
-      color: #08090d;
+      width: 22px;
+      height: 22px;
     }
     .brand-tag {
       font-family: var(--mono);
@@ -908,10 +909,9 @@
     <div class="wrap topbar-inner">
       <a class="brand" href="#top">
         <span class="brand-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="4" width="20" height="13" rx="2.5"></rect>
-            <polygon points="10 8 15.5 10.5 10 13 10 8" fill="currentColor" stroke="none"></polygon>
-            <line x1="8" y1="20.5" x2="16" y2="20.5"></line>
+          <svg viewBox="96 96 320 320" xmlns="http://www.w3.org/2000/svg">
+            <path fill="#8F94FF" d="M 145.8,164.8 Q 145.8,124.6 182.1,141.9 L 295.9,195.7 C 249.0,217.7 213.7,258.1 145.8,258.1 Z" />
+            <path fill="#D6D8FF" d="M 145.8,300.5 C 239.0,300.5 270.8,224.2 355.6,224.2 L 385.0,238.6 Q 421.4,256.0 385.0,273.4 L 182.1,370.1 Q 145.8,387.4 145.8,347.2 Z" />
           </svg>
         </span>
         <span>StreamSurf TV</span>
