@@ -29,7 +29,8 @@ object TvMotionHelper {
         scaleFactor: Float = 1.05f,
         elevationDp: Float = 0f,
         parentHorizontalScroll: HorizontalScrollView? = null,
-        parentVerticalScroll: ScrollView? = null
+        parentVerticalScroll: ScrollView? = null,
+        onFocusChanged: ((View, Boolean) -> Unit)? = null
     ) {
         val density = view.resources.displayMetrics.density
         val elevationPx = elevationDp * density
@@ -78,6 +79,7 @@ object TvMotionHelper {
                     }
                     .start()
             }
+            onFocusChanged?.invoke(v, hasFocus)
         }
 
         view.setOnKeyListener { v, keyCode, event ->

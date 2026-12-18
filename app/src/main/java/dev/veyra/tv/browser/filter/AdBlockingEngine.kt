@@ -52,6 +52,16 @@ interface AdBlockingEngine {
     fun isBlocked(host: String?): Boolean
 
     /**
+     * Evaluates whether Shield is active for the specified page URL (global enabled AND site not bypassed).
+     */
+    fun isShieldActiveForUrl(url: String?): Boolean {
+        if (!isEnabled) return false
+        if (url.isNullOrBlank()) return true
+        val host = dev.veyra.tv.browser.navigation.UrlHandler.extractHostFromUrl(url) ?: return true
+        return !isAllowlisted(host)
+    }
+
+    /**
      * Allowlist management. Allowlisted hosts bypass all blocking rules.
      */
     fun isAllowlisted(host: String): Boolean

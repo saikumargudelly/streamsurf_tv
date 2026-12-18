@@ -1213,6 +1213,7 @@ object SecurityPolicy {
                 android.util.Log.w("SecurityPolicy", "Failed to register YouTube ad-shield script: ${t.message}")
             }
         }
+        syncShieldDocumentStartScript(webView, ContentBlocker.isEnabled)
 
         // 6b. Service Worker request interception through ContentBlocker
         configureServiceWorkerBlocker()
@@ -1222,9 +1223,9 @@ object SecurityPolicy {
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
 
-        // 8. Popups and windows
+        // 8. Popups and windows: enable multiple-window callback so onCreateWindow() can drop cross-origin popunders
         settings.javaScriptCanOpenWindowsAutomatically = false
-        settings.setSupportMultipleWindows(false)
+        settings.setSupportMultipleWindows(true)
 
         // 9. Remote playback: allow autoplay without requiring touch gesture
         settings.mediaPlaybackRequiresUserGesture = false
@@ -1512,6 +1513,54 @@ object SecurityPolicy {
     var documentStartScriptsRegistered: Boolean = false
         private set
 
+    private var shieldScriptHandler: androidx.webkit.ScriptHandler? = null
+    @Volatile private var lastShieldScriptWebViewHash: Int = 0
+    @Volatile private var lastShieldScriptEnabled: Boolean? = null
+
+    fun syncShieldDocumentStartScript(webView: WebView?, enabled: Boolean) {
+        val wvHash = webView?.let { System.identityHashCode(it) } ?: 0
+        if (webView != null && lastShieldScriptWebViewHash == wvHash && lastShieldScriptEnabled == enabled) {
+            return
+        }
+        try {
+            shieldScriptHandler?.remove()
+        } catch (_: Throwable) {}
+        shieldScriptHandler = null
+        lastShieldScriptWebViewHash = wvHash
+        lastShieldScriptEnabled = enabled
+        if (!enabled || webView == null) return
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                shieldScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    SHIELD_DOCUMENT_START_SCRIPT.trimIndent(),
+                    setOf("*")
+                )
+            } catch (t: Throwable) {
+                android.util.Log.w("SecurityPolicy", "Failed to register shield script: ${t.message}")
+            }
+        }
+    }
+
+    const val SHIELD_DOCUMENT_START_SCRIPT = """
+(function(){try{
+if(window.__veyraShieldDefuser)return;window.__veyraShieldDefuser=true;
+var w=window,d=document,mw={closed:false,focus:function(){},blur:function(){},close:function(){this.closed=true},postMessage:function(){},opener:w,location:{href:''}},oO=w.open,ar=/accounts\.google\.|\/signin/i;
+function isE(u){try{var p=new URL(u,location.href);return /^https?:$/.test(p.protocol)&&p.host&&p.host!==location.host}catch(e){return false}}
+w.open=function(u){try{var s=u+'';if(s&&ar.test(s))return oO?oO.apply(this,arguments):mw}catch(e){}return mw};
+var oAC=HTMLAnchorElement.prototype.click;
+HTMLAnchorElement.prototype.click=function(){try{var h=this.getAttribute('href')||'';if((this.target==='_blank'||isE(h))&&!ar.test(h))return}catch(e){}return oAC.apply(this,arguments)};
+var oDE=EventTarget.prototype.dispatchEvent;
+EventTarget.prototype.dispatchEvent=function(ev){try{if(ev&&ev.type==='click'&&this.tagName==='A'&&!ev.isTrusted&&(this.target==='_blank'||isE(this.getAttribute('href')||'')))return false}catch(e){}return oDE.apply(this,arguments)};
+w.canRunAds=true;w.isAdBlockActive=false;w.adblock=false;w.popns=w.popns||{};
+var n={onDetected:function(){return this},onNotDetected:function(c){if(typeof c==='function')try{c()}catch(e){}return this},check:function(){return false},emitEvent:function(){return this},setOption:function(){return this}};
+w.fuckAdBlock=w.fuckAdBlock||n;w.blockAdBlock=w.blockAdBlock||n;w.FuckAdBlock=w.FuckAdBlock||function(){return n};w.BlockAdBlock=w.BlockAdBlock||function(){return n};
+var br=/(^|[\s_-])(ads?box|ad[-_]?banner|ad[-_]?slot|pub_300x250|banner[-_]?ad)([\s_-]|$)/i;
+['offsetHeight','offsetWidth','clientHeight'].forEach(function(k){try{var x=Object.getOwnPropertyDescriptor(HTMLElement.prototype,k);if(!x||!x.get||!x.configurable)return;var g=x.get;Object.defineProperty(HTMLElement.prototype,k,{configurable:true,get:function(){var v=g.call(this);if(v>0)return v;var s=(typeof this.className==='string'?this.className:'')+' '+(this.id||'');return br.test(s)?(k==='offsetWidth'?300:1):0}})}catch(e){}});
+d.addEventListener('click',function(e){try{var t=e.target;if(!t)return;var a=t.closest&&t.closest('a[href]');if(a&&!e.isTrusted&&(a.target==='_blank'||isE(a.getAttribute('href')||''))){e.preventDefault();e.stopImmediatePropagation();return}if(t.tagName==='VIDEO'||t.tagName==='BUTTON'||!d.querySelector('video'))return;var cs=w.getComputedStyle?getComputedStyle(t):null;if(!cs)return;var r=t.getBoundingClientRect();if((cs.position==='fixed'||cs.position==='absolute')&&r.width>(w.innerWidth||1)*.5&&r.height>(w.innerHeight||1)*.5&&(+cs.opacity===0||cs.backgroundColor==='rgba(0, 0, 0, 0)'||cs.backgroundColor==='transparent')&&!t.querySelector('video')){t.style.setProperty('pointer-events','none','important');e.preventDefault();e.stopImmediatePropagation();var u=d.elementFromPoint(e.clientX,e.clientY);if(u&&u!==t&&u.click)u.click()}}catch(x){}},true);
+}catch(e){}})();
+"""
+
     @Volatile
     private var serviceWorkerConfigured = false
 
@@ -1550,10 +1599,16 @@ object SecurityPolicy {
         }
     }
 
+    private val cookieFlushExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "VeyraCookieFlush").apply { isDaemon = true }
+    }
+
     fun flushCookies() {
-        try {
-            CookieManager.getInstance().flush()
-        } catch (_: Exception) {
+        cookieFlushExecutor.execute {
+            try {
+                CookieManager.getInstance().flush()
+            } catch (_: Exception) {
+            }
         }
     }
 }

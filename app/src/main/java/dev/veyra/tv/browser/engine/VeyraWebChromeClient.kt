@@ -80,25 +80,47 @@ class VeyraWebChromeClient(
         isUserGesture: Boolean,
         resultMsg: Message?
     ): Boolean {
-        // Unsolicited popups and script-initiated popunders are blocked immediately
-        if (!isUserGesture) {
+        // Unsolicited popups and script-initiated popunders are blocked immediately (zero-allocation)
+        if ((!isUserGesture && !RedirectGuard.hasRecentUserGesture()) || view == null) {
             return false
         }
+        val currentUrl = view.url
         // In 10-foot YouTube TV Leanback mode, block target="_blank" / window.open() traps
-        if (view?.url?.contains("youtube.com/tv") == true) {
+        if (currentUrl?.contains("youtube.com/tv") == true) {
             return false
         }
 
-        // Direct user gestures (e.g. user clicked a link with window.open or target="_blank")
-        // Route to the single active WebView without opening rogue new windows
-        if (resultMsg != null && view != null) {
+        // Zero-allocation URL extraction from HitTestResult or focused node href
+        val hit = view.hitTestResult
+        var targetUrl: String? = if (hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+            hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+        ) {
+            hit.extra
+        } else {
+            null
+        }
+        if (targetUrl.isNullOrBlank()) {
             val hrefMsg = view.handler?.obtainMessage()
             view.requestFocusNodeHref(hrefMsg)
-            val url = hrefMsg?.data?.getString("url")
-            if (!url.isNullOrBlank() && !dev.veyra.tv.browser.filter.ContentBlocker.shouldBlockNavigation(url)) {
-                view.loadUrl(url)
-                return false
-            }
+            targetUrl = hrefMsg?.data?.getString("url")
+        }
+
+        if (targetUrl.isNullOrBlank()) {
+            return false
+        }
+        // Always reject non-HTTP(S) hijack schemes (intent://, market://, data:, javascript:, etc.)
+        if (!dev.veyra.tv.browser.navigation.UrlHandler.isAllowedScheme(targetUrl)) {
+            return false
+        }
+        val shieldActive = dev.veyra.tv.browser.filter.ContentBlocker.isShieldActiveForUrl(currentUrl)
+        if (shieldActive && dev.veyra.tv.browser.filter.ContentBlocker.shouldBlockNavigation(targetUrl)) {
+            return false
+        }
+
+        // Allow only same-site (eTLD+1) user-gesture links into the single active WebView;
+        // drop cross-origin popunders silently when Shield is active.
+        if (RedirectGuard.isSameSite(currentUrl, targetUrl) || !shieldActive) {
+            view.loadUrl(targetUrl)
         }
         return false
     }

@@ -121,8 +121,47 @@ class MainActivity : AppCompatActivity() {
     private var isActivityResumed: Boolean = false
     private var pendingRendererRecovery: Boolean = false
     private var pendingRendererCrashDidCrash: Boolean = false
+    private var isDeviceOnline: Boolean = true
     private var lastProgressUiValue: Int = -1
     private var lastProgressUiUpdateMs: Long = 0L
+    private var loadStartElapsedMs: Long = 0L
+    private var commitLoggedForCurrentLoad: Boolean = false
+    private val revealWebViewFallbackRunnable = Runnable {
+        revealActiveWebView(reason = "timeout")
+    }
+
+    private fun prepareWebViewForReveal() {
+        handler.removeCallbacks(revealWebViewFallbackRunnable)
+        commitLoggedForCurrentLoad = false
+        loadStartElapsedMs = SystemClock.elapsedRealtime()
+        controller.webView?.let { wv ->
+            wv.animate().cancel()
+            wv.alpha = 0f
+        }
+        binding.pageProgressBar.animate().cancel()
+        binding.pageProgressBar.isIndeterminate = true
+        binding.pageProgressBar.alpha = 1f
+        binding.pageProgressBar.visibility = View.VISIBLE
+        handler.postDelayed(revealWebViewFallbackRunnable, 1_500L)
+    }
+
+    private fun revealActiveWebView(reason: String, url: String? = null) {
+        handler.removeCallbacks(revealWebViewFallbackRunnable)
+        if (!commitLoggedForCurrentLoad && loadStartElapsedMs > 0L && url != "about:blank") {
+            commitLoggedForCurrentLoad = true
+            val elapsed = SystemClock.elapsedRealtime() - loadStartElapsedMs
+            android.util.Log.i("VeyraPerf", "firstVisualCommit ($reason) in ${elapsed}ms url=${url ?: controller.currentUrl}")
+        }
+        val wv = controller.webView ?: return
+        if (wv.alpha < 1f) {
+            wv.animate().cancel()
+            wv.animate()
+                .alpha(1f)
+                .setDuration(140L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
+        }
+    }
     private val dnsExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "VeyraDnsPrewarm").apply { isDaemon = true }
     }
@@ -144,7 +183,7 @@ class MainActivity : AppCompatActivity() {
             .translationY(0f)
             .alpha(1f)
             .setDuration(180L)
-            .withLayer()
+            .apply { if (binding.browserContainer.visibility == View.VISIBLE) withLayer() }
             .start()
         scheduleToolbarAutoHide()
     }
@@ -215,20 +254,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleDeferredStartupWork() {
-        // Defer WebView warm-up, Safe Browsing, auto-trim, & GitHub update check until after first Home frame
+        // Defer Safe Browsing, auto-trim, & GitHub update check until after first Home frame.
+        // WebView itself is created lazily on the first loadWebPage() (or VIEW intent) so Home
+        // stays at WebViews: 0 and startUpWebView() runs completely off the cold-start critical path.
         window.decorView.post {
-            if (controller.webView == null && !isFinishing && !isDestroyed) {
-                val wv = controller.initializeWebView(webViewClient, webChromeClient)
-                if (wv == null) {
-                    showHomeScreen()
-                } else {
-                    attachContinueWatchingBridge(wv)
-                    if (binding.browserContainer.visibility != View.VISIBLE) {
-                        controller.onPause()
-                        controller.setRendererActive(false)
-                    }
-                }
-            }
             try {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
                     WebViewCompat.startSafeBrowsing(applicationContext) { _ -> }
@@ -378,6 +407,9 @@ class MainActivity : AppCompatActivity() {
                             binding.pageProgressBar.visibility = View.VISIBLE
                             binding.pageProgressBar.alpha = 1f
                         }
+                        if (binding.pageProgressBar.isIndeterminate) {
+                            binding.pageProgressBar.isIndeterminate = false
+                        }
                         binding.pageProgressBar.setProgress(progress, true)
                     }
                 } else {
@@ -404,6 +436,14 @@ class MainActivity : AppCompatActivity() {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     requestPlaybackAudioFocus()
                     hideNavToolbar()
+                    binding.pageProgressBar.animate().cancel()
+                    binding.pageProgressBar.visibility = View.GONE
+                    binding.zoomToastOverlay.animate().cancel()
+                    binding.zoomToastOverlay.visibility = View.GONE
+                    if (isDeviceOnline) {
+                        binding.tvNetworkStatusBanner.animate().cancel()
+                        binding.tvNetworkStatusBanner.visibility = View.GONE
+                    }
                     pointerController.setFullscreenMode(true)
                     if (pointerController.isPointerModeActive) {
                         binding.tvCursorView.bringToFront()
@@ -434,6 +474,7 @@ class MainActivity : AppCompatActivity() {
 
         webViewClient = VeyraWebViewClient(
             onPageStartedCallback = { url ->
+                controller.updateCurrentUrl(url)
                 setPageLoadingState(true)
                 binding.tvCurrentUrl.text = url
                 updateBookmarkButtonState(url)
@@ -442,7 +483,9 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onPageFinishedCallback = { url ->
+                controller.updateCurrentUrl(url)
                 setPageLoadingState(false)
+                revealActiveWebView(reason = "pageFinished", url = url)
                 if (url != "about:blank") {
                     binding.tvCurrentUrl.text = url
                     updateToolbarNavigationState()
@@ -456,6 +499,7 @@ class MainActivity : AppCompatActivity() {
                 showSslWarningDialog(url, error)
             },
             onRendererCrashCallback = { didCrash ->
+                handler.removeCallbacks(revealWebViewFallbackRunnable)
                 setPageLoadingState(false)
                 controller.clearDeadWebViewReference()
                 if (!isActivityResumed) {
@@ -471,11 +515,18 @@ class MainActivity : AppCompatActivity() {
             },
             isDesktopModeSupplier = { controller.isDesktopMode },
             onHistoryUpdatedCallback = { url ->
+                controller.updateCurrentUrl(url)
                 updateToolbarNavigationState()
                 updateLastVisited(url, controller.webView?.title)
             },
             onPageErrorCallback = {
                 setPageLoadingState(false)
+                revealActiveWebView(reason = "pageError")
+            },
+            onPageCommitVisibleCallback = { url ->
+                if (url != "about:blank") {
+                    revealActiveWebView(reason = "onPageCommitVisible", url = url)
+                }
             }
         )
 
@@ -562,22 +613,26 @@ class MainActivity : AppCompatActivity() {
         binding.tileAppleTv.setOnClickListener { loadWebPage("https://tv.apple.com") }
         binding.tileAddShortcut.setOnClickListener { showBookmarksDialog() }
 
-        // Attach SmartTube GPU-Accelerated Focus Motion to All Shelves & Elements
-        val streamingTiles = listOf(
-            binding.tileYoutube,
-            binding.tilePrime,
-            binding.tileHotstar,
-            binding.tileNetflix,
-            binding.tileSonyLiv,
-            binding.tileZee5,
-            binding.tileJioCinema,
-            binding.tileAppleTv
+        // Attach SmartTube GPU-Accelerated Focus Motion + speculative preconnect/prefetch to OTT tiles
+        val streamingTileUrls = listOf(
+            binding.tileYoutube to "https://www.youtube.com/tv",
+            binding.tilePrime to "https://www.primevideo.com",
+            binding.tileHotstar to "https://www.hotstar.com",
+            binding.tileNetflix to "https://www.netflix.com",
+            binding.tileSonyLiv to "https://www.sonyliv.com",
+            binding.tileZee5 to "https://www.zee5.com",
+            binding.tileJioCinema to "https://www.jiocinema.com",
+            binding.tileAppleTv to "https://tv.apple.com"
         )
-        streamingTiles.forEach { tile ->
+        val streamingTiles = streamingTileUrls.map { it.first }
+        streamingTileUrls.forEach { (tile, url) ->
             TvMotionHelper.attachTvFocusAnimation(
                 tile,
                 parentHorizontalScroll = binding.scrollShelfStreaming,
-                parentVerticalScroll = binding.homeContainer
+                parentVerticalScroll = binding.homeContainer,
+                onFocusChanged = { _, hasFocus ->
+                    dev.veyra.tv.browser.engine.SpeculativeLoadManager.onTileFocusChanged(url, hasFocus)
+                }
             )
         }
 
@@ -829,6 +884,7 @@ class MainActivity : AppCompatActivity() {
 
     fun loadWebPage(url: String) {
         handler.removeCallbacks(idleParkRunnable)
+        dev.veyra.tv.browser.engine.SpeculativeLoadManager.cancelPendingPrefetch()
         if (controller.webView == null) {
             val wv = controller.initializeWebView(webViewClient, webChromeClient)
             if (wv == null) {
@@ -839,8 +895,10 @@ class MainActivity : AppCompatActivity() {
         controller.webView?.let { attachContinueWatchingBridge(it) }
         val resolved = UrlHandler.resolveInput(url)
         val targetHost = UrlHandler.extractHost(resolved)
-        ContentBlocker.isEnabled = BrowserPreferences.getDomainShieldEnabled(
-            this, targetHost, BrowserPreferences.isContentBlockerEnabled(this)
+        dev.veyra.tv.browser.engine.RedirectGuard.recordIntentionalLoad(resolved)
+        SecurityPolicy.syncShieldDocumentStartScript(
+            controller.webView,
+            ContentBlocker.isShieldActiveForUrl(resolved)
         )
         if (!isTvAppUrl(resolved)) {
             val domainDesktop = BrowserPreferences.getDomainDesktopMode(
@@ -896,8 +954,11 @@ class MainActivity : AppCompatActivity() {
         controller.setRendererActive(true)
         controller.onResume()
         if (controller.webView?.url != resolved) {
+            prepareWebViewForReveal()
             setPageLoadingState(true)
             controller.loadUrl(resolved)
+        } else {
+            revealActiveWebView(reason = "alreadyLoaded", url = resolved)
         }
 
         // Keep the navigation toolbar visible on regular sites, hidden in 10-foot TV apps
@@ -944,6 +1005,8 @@ class MainActivity : AppCompatActivity() {
             .withLayer()
             .start()
         showHomePage()
+        handler.removeCallbacks(revealWebViewFallbackRunnable)
+        controller.resetForHome()
         controller.onPause()
         controller.setRendererActive(false)
         pointerOverrideHost = null
@@ -1317,6 +1380,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleNetworkStateChanged(isOnline: Boolean) {
         if (isFinishing || isDestroyed) return
+        isDeviceOnline = isOnline
         showNetworkStatusBanner(isOnline)
         if (!isOnline) return
 
@@ -1456,6 +1520,15 @@ class MainActivity : AppCompatActivity() {
             togglePointerMode()
             consumedActionDownKey = event.keyCode
             return true
+        }
+
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                event.keyCode == KeyEvent.KEYCODE_BUTTON_A)
+        ) {
+            dev.veyra.tv.browser.engine.RedirectGuard.recordUserGesture()
         }
 
         if (pointerController.isPointerModeActive && !isEditingText) {
@@ -1709,6 +1782,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         isActivityResumed = false
+        dev.veyra.tv.browser.engine.SpeculativeLoadManager.cancelPendingPrefetch()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         controller.webView?.evaluateJavascript("window.__veyraFlushContinueWatching && window.__veyraFlushContinueWatching();", null)
         controller.onPause()
@@ -1722,7 +1796,9 @@ class MainActivity : AppCompatActivity() {
         controller.setRendererActive(false)
         controller.webView?.onPause()
         controller.webView?.pauseTimers()
-        SecurityPolicy.flushCookies()
+        if (controller.webView != null) {
+            SecurityPolicy.flushCookies()
+        }
         BrowserPreferences.flushPendingWrites(300L)
     }
 
@@ -1755,6 +1831,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        dev.veyra.tv.browser.engine.SpeculativeLoadManager.cancelPendingPrefetch()
         networkMonitor.stop()
         networkBannerAutoHideRunnable?.let { binding.tvNetworkStatusBanner.removeCallbacks(it) }
         networkBannerAutoHideRunnable = null
@@ -1791,9 +1868,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showBrowserMoreDropdown() {
-        val host = UrlHandler.extractHost(controller.webView?.url ?: "")
+        val currentUrl = controller.webView?.url ?: ""
+        val host = UrlHandler.extractHost(currentUrl)
         val tabCount = BrowserPreferences.getTabs(this).size
         val cacheSize = CacheManager.formatSize(CacheManager.measureTotalCacheBytes(this))
+        val siteDomain = UrlHandler.extractRegistrableDomain(currentUrl)
 
         sideDrawerController.showMenu(
             title = "Browser Menu",
@@ -1824,17 +1903,31 @@ class MainActivity : AppCompatActivity() {
                 },
                 TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_ref_shield,
-                    title = "Ad & Tracker Shield",
-                    badge = if (ContentBlocker.isEnabled) "ON" else "OFF",
-                    badgeActive = ContentBlocker.isEnabled,
+                    title = if (siteDomain.isNotBlank()) "Shield ($siteDomain)" else "Ad & Tracker Shield",
+                    badge = if (ContentBlocker.isShieldActiveForUrl(currentUrl)) "ON" else "OFF",
+                    badgeActive = ContentBlocker.isShieldActiveForUrl(currentUrl),
                     dismissOnClick = false
                 ) { handle ->
-                    toggleShield()
-                    BrowserPreferences.setDomainShieldEnabled(this, host, ContentBlocker.isEnabled)
-                    handle.updateBadge(
-                        if (ContentBlocker.isEnabled) "ON" else "OFF",
-                        ContentBlocker.isEnabled
-                    )
+                    if (siteDomain.isBlank() || !ContentBlocker.isEnabled) {
+                        toggleShield()
+                        val active = ContentBlocker.isShieldActiveForUrl(currentUrl)
+                        handle.updateBadge(if (active) "ON" else "OFF", active)
+                    } else {
+                        val currentlyEnabled = BrowserPreferences.isSiteShieldEnabled(this, siteDomain)
+                        val nextEnabled = !currentlyEnabled
+                        BrowserPreferences.setSiteShieldEnabled(this, siteDomain, nextEnabled)
+                        if (nextEnabled) {
+                            ContentBlocker.removeAllowlistedHost(siteDomain)
+                        } else {
+                            ContentBlocker.allowlistHost(siteDomain)
+                        }
+                        SecurityPolicy.syncShieldDocumentStartScript(controller.webView, nextEnabled)
+                        handle.updateBadge(if (nextEnabled) "ON" else "OFF", nextEnabled)
+                        showHudToast(
+                            if (nextEnabled) "Shield ON for $siteDomain" else "Shield OFF for $siteDomain"
+                        )
+                        controller.reload()
+                    }
                 },
                 TvSideDrawerController.DrawerItem.Stepper(
                     iconRes = R.drawable.ic_nav_zoom_in,
@@ -2039,7 +2132,7 @@ class MainActivity : AppCompatActivity() {
             showHudToast("Open a website first to bookmark it")
             return
         }
-        val url = controller.currentUrl ?: controller.webView?.url ?: ""
+        val url = controller.webView?.url?.takeIf { it.isNotBlank() } ?: controller.currentUrl ?: ""
         if (url.isBlank() || url == "about:blank") {
             showHudToast("No active web page to bookmark")
             return
@@ -2120,7 +2213,10 @@ class MainActivity : AppCompatActivity() {
                 itemView,
                 scaleFactor = 1.05f,
                 parentHorizontalScroll = binding.scrollShelfBookmarks,
-                parentVerticalScroll = binding.homeContainer
+                parentVerticalScroll = binding.homeContainer,
+                onFocusChanged = { _, hasFocus ->
+                    dev.veyra.tv.browser.engine.SpeculativeLoadManager.onTileFocusChanged(bookmarks[index].url, hasFocus)
+                }
             )
         }
 
@@ -2134,6 +2230,7 @@ class MainActivity : AppCompatActivity() {
         val enabled = !ContentBlocker.isEnabled
         ContentBlocker.isEnabled = enabled
         BrowserPreferences.setContentBlockerEnabled(this, enabled)
+        SecurityPolicy.syncShieldDocumentStartScript(controller.webView, enabled)
         updateShieldStatusUI(enabled)
         val msg = if (enabled) "Ad & Tracker Shield: ACTIVE" else "Ad & Tracker Shield: PAUSED"
         showHudToast(msg)
@@ -2823,7 +2920,10 @@ class MainActivity : AppCompatActivity() {
             scaleFactor = 1.05f,
             elevationDp = 0f,
             parentHorizontalScroll = binding.scrollShelfContinueWatching,
-            parentVerticalScroll = binding.homeContainer
+            parentVerticalScroll = binding.homeContainer,
+            onFocusChanged = { _, hasFocus ->
+                dev.veyra.tv.browser.engine.SpeculativeLoadManager.onTileFocusChanged(item.url, hasFocus)
+            }
         )
 
         card.setOnClickListener {

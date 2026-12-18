@@ -123,11 +123,45 @@ object UrlHandler {
         return normalizeHost(rawHost)
     }
 
+    private val MULTI_PART_PUBLIC_SUFFIXES: Set<String> = hashSetOf(
+        "co.uk", "org.uk", "ac.uk", "gov.uk",
+        "com.in", "co.in", "net.in", "org.in", "gen.in", "ind.in",
+        "com.au", "net.au", "org.au",
+        "co.jp", "ne.jp", "or.jp",
+        "com.br", "co.za", "com.sg", "co.nz",
+        "com.mx", "co.kr", "com.cn", "com.tw", "com.hk", "com.tr", "co.id"
+    )
+
     /**
      * Extracts and normalizes the domain from a URL or host string, stripping any leading "www.".
      * Returns empty string if blank or invalid.
      */
     fun extractDomain(url: String?): String {
         return extractHostFromUrl(url)?.removePrefix("www.").orEmpty()
+    }
+
+    /**
+     * Extracts the registrable domain (eTLD+1) from a URL or hostname using a compact
+     * built-in public suffix set (zero external dependencies).
+     * Examples:
+     * - "https://m.sub.example.co.uk/watch" -> "example.co.uk"
+     * - "www.hotstar.com" -> "hotstar.com"
+     * - "127.0.0.1:8080" -> "127.0.0.1"
+     */
+    fun extractRegistrableDomain(urlOrHost: String?): String {
+        val host = extractHostFromUrl(urlOrHost) ?: return ""
+        if (host.isEmpty()) return ""
+        // Fast-path for IPv4 literals or single-label hosts
+        if (host.all { it.isDigit() || it == '.' }) return host
+        val lastDot = host.lastIndexOf('.')
+        if (lastDot <= 0) return host
+        val secondLastDot = host.lastIndexOf('.', lastDot - 1)
+        if (secondLastDot < 0) return host
+        val lastTwo = host.substring(secondLastDot + 1)
+        if (MULTI_PART_PUBLIC_SUFFIXES.contains(lastTwo)) {
+            val thirdLastDot = host.lastIndexOf('.', secondLastDot - 1)
+            return if (thirdLastDot >= 0) host.substring(thirdLastDot + 1) else host
+        }
+        return lastTwo
     }
 }

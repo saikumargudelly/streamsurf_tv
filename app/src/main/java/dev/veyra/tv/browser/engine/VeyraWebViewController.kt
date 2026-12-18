@@ -30,6 +30,12 @@ class VeyraWebViewController(
 
     var currentUrl: String? = null
         private set
+
+    fun updateCurrentUrl(url: String?) {
+        if (!url.isNullOrBlank() && url != "about:blank") {
+            currentUrl = url
+        }
+    }
     var lastTvEntryUrl: String? = null
         private set
     private var onExitToHomeRequested: (() -> Unit)? = null
@@ -104,6 +110,9 @@ class VeyraWebViewController(
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             wv.setBackgroundColor(android.graphics.Color.BLACK)
+            wv.overScrollMode = android.view.View.OVER_SCROLL_NEVER
+            wv.isVerticalScrollBarEnabled = false
+            wv.isHorizontalScrollBarEnabled = false
             SecurityPolicy.applySecurityDefaults(wv, isDesktopMode)
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
@@ -265,6 +274,7 @@ class VeyraWebViewController(
 
 
     fun loadUrl(url: String) {
+        val previousUrl = webView?.url ?: currentUrl
         currentUrl = url
         if (url.contains("youtube.com/tv")) {
             lastTvEntryUrl = url
@@ -273,6 +283,31 @@ class VeyraWebViewController(
         }
         cachedClient?.setCurrentMainUrl(url)
         webView?.let { wv ->
+            val prevHost = dev.veyra.tv.browser.filter.ContentBlocker.extractHostFromUrl(previousUrl)
+            val nextHost = dev.veyra.tv.browser.filter.ContentBlocker.extractHostFromUrl(url)
+            val isCrossSiteSwitch = !prevHost.isNullOrBlank() && !nextHost.isNullOrBlank() && !prevHost.equals(nextHost, ignoreCase = true)
+            if (isCrossSiteSwitch) {
+                try {
+                    wv.evaluateJavascript(
+                        """
+                        (function() {
+                            try {
+                                var media = document.querySelectorAll('video, audio');
+                                for (var i = 0; i < media.length; i++) {
+                                    try { media[i].pause(); media[i].removeAttribute('src'); media[i].load(); } catch(e) {}
+                                }
+                                var frames = document.querySelectorAll('iframe');
+                                for (var j = 0; j < frames.length; j++) {
+                                    try { frames[j].src = 'about:blank'; frames[j].remove(); } catch(e) {}
+                                }
+                                window.stop();
+                            } catch(e) {}
+                        })();
+                        """.trimIndent(),
+                        null
+                    )
+                } catch (_: Throwable) {}
+            }
             try { wv.stopLoading() } catch (_: Exception) {}
             if (url.contains("youtube.com/tv")) {
                 wv.settings.userAgentString = SecurityPolicy.TV_LEANBACK_USER_AGENT
@@ -354,19 +389,21 @@ class VeyraWebViewController(
         private set
 
     fun onPause() {
+        val wv = webView ?: return
         if (!isPaused) {
             isPaused = true
             SecurityPolicy.flushCookies()
-            webView?.onPause()
-            webView?.pauseTimers()
+            wv.onPause()
+            wv.pauseTimers()
         }
     }
 
     fun onResume() {
+        val wv = webView ?: return
         if (isPaused) {
             isPaused = false
-            webView?.onResume()
-            webView?.resumeTimers()
+            wv.onResume()
+            wv.resumeTimers()
         }
     }
 
@@ -383,6 +420,42 @@ class VeyraWebViewController(
                 )
             } catch (_: Throwable) {}
         }
+    }
+
+    /**
+     * Releases heavy media decoders and child iframes when returning to Home, then resets
+     * to about:blank while keeping the warmed WebView process reusable for 75s.
+     * Direct site-to-site switches in loadUrl() intentionally skip about:blank so browser
+     * back-button history stays clean.
+     */
+    fun resetForHome() {
+        val wv = webView ?: return
+        try {
+            wv.evaluateJavascript(
+                """
+                (function() {
+                    try {
+                        var media = document.querySelectorAll('video, audio');
+                        for (var i = 0; i < media.length; i++) {
+                            try { media[i].pause(); media[i].removeAttribute('src'); media[i].load(); } catch(e) {}
+                        }
+                        var frames = document.querySelectorAll('iframe');
+                        for (var j = 0; j < frames.length; j++) {
+                            try { frames[j].src = 'about:blank'; frames[j].remove(); } catch(e) {}
+                        }
+                        window.stop();
+                    } catch(e) {}
+                })();
+                """.trimIndent(),
+                null
+            )
+        } catch (_: Throwable) {}
+        try {
+            wv.stopLoading()
+            if (wv.url != "about:blank") {
+                wv.loadUrl("about:blank")
+            }
+        } catch (_: Throwable) {}
     }
 
     /**

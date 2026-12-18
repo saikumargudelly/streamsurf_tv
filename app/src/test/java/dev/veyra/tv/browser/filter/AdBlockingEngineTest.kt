@@ -432,4 +432,90 @@ class AdBlockingEngineTest {
         assertTrue(ytCosmeticCss.contains(".ytp-ad-player-overlay"))
         assertTrue(ytCosmeticCss.contains("display: none !important"))
     }
+
+    @Test
+    fun testContextAwareScriptSubdocumentAndHeaders() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+        filterEngine.parseRule("||script-only.test^\$script")
+        filterEngine.parseRule("||frame-only.test^\$subdocument")
+
+        // script-only.test blocked for Sec-Fetch-Dest: script, allowed for image
+        assertEquals(
+            FilterListAdBlockingEngine.InterceptDecision.BLOCK,
+            filterEngine.shouldBlockSubresource(
+                url = "https://script-only.test/bundle",
+                requestHost = "script-only.test",
+                documentUrl = null,
+                headers = mapOf("Sec-Fetch-Dest" to "script", "Sec-Fetch-Site" to "cross-site", "Referer" to "https://site.com/watch")
+            )
+        )
+        assertEquals(
+            FilterListAdBlockingEngine.InterceptDecision.ALLOW,
+            filterEngine.shouldBlockSubresource(
+                url = "https://script-only.test/pixel.png",
+                requestHost = "script-only.test",
+                documentUrl = null,
+                headers = mapOf("Sec-Fetch-Dest" to "image", "Sec-Fetch-Site" to "cross-site", "Referer" to "https://site.com/watch")
+            )
+        )
+
+        // frame-only.test blocked for iframe, allowed for script
+        assertEquals(
+            FilterListAdBlockingEngine.InterceptDecision.BLOCK,
+            filterEngine.shouldBlockSubresource(
+                url = "https://frame-only.test/embed",
+                requestHost = "frame-only.test",
+                documentUrl = "https://site.com/watch",
+                headers = mapOf("Sec-Fetch-Dest" to "iframe")
+            )
+        )
+        assertEquals(
+            FilterListAdBlockingEngine.InterceptDecision.ALLOW,
+            filterEngine.shouldBlockSubresource(
+                url = "https://frame-only.test/api.js",
+                requestHost = "frame-only.test",
+                documentUrl = "https://site.com/watch",
+                headers = mapOf("Sec-Fetch-Dest" to "script")
+            )
+        )
+    }
+
+    @Test
+    fun testHlsKeyMediaProtection() {
+        assertTrue(FilterListAdBlockingEngine.isMediaOrStreamingResource("https://cdn.example.com/hls/enc.key?token=abc", "cdn.example.com"))
+        assertNull(engine.shouldInterceptUrl("https://cdn.example.com/hls/enc.key?token=abc", "https://cinehd.vc"))
+    }
+
+    @Test
+    fun testPerSiteDocumentBypassAndCosmeticException() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+        filterEngine.parseRule("||thirdparty-ad.test^")
+        filterEngine.parseRule("example.org##.promo-box")
+        filterEngine.parseRule("example.org#@#.ad-banner")
+
+        // Before bypass: third-party ad on example.org is blocked and cosmetic CSS is returned
+        assertNotNull(filterEngine.shouldInterceptUrl("https://thirdparty-ad.test/a.js", "https://sub.example.org/page"))
+        val css = filterEngine.getCosmeticCss("https://sub.example.org/page")
+        assertTrue(css.contains(".promo-box"))
+        assertFalse("Cosmetic exception must exclude .ad-banner", css.contains(".ad-banner"))
+
+        // Bypass Shield for example.org (eTLD+1): stops blocking 3p ads and stops cosmetic CSS
+        filterEngine.allowlistHost("example.org")
+        assertFalse(filterEngine.isShieldActiveForUrl("https://sub.example.org/page"))
+        assertNull(filterEngine.shouldInterceptUrl("https://thirdparty-ad.test/a.js", "https://sub.example.org/page"))
+        assertEquals("", filterEngine.getCosmeticCss("https://sub.example.org/page"))
+
+        // Other sites remain protected
+        assertTrue(filterEngine.isShieldActiveForUrl("https://other-site.com/page"))
+        assertNotNull(filterEngine.shouldInterceptUrl("https://thirdparty-ad.test/a.js", "https://other-site.com/page"))
+    }
+
+    @Test
+    fun testUnconditionalRuleOverridesThirdPartyRule() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+        filterEngine.parseRule("||dual.test^\$third-party")
+        filterEngine.parseRule("||dual.test^")
+        // Unconditional rule must block even in first-party context
+        assertNotNull(filterEngine.shouldInterceptUrl("https://dual.test/x.js", "https://dual.test/home"))
+    }
 }

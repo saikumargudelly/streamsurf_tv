@@ -85,4 +85,22 @@ class SecurityPolicyTest {
         // The JS injection no longer calls volumeDown from injected DOM buttons.
         assertFalse(script.contains("VeyraBridge.volumeDown"))
     }
+
+    @Test
+    fun testShieldDocumentStartScriptBudgetAndGuards() {
+        val trimmed = SecurityPolicy.SHIELD_DOCUMENT_START_SCRIPT.trimIndent().trim()
+        val byteLen = trimmed.toByteArray(Charsets.UTF_8).size
+        assertTrue("SHIELD_DOCUMENT_START_SCRIPT must be < 3072 bytes (was $byteLen)", byteLen < 3072)
+        assertFalse("Shield script must not use MutationObserver polling", trimmed.contains("MutationObserver"))
+        assertTrue(trimmed.contains("w.open"))
+        assertTrue(trimmed.contains("HTMLAnchorElement.prototype.click"))
+        assertTrue(trimmed.contains("EventTarget.prototype.dispatchEvent"))
+        assertTrue(trimmed.contains("canRunAds"))
+        assertTrue(trimmed.contains("isAdBlockActive"))
+        assertTrue(trimmed.contains("fuckAdBlock"))
+        assertTrue(trimmed.contains("blockAdBlock"))
+        // Zero-overhead bait dimension check: returns native value > 0 immediately
+        assertTrue(trimmed.contains("offsetHeight"))
+        assertTrue(trimmed.contains("if(v>0)return v"))
+    }
 }

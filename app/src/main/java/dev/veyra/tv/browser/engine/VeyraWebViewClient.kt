@@ -27,7 +27,8 @@ class VeyraWebViewClient(
     private val onRendererCrashCallback: (didCrash: Boolean) -> Unit,
     private val isDesktopModeSupplier: () -> Boolean = { true },
     private val onHistoryUpdatedCallback: ((url: String) -> Unit)? = null,
-    private val onPageErrorCallback: (() -> Unit)? = null
+    private val onPageErrorCallback: (() -> Unit)? = null,
+    private val onPageCommitVisibleCallback: ((url: String) -> Unit)? = null
 ) : WebViewClient() {
 
     @Volatile
@@ -103,16 +104,16 @@ class VeyraWebViewClient(
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
         val url = request?.url?.toString() ?: return true
-        return handleUrlNavigation(view, url)
+        return handleUrlNavigation(view, url, request)
     }
 
     @Deprecated("Deprecated in Java")
     override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
         if (url == null) return true
-        return handleUrlNavigation(view, url)
+        return handleUrlNavigation(view, url, null)
     }
 
-    private fun handleUrlNavigation(view: WebView?, url: String): Boolean {
+    private fun handleUrlNavigation(view: WebView?, url: String, request: WebResourceRequest? = null): Boolean {
         if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "handleUrlNavigation: $url")
         // Enforce desktop YouTube when coming from m.youtube.com.
         // Post to defer out of the shouldOverrideUrlLoading callback to prevent double-navigation.
@@ -150,21 +151,26 @@ class VeyraWebViewClient(
         // UA is authoritatively set by VeyraWebViewController.loadUrl() and onPageStarted().
         // No UA mutation here to avoid triple-assignment per navigation.
 
-        // Block navigation if target host or URL is a known ad, popup, tracker, or scam redirect domain
-        if (ContentBlocker.isEnabled) {
-            if (targetHost != null && ContentBlocker.isBlocked(targetHost)) {
-                if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "Blocked by host filter: $targetHost ($url)")
-                return true // Discard ad redirect
-            }
-            if (ContentBlocker.isRedirectOrPopupUrl(url)) {
-                if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "Blocked by redirect/popup filter: $url")
-                return true // Discard popup redirect
-            }
+        // Behavioral redirect, popunder, hijack-scheme, and filter-list navigation defense
+        val isShieldActive = ContentBlocker.isShieldActiveForUrl(currentMainUrl)
+        val isRedirect = request?.isRedirect == true
+        val hasWebViewGesture = request?.hasGesture() == true
+        if (RedirectGuard.shouldBlockNavigation(
+                currentUrl = currentMainUrl,
+                targetUrl = url,
+                isRedirect = isRedirect,
+                hasWebViewGesture = hasWebViewGesture,
+                isShieldActive = isShieldActive
+            )
+        ) {
+            if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "Blocked by RedirectGuard/Shield: $url")
+            return true
         }
 
-        // Allow normal HTTPS/HTTP navigation within WebView
+        // Allow normal HTTPS/HTTP navigation within WebView and sync per-site Shield script immediately
         if (UrlHandler.isAllowedScheme(url)) {
             currentMainUrl = url
+            SecurityPolicy.syncShieldDocumentStartScript(view, ContentBlocker.isShieldActiveForUrl(url))
             return false
         }
 
@@ -195,6 +201,8 @@ class VeyraWebViewClient(
         if (view?.settings?.userAgentString != targetUa) {
             view?.settings?.userAgentString = targetUa
         }
+        // Keep per-site Shield document-start script synchronized on every main-frame load
+        SecurityPolicy.syncShieldDocumentStartScript(view, ContentBlocker.isShieldActiveForUrl(url))
         // injectDesktopEnvironment only when DOCUMENT_START_SCRIPT is unavailable (checked inside).
         injectDesktopEnvironment(view, url)
         // Cosmetic rules are applied once in onPageCommitVisible — not here — to avoid triple injection.
@@ -347,6 +355,7 @@ class VeyraWebViewClient(
                 view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
             }
         }
+        url?.let { onPageCommitVisibleCallback?.invoke(it) }
     }
 
     override fun onPageFinished(view: WebView?, url: String?) {
@@ -412,7 +421,11 @@ class VeyraWebViewClient(
     override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
         super.onReceivedHttpError(view, request, errorResponse)
         if (request?.isForMainFrame == true) {
-            android.util.Log.e("VeyraNav", "onReceivedHttpError (${errorResponse?.statusCode}): ${request.url}")
+            val statusCode = errorResponse?.statusCode ?: 0
+            android.util.Log.e("VeyraNav", "onReceivedHttpError ($statusCode): ${request.url}")
+            if (statusCode >= 500) {
+                onPageErrorCallback?.invoke()
+            }
         }
     }
 
@@ -423,6 +436,9 @@ class VeyraWebViewClient(
      */
     private fun injectDesktopEnvironment(view: WebView?, currentUrl: String?) {
         if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            if (ContentBlocker.isShieldActiveForUrl(currentUrl)) {
+                view?.evaluateJavascript(SecurityPolicy.SHIELD_DOCUMENT_START_SCRIPT.trimIndent(), null)
+            }
             view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
             if (currentUrl?.contains("youtube.com") == true) {
                 view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)

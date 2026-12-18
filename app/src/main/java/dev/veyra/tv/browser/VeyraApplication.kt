@@ -38,7 +38,10 @@ class VeyraApplication : Application() {
             } catch (_: Throwable) {}
         }, "VeyraPrefsWarmup").apply { isDaemon = true }.start()
 
-        // 3. Ensure WebView uses native Chromium networking and system DNS directly
+        // 3. Kick off asynchronous Chromium startup off the main thread
+        dev.veyra.tv.browser.engine.SpeculativeLoadManager.startUpAsync(this)
+
+        // 4. Ensure WebView uses native Chromium networking and system DNS directly
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
                 ProxyController.getInstance().clearProxyOverride({}, {})

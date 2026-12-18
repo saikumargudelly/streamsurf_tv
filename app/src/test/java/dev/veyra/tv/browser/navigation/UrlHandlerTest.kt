@@ -74,5 +74,19 @@ class UrlHandlerTest {
         assertFalse(dev.veyra.tv.browser.engine.VeyraWebViewClient.isOttPlatform("google.com"))
         assertFalse(dev.veyra.tv.browser.engine.VeyraWebViewClient.isOttPlatform("wikipedia.org"))
     }
+
+    @Test
+    fun testExtractRegistrableDomain() {
+        assertEquals("hotstar.com", UrlHandler.extractRegistrableDomain("https://www.hotstar.com/in/shows"))
+        assertEquals("example.com", UrlHandler.extractRegistrableDomain("https://a.b.example.com/path"))
+        assertEquals("example.co.uk", UrlHandler.extractRegistrableDomain("https://m.sub.example.co.uk/watch"))
+        assertEquals("amazon.in", UrlHandler.extractRegistrableDomain("www.amazon.in"))
+        assertEquals("flipkart.com", UrlHandler.extractRegistrableDomain("dl.flipkart.com:443"))
+        assertEquals("site.com.au", UrlHandler.extractRegistrableDomain("cdn.site.com.au"))
+        assertEquals("127.0.0.1", UrlHandler.extractRegistrableDomain("http://127.0.0.1:8080/test"))
+        assertEquals("localhost", UrlHandler.extractRegistrableDomain("http://localhost:3000"))
+        assertEquals("", UrlHandler.extractRegistrableDomain(""))
+        assertEquals("", UrlHandler.extractRegistrableDomain(null))
+    }
 }
 

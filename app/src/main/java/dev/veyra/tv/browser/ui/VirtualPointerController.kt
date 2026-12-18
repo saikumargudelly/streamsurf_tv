@@ -536,6 +536,7 @@ class VirtualPointerController(
      * 3. Hit-test native views on the Home dashboard or modals.
      */
     private fun performClickAtCursor() {
+        dev.veyra.tv.browser.engine.RedirectGuard.recordUserGesture()
         val downTime = SystemClock.uptimeMillis()
         val targetX = cursorX + tipOffsetX
         val targetY = cursorY + tipOffsetY

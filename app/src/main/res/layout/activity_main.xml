@@ -13,6 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:fillViewport="true"
+        android:overScrollMode="never"
         android:scrollbars="none"
         android:clipChildren="false"
         android:clipToPadding="false"
@@ -1067,7 +1068,7 @@
             android:focusable="false"
             android:focusableInTouchMode="false"
             android:descendantFocusability="afterDescendants"
-            android:background="@color/bg_dark" />
+            android:background="#000000" />
 
         <!-- Progress Bar (Floats above WebView at the very top) -->
         <ProgressBar
@@ -1077,6 +1078,8 @@
             android:layout_height="3dp"
             android:layout_gravity="top"
             android:elevation="14dp"
+            android:indeterminate="true"
+            android:indeterminateTint="@color/accent_primary"
             android:max="100"
             android:progressTint="@color/accent_primary"
             android:visibility="gone" />

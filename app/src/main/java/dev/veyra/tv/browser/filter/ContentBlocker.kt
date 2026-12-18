@@ -26,6 +26,7 @@ object ContentBlocker : AdBlockingEngine {
     val HARD_BLOCKED_DOMAINS: Set<String> = hashSetOf(
         // Hotstar & JioHotstar Video Ad Delivery & Telemetry
         "videoads.hotstar.com",
+        "hesads.akamaized.net",
         "ads.hotstar.com",
         "campaigns.hotstar.com",
         "events-analytics.hotstar.com",
@@ -74,6 +75,15 @@ object ContentBlocker : AdBlockingEngine {
     // Shared static blocked-response payloads (zero-GC churn)
     private val EMPTY_BYTES = ByteArray(0)
     private val BLOCKED_JS_BYTES = "/* blocked */".toByteArray(Charsets.UTF_8)
+    private val ANTI_ADBLOCK_DEFUSER_JS_BYTES = (
+        "(function(){try{window.canRunAds=true;window.isAdBlockActive=false;window.adblock=false;" +
+        "window.popns=window.popns||{};var n={onDetected:function(){return this;}," +
+        "onNotDetected:function(c){if(typeof c==='function')try{c();}catch(e){}return this;}," +
+        "check:function(){return false;},emitEvent:function(){return this;},setOption:function(){return this;}};" +
+        "if(!window.fuckAdBlock)window.fuckAdBlock=n;if(!window.blockAdBlock)window.blockAdBlock=n;" +
+        "if(!window.FuckAdBlock)window.FuckAdBlock=function(){return n;};" +
+        "if(!window.BlockAdBlock)window.BlockAdBlock=function(){return n;};}catch(e){}})();"
+    ).toByteArray(Charsets.UTF_8)
     private val BLOCKED_JSON_BYTES = "{}".toByteArray(Charsets.UTF_8)
     private val BLOCKED_CSS_BYTES = "/* blocked */".toByteArray(Charsets.UTF_8)
 
@@ -159,6 +169,12 @@ object ContentBlocker : AdBlockingEngine {
             return false
         }
         val lower = url.lowercase()
+        val qIdx = lower.indexOf('?')
+        val pathOnly = if (qIdx >= 0) lower.substring(0, qIdx) else lower
+        // Media segments (.ts) are handled by subresource interception, not the navigation redirect guard.
+        if (pathOnly.endsWith(".ts")) {
+            return false
+        }
 
         // 1. Check known ad redirect / popunder paths & query params
         if (lower.contains("popunder") ||
@@ -172,6 +188,10 @@ object ContentBlocker : AdBlockingEngine {
             lower.contains("/pagead/") ||
             lower.contains("/ads/vmap") ||
             lower.contains("/ads/vast") ||
+            lower.contains("clicktag=") ||
+            lower.contains("zoneid=") ||
+            (lower.contains("track1=") && (lower.contains("pid=") || lower.contains("_pop"))) ||
+            (lower.contains("pid=") && lower.contains("lp=")) ||
             (lower.contains("/cx/") && lower.contains("md=")) ||
             ((host.endsWith(".cfd") || host.endsWith(".cyou") || host.endsWith(".sbs")) &&
                 (lower.contains("md=") || lower.contains("pmf=") || lower.contains("pmr=")))
@@ -194,6 +214,7 @@ object ContentBlocker : AdBlockingEngine {
         isEnabled = BrowserPreferences.isContentBlockerEnabled(context)
         allowlist.clear()
         allowlist.addAll(BrowserPreferences.getAllowlistedHosts(context))
+        allowlist.addAll(BrowserPreferences.getDisabledShieldSites(context))
         engine.initialize(context)
     }
 
@@ -248,7 +269,13 @@ object ContentBlocker : AdBlockingEngine {
 
     override fun isAllowlisted(host: String): Boolean {
         val normalized = normalizeHost(host) ?: return false
-        return isHostInSet(normalized, allowlist) || engine.isAllowlisted(normalized)
+        if (isHostInSet(normalized, allowlist) || engine.isAllowlisted(normalized)) {
+            return true
+        }
+        val registrable = UrlHandler.extractRegistrableDomain(normalized)
+        return registrable.isNotBlank() &&
+            registrable != normalized &&
+            (allowlist.contains(registrable) || engine.isAllowlisted(registrable))
     }
 
     fun normalizeHost(rawHost: String?): String? = UrlHandler.normalizeHost(rawHost)
@@ -507,18 +534,21 @@ object ContentBlocker : AdBlockingEngine {
             return "text/plain"
         }
 
-        if (lowerUrl.endsWith(".js") || lowerUrl.contains("/js/") || lowerUrl.contains("javascript") || lowerUrl.contains("adsbygoogle") || lowerUrl.contains("gpt.js")) {
+        val qIdx = lowerUrl.indexOf('?')
+        val pathOnly = if (qIdx > 0) lowerUrl.substring(0, qIdx) else lowerUrl
+
+        if (pathOnly.endsWith(".js") || lowerUrl.contains("/js/") || lowerUrl.contains("javascript") || lowerUrl.contains("adsbygoogle") || lowerUrl.contains("gpt.js")) {
             return "application/javascript"
         }
 
-        if (lowerUrl.endsWith(".png") || lowerUrl.endsWith(".gif") || lowerUrl.endsWith(".jpg") ||
-            lowerUrl.endsWith(".jpeg") || lowerUrl.endsWith(".webp") || lowerUrl.endsWith(".ico") ||
+        if (pathOnly.endsWith(".png") || pathOnly.endsWith(".gif") || pathOnly.endsWith(".jpg") ||
+            pathOnly.endsWith(".jpeg") || pathOnly.endsWith(".webp") || pathOnly.endsWith(".ico") ||
             lowerUrl.contains("/image") || lowerUrl.contains("/pixel")
         ) {
             return "image/gif"
         }
 
-        if (lowerUrl.endsWith(".css")) {
+        if (pathOnly.endsWith(".css")) {
             return "text/css"
         }
 
@@ -583,7 +613,19 @@ object ContentBlocker : AdBlockingEngine {
 
         val mimeType = getSynthesizedResponseMimeType(url, method)
         return when (mimeType) {
-            "application/javascript" -> createEmptyBytesResponse("application/javascript", BLOCKED_JS_BYTES, requestOrigin)
+            "application/javascript" -> {
+                val isAntiAdblockOrPopScript = lowerUrl.contains("jdadbl") ||
+                    lowerUrl.contains("dnsads") ||
+                    lowerUrl.contains("pop.js") ||
+                    lowerUrl.contains("popunder") ||
+                    lowerUrl.contains("new100") ||
+                    lowerUrl.contains("tag.min.js") ||
+                    lowerUrl.contains("fuckadblock") ||
+                    lowerUrl.contains("blockadblock") ||
+                    lowerUrl.contains("adblock")
+                val bytes = if (isAntiAdblockOrPopScript) ANTI_ADBLOCK_DEFUSER_JS_BYTES else BLOCKED_JS_BYTES
+                createEmptyBytesResponse("application/javascript", bytes, requestOrigin)
+            }
             "text/css" -> createEmptyBytesResponse("text/css", BLOCKED_CSS_BYTES, requestOrigin)
             "application/json" -> createEmptyBytesResponse("application/json", BLOCKED_JSON_BYTES, requestOrigin)
             "image/gif" -> createEmptyImageResponse(requestOrigin)

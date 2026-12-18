@@ -19,6 +19,7 @@ object BrowserPreferences {
     private const val KEY_DESKTOP_MODE = "pref_desktop_mode"
     private const val KEY_CONTENT_BLOCKER_ENABLED = "pref_content_blocker_enabled"
     private const val KEY_ALLOWLISTED_HOSTS = "pref_allowlisted_hosts"
+    private const val KEY_SHIELD_DISABLED_SITES = "pref_shield_disabled_sites"
     private const val KEY_ZOOM_LEVEL = "pref_zoom_level"
     private const val KEY_BOOKMARKS = "pref_bookmarks_json"
     private const val KEY_LAST_VISITED_URL = "pref_last_visited_url"
@@ -70,9 +71,12 @@ object BrowserPreferences {
     }
 
     /**
-     * In-memory bookmark URL cache for O(1) isBookmarked() lookups.
-     * Invalidated whenever bookmarks are written (addBookmark / removeBookmark / saveBookmarks).
+     * In-memory bookmark caches for synchronous reads and O(1) isBookmarked() lookups.
+     * Updated synchronously in saveBookmarks() before background SharedPreferences persistence.
      */
+    @Volatile
+    private var bookmarksCache: List<Bookmark>? = null
+
     @Volatile
     private var bookmarkUrlCache: Set<String>? = null
 
@@ -106,18 +110,52 @@ object BrowserPreferences {
         getPrefs(context).edit().putBoolean("pref_domain_desktop_$h", enabled).apply()
     }
 
-    fun getDomainShieldEnabled(context: Context, host: String?, default: Boolean): Boolean {
-        val h = dev.veyra.tv.browser.navigation.UrlHandler.extractDomain(host)
-        if (h.isBlank()) return default
-        val key = "pref_domain_shield_$h"
+    fun getDisabledShieldSites(context: Context): Set<String> {
         val prefs = getPrefs(context)
-        return if (prefs.contains(key)) prefs.getBoolean(key, default) else default
+        val stored = prefs.getStringSet(KEY_SHIELD_DISABLED_SITES, null)
+        if (stored != null) return stored
+        // One-time compatibility read of legacy pref_domain_shield_<host> = false entries
+        val migrated = HashSet<String>()
+        for ((key, value) in prefs.all) {
+            if (key.startsWith("pref_domain_shield_") && value == false) {
+                val rawHost = key.removePrefix("pref_domain_shield_")
+                val site = dev.veyra.tv.browser.navigation.UrlHandler.extractRegistrableDomain(rawHost)
+                if (site.isNotBlank()) migrated.add(site)
+            }
+        }
+        prefs.edit().putStringSet(KEY_SHIELD_DISABLED_SITES, migrated).apply()
+        return migrated
+    }
+
+    fun isSiteShieldEnabled(context: Context, urlOrHost: String?): Boolean {
+        if (!isContentBlockerEnabled(context)) return false
+        val site = dev.veyra.tv.browser.navigation.UrlHandler.extractRegistrableDomain(urlOrHost)
+        if (site.isBlank()) return true
+        return !getDisabledShieldSites(context).contains(site)
+    }
+
+    fun setSiteShieldEnabled(context: Context, urlOrHost: String?, enabled: Boolean) {
+        val site = dev.veyra.tv.browser.navigation.UrlHandler.extractRegistrableDomain(urlOrHost)
+        if (site.isBlank()) return
+        val current = getDisabledShieldSites(context).toMutableSet()
+        if (enabled) {
+            current.remove(site)
+        } else {
+            current.add(site)
+        }
+        getPrefs(context).edit()
+            .putStringSet(KEY_SHIELD_DISABLED_SITES, current)
+            .apply()
+    }
+
+    fun getDomainShieldEnabled(context: Context, host: String?, default: Boolean): Boolean {
+        val site = dev.veyra.tv.browser.navigation.UrlHandler.extractRegistrableDomain(host)
+        if (site.isBlank()) return default
+        return if (getDisabledShieldSites(context).contains(site)) false else default
     }
 
     fun setDomainShieldEnabled(context: Context, host: String?, enabled: Boolean) {
-        val h = dev.veyra.tv.browser.navigation.UrlHandler.extractDomain(host)
-        if (h.isBlank()) return
-        getPrefs(context).edit().putBoolean("pref_domain_shield_$h", enabled).apply()
+        setSiteShieldEnabled(context, host, enabled)
     }
 
     fun isContentBlockerEnabled(context: Context): Boolean {
@@ -179,9 +217,13 @@ object BrowserPreferences {
     // --- Bookmarks Management ---
 
     fun getBookmarks(context: Context): List<Bookmark> {
+        bookmarksCache?.let { return it }
         val raw = getPrefs(context).getString(KEY_BOOKMARKS, null)
         if (raw.isNullOrBlank()) {
-            return emptyList()
+            val empty = emptyList<Bookmark>()
+            bookmarksCache = empty
+            bookmarkUrlCache = emptySet()
+            return empty
         }
         val list = mutableListOf<Bookmark>()
         try {
@@ -200,12 +242,16 @@ object BrowserPreferences {
                 }
             }
         } catch (_: Exception) {}
-        return list
+        val snapshot = list.toList()
+        bookmarksCache = snapshot
+        bookmarkUrlCache = snapshot.map { it.url.trim().lowercase() }.toHashSet()
+        return snapshot
     }
 
     fun saveBookmarks(context: Context, bookmarks: List<Bookmark>) {
-        bookmarkUrlCache = null // Invalidate URL cache on any write
         val snapshot = bookmarks.toList()
+        bookmarksCache = snapshot
+        bookmarkUrlCache = snapshot.map { it.url.trim().lowercase() }.toHashSet()
         val appCtx = context.applicationContext
         ioExecutor.execute {
             val array = JSONArray()
