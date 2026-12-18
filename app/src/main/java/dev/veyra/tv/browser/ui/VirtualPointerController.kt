@@ -195,6 +195,20 @@ class VirtualPointerController(
         return isPointerModeActive
     }
 
+    /**
+     * Returns the cursor tip's current CSS pixel coordinates inside [targetView],
+     * or null if the view is not visible or laid out.
+     */
+    fun getTipCssCoordinates(targetView: View): Pair<Float, Float>? {
+        if (!targetView.isShown || targetView.width <= 0 || targetView.height <= 0) return null
+        val loc = IntArray(2)
+        targetView.getLocationOnScreen(loc)
+        val localX = (cursorX + tipOffsetX - loc[0]).coerceIn(0f, targetView.width.toFloat())
+        val localY = (cursorY + tipOffsetY - loc[1]).coerceIn(0f, targetView.height.toFloat())
+        val d = density.takeIf { it > 0f } ?: 1f
+        return (localX / d) to (localY / d)
+    }
+
     fun setPointerMode(active: Boolean) {
         isPointerModeActive = active
         if (active) {

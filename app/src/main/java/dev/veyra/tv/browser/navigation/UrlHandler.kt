@@ -132,6 +132,197 @@ object UrlHandler {
         "com.mx", "co.kr", "com.cn", "com.tw", "com.hk", "com.tr", "co.id"
     )
 
+    private val TRACKING_PARAM_NAMES: Set<String> = hashSetOf(
+        "fbclid", "gclid", "yclid", "mc_cid", "mc_eid", "igshid", "ref_src"
+    )
+
+    private val SI_SHARE_DOMAINS: Set<String> = hashSetOf(
+        "youtube.com", "youtu.be", "open.spotify.com"
+    )
+
+    private val AUTH_PATH_MARKERS = arrayOf("/oauth", "/signin", "/login", "/auth")
+
+    /**
+     * Removes common marketing/tracking query parameters (`utm_*`, `fbclid`, `gclid`, `yclid`,
+     * `mc_cid`, `mc_eid`, `igshid`, `ref_src`, and `si` on known share hosts) while preserving
+     * fragments, encoded values, auth/OAuth URLs, and all functional query parameters.
+     * Fast-paths with zero allocations when no query string or tracking parameter is present.
+     */
+    fun stripTrackingParams(url: String): String {
+        val qIdx = url.indexOf('?')
+        if (qIdx == -1) return url
+        val lower = url.lowercase()
+        if (!lower.startsWith("https://") && !lower.startsWith("http://")) return url
+
+        val hashIdx = url.indexOf('#', qIdx + 1)
+        val queryEnd = if (hashIdx != -1) hashIdx else url.length
+        if (qIdx + 1 >= queryEnd) return url
+
+        val basePart = url.substring(0, qIdx)
+        val lowerBase = basePart.lowercase()
+        val host = extractHostFromUrl(basePart) ?: ""
+        if (host == "accounts.google.com" || host.endsWith(".accounts.google.com")) {
+            return url
+        }
+        val schemeIdx = lowerBase.indexOf("://")
+        val pathStart = if (schemeIdx != -1) lowerBase.indexOf('/', schemeIdx + 3) else -1
+        if (pathStart != -1) {
+            val lowerPath = lowerBase.substring(pathStart)
+            for (marker in AUTH_PATH_MARKERS) {
+                if (lowerPath.contains(marker)) return url
+            }
+        }
+
+        val stripSi = host == "open.spotify.com" ||
+            SI_SHARE_DOMAINS.contains(extractRegistrableDomain(host))
+
+        val query = url.substring(qIdx + 1, queryEnd)
+        val fragment = if (hashIdx != -1) url.substring(hashIdx) else ""
+        var sb: StringBuilder? = null
+        var partStart = 0
+        var keptAny = false
+
+        while (partStart <= query.length) {
+            val ampIdx = query.indexOf('&', partStart)
+            val partEnd = if (ampIdx != -1) ampIdx else query.length
+            val part = query.substring(partStart, partEnd)
+            val eqIdx = part.indexOf('=')
+            val keyLower = (if (eqIdx != -1) part.substring(0, eqIdx) else part).lowercase()
+
+            val isTracking = part.isNotEmpty() && (
+                keyLower.startsWith("utm_") ||
+                    TRACKING_PARAM_NAMES.contains(keyLower) ||
+                    (stripSi && keyLower == "si")
+                )
+
+            if (isTracking) {
+                if (sb == null) {
+                    sb = StringBuilder(url.length)
+                    sb.append(basePart)
+                    val prefix = query.substring(0, partStart).trimEnd('&')
+                    if (prefix.isNotEmpty()) {
+                        sb.append('?').append(prefix)
+                        keptAny = true
+                    }
+                }
+            } else if (sb != null && part.isNotEmpty()) {
+                sb.append(if (keptAny) '&' else '?').append(part)
+                keptAny = true
+            }
+
+            if (ampIdx == -1) break
+            partStart = ampIdx + 1
+        }
+
+        return if (sb != null) {
+            sb.append(fragment).toString()
+        } else {
+            url
+        }
+    }
+
+    /**
+     * Returns true if [url] is an HTTP main-frame URL eligible for HTTPS-First upgrade.
+     * Excludes localhost, .local, loopback/private/link-local IPs, IPv6 loopback,
+     * explicit non-80 ports, and hosts already recorded in [httpFallbackHosts].
+     */
+    fun shouldUpgradeToHttps(url: String?, httpFallbackHosts: Set<String> = emptySet()): Boolean {
+        if (url.isNullOrBlank()) return false
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("http://", ignoreCase = true)) return false
+
+        val afterScheme = trimmed.substring(7)
+        val authorityEnd = afterScheme.indexOfAny(charArrayOf('/', '?', '#')).let {
+            if (it == -1) afterScheme.length else it
+        }
+        val authority = afterScheme.substring(0, authorityEnd)
+        if (authority.isEmpty()) return false
+        val hostPort = authority.substringAfterLast('@')
+
+        // Check IPv6 bracketed literal (e.g. [::1] or [::1]:8080)
+        if (hostPort.startsWith("[")) {
+            val closeBracket = hostPort.indexOf(']')
+            if (closeBracket == -1) return false
+            val ipv6Host = hostPort.substring(0, closeBracket + 1).lowercase()
+            val afterBracket = hostPort.substring(closeBracket + 1)
+            if (afterBracket.isNotEmpty() && afterBracket != ":80") return false
+            if (ipv6Host == "[::1]" || ipv6Host == "[::]" || ipv6Host.startsWith("[fe80:") ||
+                ipv6Host.startsWith("[fc") || ipv6Host.startsWith("[fd")
+            ) {
+                return false
+            }
+            return !httpFallbackHosts.contains(ipv6Host)
+        }
+
+        val colonIdx = hostPort.lastIndexOf(':')
+        val rawHost = if (colonIdx != -1) {
+            val portStr = hostPort.substring(colonIdx + 1)
+            if (portStr.isNotEmpty() && portStr != "80") return false
+            hostPort.substring(0, colonIdx)
+        } else {
+            hostPort
+        }
+
+        val host = rawHost.trim().lowercase().trimEnd('.')
+        if (host.isEmpty() || host.contains(' ')) return false
+        if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false
+        if (isPrivateOrLoopbackIpv4(host)) return false
+        if (httpFallbackHosts.any { it.equals(host, ignoreCase = true) }) return false
+        return true
+    }
+
+    /**
+     * Upgrades an eligible `http://` URL to `https://`, preserving path, query, and fragment.
+     * Strips redundant explicit `:80` port when upgrading.
+     */
+    fun upgradeToHttpsIfNeeded(url: String, httpFallbackHosts: Set<String> = emptySet()): String {
+        if (!shouldUpgradeToHttps(url, httpFallbackHosts)) return url
+        val trimmed = url.trim()
+        val afterScheme = trimmed.substring(7)
+        val authorityEnd = afterScheme.indexOfAny(charArrayOf('/', '?', '#')).let {
+            if (it == -1) afterScheme.length else it
+        }
+        val authority = afterScheme.substring(0, authorityEnd)
+        val rest = afterScheme.substring(authorityEnd)
+        val cleanedAuthority = if (authority.endsWith(":80")) {
+            authority.substring(0, authority.length - 3)
+        } else {
+            authority
+        }
+        return "https://$cleanedAuthority$rest"
+    }
+
+    /**
+     * Downgrades an `https://` URL back to `http://` for one-time HTTPS-First fallback.
+     */
+    fun downgradeToHttp(url: String): String {
+        val trimmed = url.trim()
+        return if (trimmed.startsWith("https://", ignoreCase = true)) {
+            "http://" + trimmed.substring(8)
+        } else {
+            trimmed
+        }
+    }
+
+    private fun isPrivateOrLoopbackIpv4(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        val octets = IntArray(4)
+        for (i in 0..3) {
+            val v = parts[i].toIntOrNull() ?: return false
+            if (v !in 0..255) return false
+            octets[i] = v
+        }
+        val o0 = octets[0]
+        val o1 = octets[1]
+        return o0 == 127 ||
+            o0 == 10 ||
+            o0 == 0 ||
+            (o0 == 192 && o1 == 168) ||
+            (o0 == 172 && o1 in 16..31) ||
+            (o0 == 169 && o1 == 254)
+    }
+
     /**
      * Extracts and normalizes the domain from a URL or host string, stripping any leading "www.".
      * Returns empty string if blank or invalid.

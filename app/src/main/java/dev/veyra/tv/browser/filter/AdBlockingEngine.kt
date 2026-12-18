@@ -78,4 +78,19 @@ interface AdBlockingEngine {
      * Injects cosmetic element hiding and anti-popup shields into the active WebView.
      */
     fun applyCosmeticRules(view: WebView?, url: String?)
+
+    /**
+     * Returns the number of blocked subresources on the current page (since the last main-frame navigation).
+     */
+    fun getPageBlockedCount(): Int = 0
+
+    /**
+     * Returns recently blocked unique hostnames on the current page, newest first (bounded).
+     */
+    fun getRecentBlockedHosts(): List<String> = emptyList()
+
+    /**
+     * Resets the per-page blocked request counter on main-frame navigation.
+     */
+    fun resetPageBlockedCount() {}
 }

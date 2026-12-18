@@ -34,14 +34,25 @@ class VeyraWebViewController(
     fun updateCurrentUrl(url: String?) {
         if (!url.isNullOrBlank() && url != "about:blank") {
             currentUrl = url
+        SecurityPolicy.activeDocumentUrl = url.takeIf { it != "about:blank" }
         }
     }
     var lastTvEntryUrl: String? = null
         private set
     private var onExitToHomeRequested: (() -> Unit)? = null
+    private var onSponsorBlockVideoChangedCallback: ((String) -> Unit)? = null
+    private var onSponsorBlockSkippedCallback: ((String) -> Unit)? = null
 
     fun setOnExitToHomeRequested(callback: () -> Unit) {
         onExitToHomeRequested = callback
+    }
+
+    fun setSponsorBlockCallbacks(
+        onVideoChanged: (String) -> Unit,
+        onSkipped: (String) -> Unit
+    ) {
+        onSponsorBlockVideoChangedCallback = onVideoChanged
+        onSponsorBlockSkippedCallback = onSkipped
     }
     private var cachedClient: VeyraWebViewClient? = null
     private var cachedChromeClient: VeyraWebChromeClient? = null
@@ -81,6 +92,20 @@ class VeyraWebViewController(
         fun exitToBrowserHome() {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 onExitToHomeRequested?.invoke()
+            }
+        }
+
+        @Keep
+        @JavascriptInterface
+        fun onSponsorBlockVideoChanged(videoId: String) {
+            onSponsorBlockVideoChangedCallback?.invoke(videoId)
+        }
+
+        @Keep
+        @JavascriptInterface
+        fun onSponsorBlockSkipped(category: String) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                onSponsorBlockSkippedCallback?.invoke(category)
             }
         }
     }
@@ -274,17 +299,19 @@ class VeyraWebViewController(
 
 
     fun loadUrl(url: String) {
+        val effectiveUrl = cachedClient?.prepareMainFrameUrl(url, context) ?: url
         val previousUrl = webView?.url ?: currentUrl
-        currentUrl = url
-        if (url.contains("youtube.com/tv")) {
-            lastTvEntryUrl = url
-        } else if (!isAuthOrTrapUrl(url)) {
+        currentUrl = effectiveUrl
+        SecurityPolicy.activeDocumentUrl = effectiveUrl.takeIf { it != "about:blank" }
+        if (effectiveUrl.contains("youtube.com/tv")) {
+            lastTvEntryUrl = effectiveUrl
+        } else if (!isAuthOrTrapUrl(effectiveUrl)) {
             lastTvEntryUrl = null
         }
-        cachedClient?.setCurrentMainUrl(url)
+        cachedClient?.setCurrentMainUrl(effectiveUrl)
         webView?.let { wv ->
             val prevHost = dev.veyra.tv.browser.filter.ContentBlocker.extractHostFromUrl(previousUrl)
-            val nextHost = dev.veyra.tv.browser.filter.ContentBlocker.extractHostFromUrl(url)
+            val nextHost = dev.veyra.tv.browser.filter.ContentBlocker.extractHostFromUrl(effectiveUrl)
             val isCrossSiteSwitch = !prevHost.isNullOrBlank() && !nextHost.isNullOrBlank() && !prevHost.equals(nextHost, ignoreCase = true)
             if (isCrossSiteSwitch) {
                 try {
@@ -309,12 +336,12 @@ class VeyraWebViewController(
                 } catch (_: Throwable) {}
             }
             try { wv.stopLoading() } catch (_: Exception) {}
-            if (url.contains("youtube.com/tv")) {
+            if (effectiveUrl.contains("youtube.com/tv")) {
                 wv.settings.userAgentString = SecurityPolicy.TV_LEANBACK_USER_AGENT
             } else {
                 wv.settings.userAgentString = if (isDesktopMode) SecurityPolicy.DESKTOP_USER_AGENT else null
             }
-            wv.loadUrl(url)
+            wv.loadUrl(effectiveUrl)
         }
     }
 
@@ -429,6 +456,7 @@ class VeyraWebViewController(
      * back-button history stays clean.
      */
     fun resetForHome() {
+        SecurityPolicy.activeDocumentUrl = null
         val wv = webView ?: return
         try {
             wv.evaluateJavascript(
@@ -539,6 +567,7 @@ class VeyraWebViewController(
      * any WebView methods other than removeView and destroy() per Android WebView API contract.
      */
     fun destroyWebView(isDeadProcess: Boolean = false) {
+        SecurityPolicy.activeDocumentUrl = null
         webView?.let { wv ->
             container.removeView(wv)
             if (!isDeadProcess) {

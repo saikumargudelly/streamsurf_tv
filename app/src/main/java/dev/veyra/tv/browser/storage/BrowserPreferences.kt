@@ -17,8 +17,20 @@ object BrowserPreferences {
     private const val PREFS_NAME = "streamsurf_tv_preferences"
     private const val LEGACY_PREFS_NAME = "veyra_tv_preferences"
     private const val KEY_DESKTOP_MODE = "pref_desktop_mode"
+    enum class ShieldLevel {
+        STANDARD,
+        AGGRESSIVE
+    }
+
     private const val KEY_CONTENT_BLOCKER_ENABLED = "pref_content_blocker_enabled"
+    private const val KEY_SHIELD_LEVEL = "pref_shield_level"
+    private const val KEY_HTTPS_FIRST_ENABLED = "pref_https_first_enabled"
+    private const val KEY_SPONSORBLOCK_ENABLED = "pref_sponsorblock_enabled"
+    private const val KEY_CUSTOM_COSMETIC_RULES = "pref_custom_cosmetic_rules_json"
     private const val KEY_ALLOWLISTED_HOSTS = "pref_allowlisted_hosts"
+    const val MAX_CUSTOM_RULES_PER_SITE = 32
+    const val MAX_CUSTOM_RULE_SITES = 50
+    const val MAX_SELECTOR_LENGTH = 240
     private const val KEY_SHIELD_DISABLED_SITES = "pref_shield_disabled_sites"
     private const val KEY_ZOOM_LEVEL = "pref_zoom_level"
     private const val KEY_BOOKMARKS = "pref_bookmarks_json"
@@ -166,6 +178,169 @@ object BrowserPreferences {
         getPrefs(context).edit().putBoolean(KEY_CONTENT_BLOCKER_ENABLED, enabled).apply()
     }
 
+    fun getShieldLevel(context: Context): ShieldLevel {
+        val raw = getPrefs(context).getString(KEY_SHIELD_LEVEL, ShieldLevel.STANDARD.name)
+        return if (raw == ShieldLevel.AGGRESSIVE.name) ShieldLevel.AGGRESSIVE else ShieldLevel.STANDARD
+    }
+
+    fun setShieldLevel(context: Context, level: ShieldLevel) {
+        getPrefs(context).edit().putString(KEY_SHIELD_LEVEL, level.name).apply()
+    }
+
+    fun isHttpsFirstEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_HTTPS_FIRST_ENABLED, true)
+    }
+
+    fun setHttpsFirstEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_HTTPS_FIRST_ENABLED, enabled).apply()
+    }
+
+    fun isSponsorBlockEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_SPONSORBLOCK_ENABLED, false)
+    }
+
+    fun setSponsorBlockEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_SPONSORBLOCK_ENABLED, enabled).apply()
+    }
+
+    // --- Per-Site Custom Cosmetic Rules (TV Element Zapper) ---
+
+    @Volatile
+    private var customCosmeticRulesCache: Map<String, List<String>>? = null
+
+    private val FORBIDDEN_ROOT_SELECTORS = setOf("html", "body", "*", "video", ":root", "head")
+
+    fun sanitizeCssSelector(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_SELECTOR_LENGTH) return null
+        val lower = trimmed.lowercase()
+        if (FORBIDDEN_ROOT_SELECTORS.contains(lower)) return null
+        if (trimmed.contains('{') ||
+            trimmed.contains('}') ||
+            trimmed.contains(';') ||
+            trimmed.contains('\n') ||
+            trimmed.contains('\r') ||
+            trimmed.contains('\u0000') ||
+            lower.contains("</style") ||
+            lower.contains("<script")
+        ) {
+            return null
+        }
+        return trimmed
+    }
+
+    internal fun decodeCustomCosmeticRulesJson(raw: String?): Map<String, List<String>> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val result = LinkedHashMap<String, List<String>>()
+        return try {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext() && result.size < MAX_CUSTOM_RULE_SITES) {
+                val site = dev.veyra.tv.browser.navigation.UrlHandler.extractRegistrableDomain(keys.next())
+                if (site.isBlank()) continue
+                val arr = obj.optJSONArray(site) ?: continue
+                val selectors = LinkedHashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val clean = sanitizeCssSelector(arr.optString(i, "")) ?: continue
+                    selectors.add(clean)
+                    if (selectors.size >= MAX_CUSTOM_RULES_PER_SITE) break
+                }
+                if (selectors.isNotEmpty()) {
+                    result[site] = selectors.toList()
+                }
+            }
+            result
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    internal fun encodeCustomCosmeticRulesJson(map: Map<String, List<String>>): String {
+        val obj = JSONObject()
+        for ((site, selectors) in map) {
+            if (selectors.isEmpty()) continue
+            val arr = JSONArray()
+            for (sel in selectors) {
+                arr.put(sel)
+            }
+            obj.put(site, arr)
+        }
+        return obj.toString()
+    }
+
+    internal fun addCustomRuleToMap(
+        existing: Map<String, List<String>>,
+        urlOrHost: String?,
+        rawSelector: String?
+    ): Pair<Map<String, List<String>>, Boolean> {
+        val site = dev.veyra.tv.browser.navigation.UrlHandler.extractRegistrableDomain(urlOrHost)
+        val selector = sanitizeCssSelector(rawSelector)
+        if (site.isBlank() || selector == null) return existing to false
+
+        val mutable = LinkedHashMap<String, List<String>>(existing.size + 1)
+        mutable.putAll(existing)
+        val siteList = (mutable[site] ?: emptyList()).toMutableList()
+        if (siteList.contains(selector)) return existing to false
+
+        if (siteList.size >= MAX_CUSTOM_RULES_PER_SITE) {
+            siteList.removeAt(0)
+        }
+        siteList.add(selector)
+
+        if (!mutable.containsKey(site) && mutable.size >= MAX_CUSTOM_RULE_SITES) {
+            val oldestKey = mutable.keys.firstOrNull()
+            if (oldestKey != null) mutable.remove(oldestKey)
+        }
+        mutable[site] = siteList.toList()
+        return mutable to true
+    }
+
+    private fun loadAllCustomCosmeticRules(context: Context): Map<String, List<String>> {
+        customCosmeticRulesCache?.let { return it }
+        val decoded = decodeCustomCosmeticRulesJson(
+            getPrefs(context).getString(KEY_CUSTOM_COSMETIC_RULES, null)
+        )
+        customCosmeticRulesCache = decoded
+        return decoded
+    }
+
+    fun getCustomCosmeticRules(context: Context, urlOrHost: String?): List<String> {
+        val site = dev.veyra.tv.browser.navigation.UrlHandler.extractRegistrableDomain(urlOrHost)
+        if (site.isBlank()) return emptyList()
+        return loadAllCustomCosmeticRules(context)[site] ?: emptyList()
+    }
+
+    fun addCustomCosmeticRule(context: Context, urlOrHost: String?, rawSelector: String?): Boolean {
+        val current = loadAllCustomCosmeticRules(context)
+        val (updated, added) = addCustomRuleToMap(current, urlOrHost, rawSelector)
+        if (!added) return false
+        customCosmeticRulesCache = updated
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            getPrefs(appCtx).edit()
+                .putString(KEY_CUSTOM_COSMETIC_RULES, encodeCustomCosmeticRulesJson(updated))
+                .apply()
+        }
+        return true
+    }
+
+    fun clearCustomCosmeticRules(context: Context, urlOrHost: String?) {
+        val site = dev.veyra.tv.browser.navigation.UrlHandler.extractRegistrableDomain(urlOrHost)
+        if (site.isBlank()) return
+        val current = loadAllCustomCosmeticRules(context)
+        if (!current.containsKey(site)) return
+        val updated = LinkedHashMap(current)
+        updated.remove(site)
+        customCosmeticRulesCache = updated
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            getPrefs(appCtx).edit()
+                .putString(KEY_CUSTOM_COSMETIC_RULES, encodeCustomCosmeticRulesJson(updated))
+                .apply()
+        }
+    }
+
     fun getAllowlistedHosts(context: Context): Set<String> {
         return getPrefs(context).getStringSet(KEY_ALLOWLISTED_HOSTS, emptySet()) ?: emptySet()
     }
@@ -265,7 +440,7 @@ object BrowserPreferences {
     fun addBookmark(context: Context, url: String, title: String): Boolean {
         if (url.isBlank() || url == "about:blank") return false
         val current = getBookmarks(context).toMutableList()
-        val cleanUrl = url.trim()
+        val cleanUrl = dev.veyra.tv.browser.navigation.UrlHandler.stripTrackingParams(url.trim())
         val cleanTitle = if (title.isBlank() || title == url) {
             extractHostOrTitle(cleanUrl)
         } else {
@@ -285,7 +460,7 @@ object BrowserPreferences {
     }
 
     fun removeBookmark(context: Context, url: String): Boolean {
-        val cleanUrl = url.trim()
+        val cleanUrl = dev.veyra.tv.browser.navigation.UrlHandler.stripTrackingParams(url.trim())
         val current = getBookmarks(context).toMutableList()
         val removed = current.removeAll { it.url.equals(cleanUrl, ignoreCase = true) }
         if (removed) {
@@ -301,7 +476,7 @@ object BrowserPreferences {
      */
     fun isBookmarked(context: Context, url: String?): Boolean {
         if (url.isNullOrBlank() || url == "about:blank") return false
-        val cleanUrl = url.trim().lowercase()
+        val cleanUrl = dev.veyra.tv.browser.navigation.UrlHandler.stripTrackingParams(url.trim()).lowercase()
         val cache = bookmarkUrlCache ?: getBookmarks(context)
             .map { it.url.trim().lowercase() }
             .toHashSet()
@@ -408,7 +583,7 @@ object BrowserPreferences {
     }
 
     private fun normalizeContinueWatchingUrl(url: String): String {
-        val trimmed = url.trim()
+        val trimmed = dev.veyra.tv.browser.navigation.UrlHandler.stripTrackingParams(url.trim())
         return if (trimmed.length > 1 && trimmed.endsWith("/")) trimmed.dropLast(1) else trimmed
     }
 
@@ -442,7 +617,7 @@ object BrowserPreferences {
         localThumbPath: String? = null
     ) {
         if (url.isBlank() || url == "about:blank" || url.startsWith("data:") || url.startsWith("javascript:")) return
-        val cleanUrl = url.trim()
+        val cleanUrl = dev.veyra.tv.browser.navigation.UrlHandler.stripTrackingParams(url.trim())
         val normalizedUrl = normalizeContinueWatchingUrl(cleanUrl)
         val safeDomain = dev.veyra.tv.browser.navigation.UrlHandler.extractDomain(domain)
         val safeTitle = cleanedTitle.trim().ifBlank { safeDomain.ifBlank { extractHostOrTitle(cleanUrl) } }

@@ -88,5 +88,115 @@ class UrlHandlerTest {
         assertEquals("", UrlHandler.extractRegistrableDomain(""))
         assertEquals("", UrlHandler.extractRegistrableDomain(null))
     }
+
+    @Test
+    fun testStripTrackingParamsRemovesTrackersAndPreservesFunctionalParams() {
+        assertEquals(
+            "https://example.com/article?id=42#section",
+            UrlHandler.stripTrackingParams("https://example.com/article?utm_source=x&id=42&utm_medium=social&fbclid=abc#section")
+        )
+        assertEquals(
+            "https://example.com/page",
+            UrlHandler.stripTrackingParams("https://example.com/page?gclid=1&yclid=2&mc_cid=3&mc_eid=4&igshid=5&ref_src=twsrc")
+        )
+        assertEquals(
+            "https://example.com/page#top",
+            UrlHandler.stripTrackingParams("https://example.com/page?utm_campaign=launch#top")
+        )
+        // Fast-path no-query & no-tracker returns exact input
+        val clean = "https://www.youtube.com/watch?v=abc123&t=45s"
+        assertEquals(clean, UrlHandler.stripTrackingParams(clean))
+        assertEquals("https://example.com/plain", UrlHandler.stripTrackingParams("https://example.com/plain"))
+        // Preserves non-tracking encoded values and uppercase keys stripped case-insensitively
+        assertEquals(
+            "https://example.com/search?q=hello%20world",
+            UrlHandler.stripTrackingParams("https://example.com/search?UTM_TERM=x&q=hello%20world")
+        )
+    }
+
+    @Test
+    fun testStripTrackingParamsRespectsAuthPathsAndSiHostAllowlist() {
+        // Auth / OAuth URLs must NEVER be modified
+        val oauth = "https://example.com/oauth/authorize?code=1&state=2&utm_source=keep&fbclid=keep"
+        assertEquals(oauth, UrlHandler.stripTrackingParams(oauth))
+        val signin = "https://example.com/signin?utm_source=keep&si=keep"
+        assertEquals(signin, UrlHandler.stripTrackingParams(signin))
+        val login = "https://example.com/login?ref_src=keep"
+        assertEquals(login, UrlHandler.stripTrackingParams(login))
+        val auth = "https://example.com/auth/callback?token=xyz&utm_campaign=keep"
+        assertEquals(auth, UrlHandler.stripTrackingParams(auth))
+        val googleAccounts = "https://accounts.google.com/ServiceLogin?continue=https://youtube.com&utm_source=keep"
+        assertEquals(googleAccounts, UrlHandler.stripTrackingParams(googleAccounts))
+
+        // `si` stripped ONLY on youtube.com, youtu.be, open.spotify.com
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            UrlHandler.stripTrackingParams("https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=shareToken123")
+        )
+        assertEquals(
+            "https://youtu.be/dQw4w9WgXcQ?t=10",
+            UrlHandler.stripTrackingParams("https://youtu.be/dQw4w9WgXcQ?si=abc&t=10")
+        )
+        assertEquals(
+            "https://open.spotify.com/track/123",
+            UrlHandler.stripTrackingParams("https://open.spotify.com/track/123?si=xyz")
+        )
+        // `si` MUST be preserved on unrelated hosts (may be a session ID)
+        val otherSi = "https://portal.example.org/view?si=session999&id=7"
+        assertEquals(otherSi, UrlHandler.stripTrackingParams(otherSi))
+    }
+
+    @Test
+    fun testHttpsFirstUpgradeExclusionsAndFallback() {
+        // Eligible public HTTP URLs upgrade cleanly
+        assertTrue(UrlHandler.shouldUpgradeToHttps("http://example.com/news?a=1#top"))
+        assertEquals(
+            "https://example.com/news?a=1#top",
+            UrlHandler.upgradeToHttpsIfNeeded("http://example.com/news?a=1#top")
+        )
+        assertEquals(
+            "https://example.com/path",
+            UrlHandler.upgradeToHttpsIfNeeded("http://example.com:80/path")
+        )
+
+        // Already HTTPS or non-HTTP schemes are untouched
+        assertFalse(UrlHandler.shouldUpgradeToHttps("https://example.com"))
+        assertFalse(UrlHandler.shouldUpgradeToHttps("file:///etc/hosts"))
+        assertFalse(UrlHandler.shouldUpgradeToHttps(null))
+
+        // Localhost, .local, loopback, private LAN, link-local, IPv6 loopback, non-80 ports excluded
+        val excluded = listOf(
+            "http://localhost/admin",
+            "http://localhost:3000",
+            "http://router.local/status",
+            "http://127.0.0.1/test",
+            "http://192.168.1.1/login",
+            "http://10.0.0.5/dashboard",
+            "http://172.16.4.2/app",
+            "http://169.254.1.1/info",
+            "http://[::1]:8080/dev",
+            "http://[::1]/dev",
+            "http://example.com:8080/alt"
+        )
+        for (url in excluded) {
+            assertFalse("Expected $url to be excluded from HTTPS-First upgrade", UrlHandler.shouldUpgradeToHttps(url))
+            assertEquals(url, UrlHandler.upgradeToHttpsIfNeeded(url))
+        }
+
+        // Public IPv4 in 172.32.x.x IS eligible
+        assertTrue(UrlHandler.shouldUpgradeToHttps("http://172.32.1.1/page"))
+
+        // Fallback host suppresses upgrade (prevents redirect loops)
+        val fallbacks = setOf("legacy.example.com")
+        assertFalse(UrlHandler.shouldUpgradeToHttps("http://legacy.example.com/index.html", fallbacks))
+        assertEquals(
+            "http://legacy.example.com/index.html",
+            UrlHandler.upgradeToHttpsIfNeeded("http://legacy.example.com/index.html", fallbacks)
+        )
+        assertEquals(
+            "http://legacy.example.com/index.html",
+            UrlHandler.downgradeToHttp("https://legacy.example.com/index.html")
+        )
+    }
 }
 

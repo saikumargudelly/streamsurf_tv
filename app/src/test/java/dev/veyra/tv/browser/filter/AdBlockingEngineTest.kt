@@ -518,4 +518,107 @@ class AdBlockingEngineTest {
         // Unconditional rule must block even in first-party context
         assertNotNull(filterEngine.shouldInterceptUrl("https://dual.test/x.js", "https://dual.test/home"))
     }
+
+    @Test
+    fun testPageBlockedCounterIncrementsAndResets() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+        filterEngine.resetPageBlockedCount()
+        assertEquals(0, filterEngine.getPageBlockedCount())
+
+        // Allowed URL does not increment counter
+        assertNull(filterEngine.shouldInterceptUrl("https://cdn.example.com/live/playlist.m3u8", "https://example.com"))
+        assertEquals(0, filterEngine.getPageBlockedCount())
+
+        // Blocked ad requests increment counter
+        assertNotNull(filterEngine.shouldInterceptUrl("https://pagead2.googlesyndication.com/pagead/ads", "https://example.com"))
+        assertNotNull(filterEngine.shouldInterceptUrl("https://videoads.hotstar.com/ads/vast.xml", "https://hotstar.com"))
+        assertEquals(2, filterEngine.getPageBlockedCount())
+
+        // Reset clears counter cleanly on main-frame navigation
+        filterEngine.resetPageBlockedCount()
+        assertEquals(0, filterEngine.getPageBlockedCount())
+    }
+
+    @Test
+    fun testShieldLevelThirdPartyCookiePolicy() {
+        assertTrue(dev.veyra.tv.browser.security.SecurityPolicy.shouldAcceptThirdPartyCookies(dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.STANDARD))
+        assertFalse(dev.veyra.tv.browser.security.SecurityPolicy.shouldAcceptThirdPartyCookies(dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.AGGRESSIVE))
+        // Safe no-op when WebView is null (Home WebViews: 0)
+        dev.veyra.tv.browser.security.SecurityPolicy.syncThirdPartyCookiePolicy(
+            null,
+            dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.AGGRESSIVE
+        )
+    }
+
+    @Test
+    fun testProceduralCosmeticSelectorsRejectedAndAnnoyanceCssAllowlisted() {
+        assertFalse(FilterListAdBlockingEngine.isSupportedRuleLine("example.com##div:has-text(Cookies)"))
+        assertFalse(FilterListAdBlockingEngine.isSupportedRuleLine("example.com##div:xpath(//button)"))
+        assertFalse(FilterListAdBlockingEngine.isSupportedRuleLine("example.com##div:style(opacity: 0)"))
+        assertFalse(FilterListAdBlockingEngine.isSupportedRuleLine("example.com##div:matches-css(position: fixed)"))
+
+        val css = engine.getCosmeticCss("https://news.example.org")
+        assertTrue(css.contains("#onetrust-consent-sdk"))
+        assertTrue(css.contains(".fc-consent-root"))
+        assertTrue(css.contains(".smartbanner"))
+
+        engine.allowlistHost("example.org")
+        assertEquals("", engine.getCosmeticCss("https://news.example.org"))
+    }
+
+    @Test
+    fun testRecentBlockedHostsRingBufferUniquenessEvictionAndReset() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+        filterEngine.resetPageBlockedCount()
+        assertTrue(filterEngine.getRecentBlockedHosts().isEmpty())
+
+        // Seed 17 unique blocked hosts to exceed the 15-entry cap
+        for (i in 1..17) {
+            val host = "ad$i.blocked.test"
+            filterEngine.parseRule("||$host^")
+            assertNotNull(filterEngine.shouldInterceptUrl("https://$host/script.js", "https://example.com"))
+        }
+
+        val snapshot = filterEngine.getRecentBlockedHosts()
+        assertEquals(FilterListAdBlockingEngine.MAX_RECENT_BLOCKED_HOSTS, snapshot.size)
+        // Newest first; ad1.blocked.test and ad2.blocked.test evicted
+        assertEquals("ad17.blocked.test", snapshot.first())
+        assertEquals("ad3.blocked.test", snapshot.last())
+        assertFalse(snapshot.contains("ad1.blocked.test"))
+        assertFalse(snapshot.contains("ad2.blocked.test"))
+
+        // Re-blocking an existing host moves it to the front without duplicating
+        assertNotNull(filterEngine.shouldInterceptUrl("https://ad5.blocked.test/pixel.gif", "https://example.com"))
+        val updated = filterEngine.getRecentBlockedHosts()
+        assertEquals(FilterListAdBlockingEngine.MAX_RECENT_BLOCKED_HOSTS, updated.size)
+        assertEquals("ad5.blocked.test", updated.first())
+        assertEquals(1, updated.count { it == "ad5.blocked.test" })
+
+        // Reset clears ring buffer on navigation
+        filterEngine.resetPageBlockedCount()
+        assertTrue(filterEngine.getRecentBlockedHosts().isEmpty())
+    }
+
+    @Test
+    fun testGranularAllowlistDoesNotAffectParentOrSibling() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+        filterEngine.parseRule("||cdn.example-video.test^")
+        filterEngine.parseRule("||ads.example-video.test^")
+
+        // Allowlisting a single subdomain overrides even hard-blocked hosts without allowlisting parent/sibling
+        filterEngine.allowlistHost("cdn.example-video.test")
+        assertTrue(filterEngine.isAllowlisted("cdn.example-video.test"))
+        assertFalse(filterEngine.isAllowlisted("example-video.test"))
+        assertFalse(filterEngine.isAllowlisted("ads.example-video.test"))
+
+        assertNull(filterEngine.shouldInterceptUrl("https://cdn.example-video.test/chunk.js", "https://site.test"))
+        assertNotNull(filterEngine.shouldInterceptUrl("https://ads.example-video.test/ad.js", "https://site.test"))
+
+        // Removing a granular subdomain must NOT remove a separately allowlisted parent domain
+        filterEngine.allowlistHost("example-video.test")
+        filterEngine.removeAllowlistedHost("cdn.example-video.test")
+        assertTrue(filterEngine.isAllowlisted("example-video.test"))
+        filterEngine.removeAllowlistedHost("example-video.test")
+        assertFalse(filterEngine.isAllowlisted("example-video.test"))
+    }
 }

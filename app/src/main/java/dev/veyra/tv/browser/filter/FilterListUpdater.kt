@@ -10,14 +10,16 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lightweight, zero-dependency filter list updater for Android TV.
  *
- * Streams upstream EasyList / AdGuard Mobile / uBO Badware rules line-by-line during
- * background download, stripping comments, unsupported modifiers, and excess rules
- * before atomically writing a compact cache file to app-private storage (`filesDir/filters/`).
- * Uses ETag / If-Modified-Since with a 7-day refresh interval.
+ * Streams upstream EasyList / AdGuard Mobile / uBO Badware / AdGuard Cookie Notices rules
+ * line-by-line during background download, stripping comments, unsupported modifiers, procedural
+ * selectors, and excess rules before atomically writing compact cache files to app-private storage
+ * (`filesDir/filters/`). Uses mirror fallback URLs on DNS/HTTP failures and scopes ETag /
+ * If-Modified-Since validators to the exact URL that issued them.
  */
 object FilterListUpdater {
 
@@ -27,19 +29,44 @@ object FilterListUpdater {
     const val REFRESH_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
     const val DEFAULT_MAX_RAW_BYTES = 6 * 1024 * 1024 // 6 MB raw stream safety cap
 
+    @Volatile
+    var hasPendingRetry: Boolean = false
+        internal set
+
+    private val retryInFlight = AtomicBoolean(false)
+
     data class FilterListSource(
         val id: String,
         val url: String,
+        val fallbackUrls: List<String> = emptyList(),
         val maxRawBytes: Int = DEFAULT_MAX_RAW_BYTES,
         val maxNetworkRules: Int = FilterListAdBlockingEngine.MAX_NETWORK_RULES,
         val maxGlobalCosmetic: Int = FilterListAdBlockingEngine.MAX_GLOBAL_COSMETIC,
-        val maxDomainCosmeticPerHost: Int = FilterListAdBlockingEngine.MAX_DOMAIN_COSMETIC
-    )
+        val maxDomainCosmeticPerHost: Int = FilterListAdBlockingEngine.MAX_DOMAIN_COSMETIC,
+        val cosmeticOnly: Boolean = false
+    ) {
+        fun candidateUrls(preferredUrl: String? = null): List<String> {
+            val defaults = if (fallbackUrls.isEmpty()) listOf(url) else listOf(url) + fallbackUrls
+            if (preferredUrl.isNullOrBlank() || preferredUrl == url || !defaults.contains(preferredUrl)) {
+                return defaults
+            }
+            return buildList(defaults.size) {
+                add(preferredUrl)
+                for (candidate in defaults) {
+                    if (candidate != preferredUrl) add(candidate)
+                }
+            }
+        }
+    }
 
     val DEFAULT_SOURCES: List<FilterListSource> = listOf(
         FilterListSource(
             id = "easylist",
             url = "https://easylist.to/easylist/easylist.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/easylist/easylist@gh-pages/easylist.txt",
+                "https://raw.githubusercontent.com/easylist/easylist/gh-pages/easylist.txt"
+            ),
             maxRawBytes = 6 * 1024 * 1024,
             maxNetworkRules = 18_000,
             maxGlobalCosmetic = 250,
@@ -48,6 +75,10 @@ object FilterListUpdater {
         FilterListSource(
             id = "adguard_mobile",
             url = "https://filters.adtidy.org/extension/ublock/filters/11.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/filters/filter_11_Mobile/filter.txt",
+                "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_11_Mobile/filter.txt"
+            ),
             maxRawBytes = 4 * 1024 * 1024,
             maxNetworkRules = 8_000,
             maxGlobalCosmetic = 100,
@@ -56,19 +87,39 @@ object FilterListUpdater {
         FilterListSource(
             id = "ubo_badware",
             url = "https://ublockorigin.github.io/uAssets/filters/badware.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssets@master/filters/badware.txt",
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt"
+            ),
             maxRawBytes = 2 * 1024 * 1024,
             maxNetworkRules = 4_000,
             maxGlobalCosmetic = 50,
             maxDomainCosmeticPerHost = 20
+        ),
+        FilterListSource(
+            id = "annoyances_cookies",
+            url = "https://filters.adtidy.org/extension/ublock/filters/18_optimized.txt",
+            fallbackUrls = listOf(
+                "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
+                "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/filters/filter_18_Annoyances_Cookies/filter.txt",
+                "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_18_Annoyances_Cookies/filter.txt"
+            ),
+            maxRawBytes = 2 * 1024 * 1024,
+            maxNetworkRules = 0,
+            maxGlobalCosmetic = 150,
+            maxDomainCosmeticPerHost = 30,
+            cosmeticOnly = true
         )
     )
 
     data class FilterMeta(
         val etag: String? = null,
+        val etagUrl: String? = null,
         val lastModified: String? = null,
         val lastCheckedMs: Long = 0L,
         val lastUpdatedMs: Long = 0L,
-        val ruleCount: Int = 0
+        val ruleCount: Int = 0,
+        val lastSuccessfulUrl: String? = null
     )
 
     interface MetaStore {
@@ -111,19 +162,23 @@ object FilterListUpdater {
 
         override fun load(id: String): FilterMeta = FilterMeta(
             etag = prefs.getString("${id}_etag", null),
+            etagUrl = prefs.getString("${id}_etag_url", null),
             lastModified = prefs.getString("${id}_last_mod", null),
             lastCheckedMs = prefs.getLong("${id}_last_checked", 0L),
             lastUpdatedMs = prefs.getLong("${id}_last_updated", 0L),
-            ruleCount = prefs.getInt("${id}_rule_count", 0)
+            ruleCount = prefs.getInt("${id}_rule_count", 0),
+            lastSuccessfulUrl = prefs.getString("${id}_last_url", null)
         )
 
         override fun save(id: String, meta: FilterMeta) {
             prefs.edit()
                 .putString("${id}_etag", meta.etag)
+                .putString("${id}_etag_url", meta.etagUrl)
                 .putString("${id}_last_mod", meta.lastModified)
                 .putLong("${id}_last_checked", meta.lastCheckedMs)
                 .putLong("${id}_last_updated", meta.lastUpdatedMs)
                 .putInt("${id}_rule_count", meta.ruleCount)
+                .putString("${id}_last_url", meta.lastSuccessfulUrl)
                 .apply()
         }
     }
@@ -134,7 +189,7 @@ object FilterListUpdater {
             instanceFollowRedirects = true
             connectTimeout = 8_000
             readTimeout = 20_000
-            setRequestProperty("User-Agent", "StreamSurfTV-Shield/2.0")
+            setRequestProperty("User-Agent", "StreamSurfTV-Shield/3.0")
             if (!etag.isNullOrBlank()) setRequestProperty("If-None-Match", etag)
             if (!lastModified.isNullOrBlank()) setRequestProperty("If-Modified-Since", lastModified)
         }
@@ -178,6 +233,35 @@ object FilterListUpdater {
         return updatedCount
     }
 
+    /**
+     * Performs a single background retry when a previous cold-boot check failed all mirrors.
+     * Guarded by [hasPendingRetry] and [retryInFlight] so normal reconnects incur zero overhead.
+     */
+    fun retryIfPending(
+        context: Context,
+        sources: List<FilterListSource> = DEFAULT_SOURCES,
+        onAnyUpdated: (() -> Unit)? = null
+    ) {
+        if (!hasPendingRetry) return
+        if (!retryInFlight.compareAndSet(false, true)) return
+        val appContext = context.applicationContext
+        Thread({
+            try {
+                refreshIfDue(appContext, sources = sources, onAnyUpdated = onAnyUpdated)
+            } catch (t: Throwable) {
+                logWarn("One-shot filter list retry failed: ${t.message}")
+            } finally {
+                retryInFlight.set(false)
+            }
+        }, "FilterListRetry").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+            start()
+        }
+    }
+
+    private enum class SourceResult { SKIPPED, UPDATED, NOT_MODIFIED, FAILED }
+
     internal fun refreshIfDueInternal(
         cacheDir: File,
         sources: List<FilterListSource>,
@@ -189,20 +273,26 @@ object FilterListUpdater {
             cacheDir.mkdirs()
         }
         var updatedCount = 0
+        var anyFailed = false
         for (source in sources) {
             val targetFile = File(cacheDir, "${source.id}.txt")
             val meta = metaStore.load(source.id)
             val isStale = (nowMs - meta.lastCheckedMs) >= REFRESH_INTERVAL_MS || !targetFile.exists()
             if (!isStale) continue
 
-            val updated = try {
+            val result = try {
                 fetchAndStripSource(source, targetFile, meta, metaStore, fetcher, nowMs)
             } catch (t: Throwable) {
                 logWarn("Failed updating filter list '${source.id}': ${t.message}")
-                false
+                SourceResult.FAILED
             }
-            if (updated) updatedCount++
+            when (result) {
+                SourceResult.UPDATED -> updatedCount++
+                SourceResult.FAILED -> anyFailed = true
+                else -> {}
+            }
         }
+        hasPendingRetry = anyFailed
         return updatedCount
     }
 
@@ -213,55 +303,73 @@ object FilterListUpdater {
         metaStore: MetaStore,
         fetcher: Fetcher,
         nowMs: Long
-    ): Boolean {
-        val resp = fetcher.fetch(source.url, prevMeta.etag, prevMeta.lastModified)
-        try {
-            when (resp.statusCode) {
-                HttpURLConnection.HTTP_NOT_MODIFIED -> {
-                    metaStore.save(source.id, prevMeta.copy(lastCheckedMs = nowMs))
-                    logInfo("Filter list '${source.id}' not modified (304)")
-                    return false
-                }
-                HttpURLConnection.HTTP_OK -> {
-                    val body = resp.bodyStream ?: return false
-                    val tmpFile = File(targetFile.parentFile, "${source.id}.txt.tmp")
-                    val keptCount = streamStripToFile(body, tmpFile, source)
-                    if (keptCount <= 0) {
-                        tmpFile.delete()
-                        logWarn("Rejected empty or invalid filter list '${source.id}'")
-                        return false
-                    }
-                    if (!tmpFile.renameTo(targetFile)) {
-                        // Fallback copy on filesystems where rename over existing fails
-                        tmpFile.copyTo(targetFile, overwrite = true)
-                        tmpFile.delete()
-                    }
-                    metaStore.save(
-                        source.id,
-                        FilterMeta(
-                            etag = resp.etag ?: prevMeta.etag,
-                            lastModified = resp.lastModified ?: prevMeta.lastModified,
-                            lastCheckedMs = nowMs,
-                            lastUpdatedMs = nowMs,
-                            ruleCount = keptCount
-                        )
-                    )
-                    logInfo("Updated '${source.id}': $keptCount compact rules (${targetFile.length()} bytes)")
-                    return true
-                }
-                else -> {
-                    logWarn("HTTP ${resp.statusCode} for filter list '${source.id}'")
-                    return false
-                }
+    ): SourceResult {
+        val preferredUrl = prevMeta.lastSuccessfulUrl ?: prevMeta.etagUrl
+        for (candidateUrl in source.candidateUrls(preferredUrl)) {
+            // Only send conditional validators to the exact URL that originally issued them
+            val matchingOrigin = prevMeta.etagUrl != null && prevMeta.etagUrl == candidateUrl
+            val sendEtag = if (matchingOrigin) prevMeta.etag else null
+            val sendLastMod = if (matchingOrigin) prevMeta.lastModified else null
+
+            val resp = try {
+                fetcher.fetch(candidateUrl, sendEtag, sendLastMod)
+            } catch (t: Throwable) {
+                logWarn("Fetch failed for '${source.id}' at $candidateUrl: ${t.message}")
+                continue
             }
-        } finally {
-            resp.closeAction()
+
+            try {
+                when (resp.statusCode) {
+                    HttpURLConnection.HTTP_NOT_MODIFIED -> {
+                        metaStore.save(
+                            source.id,
+                            prevMeta.copy(lastCheckedMs = nowMs, lastSuccessfulUrl = candidateUrl)
+                        )
+                        logInfo("Filter list '${source.id}' not modified (304) from $candidateUrl")
+                        return SourceResult.NOT_MODIFIED
+                    }
+                    HttpURLConnection.HTTP_OK -> {
+                        val body = resp.bodyStream ?: continue
+                        val tmpFile = File(targetFile.parentFile, "${source.id}.txt.tmp")
+                        val keptCount = streamStripToFile(body, tmpFile, source)
+                        if (keptCount <= 0) {
+                            tmpFile.delete()
+                            logWarn("Rejected empty or invalid filter list '${source.id}' from $candidateUrl")
+                            continue
+                        }
+                        if (!tmpFile.renameTo(targetFile)) {
+                            tmpFile.copyTo(targetFile, overwrite = true)
+                            tmpFile.delete()
+                        }
+                        metaStore.save(
+                            source.id,
+                            FilterMeta(
+                                etag = resp.etag,
+                                etagUrl = if (!resp.etag.isNullOrBlank() || !resp.lastModified.isNullOrBlank()) candidateUrl else null,
+                                lastModified = resp.lastModified,
+                                lastCheckedMs = nowMs,
+                                lastUpdatedMs = nowMs,
+                                ruleCount = keptCount,
+                                lastSuccessfulUrl = candidateUrl
+                            )
+                        )
+                        logInfo("Updated '${source.id}' from $candidateUrl: $keptCount compact rules (${targetFile.length()} bytes)")
+                        return SourceResult.UPDATED
+                    }
+                    else -> {
+                        logWarn("HTTP ${resp.statusCode} for filter list '${source.id}' at $candidateUrl")
+                    }
+                }
+            } finally {
+                resp.closeAction()
+            }
         }
+        return SourceResult.FAILED
     }
 
     /**
-     * Streams a raw filter list line-by-line, strips comments/unsupported modifiers,
-     * enforces raw byte and rule count caps, rejects HTML error pages, and writes only
+     * Streams a raw filter list line-by-line, strips comments/unsupported modifiers/procedural
+     * selectors, enforces raw byte and rule count caps, rejects HTML error pages, and writes only
      * compact supported rules directly to [outFile].
      *
      * Returns the number of kept rules, or 0 if input was empty/invalid HTML.
@@ -325,7 +433,7 @@ object FilterListUpdater {
                             if (!allowed) continue
                         }
                     } else {
-                        if (networkCount >= source.maxNetworkRules) continue
+                        if (source.cosmeticOnly || networkCount >= source.maxNetworkRules) continue
                         networkCount++
                     }
 

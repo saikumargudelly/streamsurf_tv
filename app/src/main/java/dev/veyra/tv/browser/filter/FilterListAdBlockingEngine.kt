@@ -34,9 +34,10 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         private const val ASSET_FILTER_PATH = "filters/easylist_core.txt"
 
         const val MAX_NETWORK_RULES = 30_000
-        const val MAX_GLOBAL_COSMETIC = 400
+        const val MAX_GLOBAL_COSMETIC = 550
         const val MAX_DOMAIN_COSMETIC = 100
         const val MAX_URL_SUBSTRINGS = 2_000
+        const val MAX_RECENT_BLOCKED_HOSTS = 15
         private const val LRU_CACHE_SIZE = 512
 
         // Packed rule bitmask flags (bits 0..20 hold ResourceType.filterOption)
@@ -100,8 +101,32 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
             "/api/stats/atr",
             "/pagead/",
             "/ptracking",
-            "/get_midroll_info"
+            "/get_midroll_info",
+            // Essential TV cookie-banner & app-download annoyance selectors
+            "##.fc-consent-root",
+            "##.qc-cmp2-container",
+            "###onetrust-consent-sdk",
+            "###onetrust-banner-sdk",
+            "###CybotCookiebotDialog",
+            "###cookie-law-info-bar",
+            "##.cc-window",
+            "##.smartbanner",
+            "##[class*=\"app-download-banner\"]",
+            "##[class*=\"download-app-banner\"]"
         )
+
+        private fun hasProceduralCosmeticSyntax(rule: String): Boolean {
+            val lower = rule.lowercase()
+            return rule.contains("#%#") ||
+                rule.contains("#?#") ||
+                rule.contains("##+js") ||
+                rule.contains("#\$#") ||
+                rule.contains("#\$?#") ||
+                lower.contains(":has-text(") ||
+                lower.contains(":xpath(") ||
+                lower.contains(":style(") ||
+                lower.contains(":matches-css(")
+        }
 
         /**
          * Returns true if a trimmed filter line is supported and worth keeping in compact cache files.
@@ -111,9 +136,7 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
             val rule = rawLine.trim()
             if (rule.isEmpty() || rule.startsWith("!") || rule.startsWith("[")) return false
             // Skip procedural/scriptlet cosmetic rules (not executed in pure CSS engine)
-            if (rule.contains("#%#") || rule.contains("#?#") || rule.contains("##+js") ||
-                rule.contains("#\$#") || rule.contains("#\$?#")
-            ) {
+            if (hasProceduralCosmeticSyntax(rule)) {
                 return false
             }
             if (rule.contains("##") || rule.contains("#@#")) {
@@ -342,9 +365,7 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         fun addRule(rawRule: String): Boolean {
             val rule = rawRule.trim()
             if (rule.isEmpty() || rule.startsWith("!") || rule.startsWith("[")) return false
-            if (rule.contains("#%#") || rule.contains("#?#") || rule.contains("##+js") ||
-                rule.contains("#\$#") || rule.contains("#\$?#")
-            ) {
+            if (hasProceduralCosmeticSyntax(rule)) {
                 return false
             }
 
@@ -508,6 +529,42 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         }
     }
     private val requestsBlockedCounter = AtomicInteger(0)
+    private val pageBlockedCounter = AtomicInteger(0)
+    private val recentBlockedHostsLock = Any()
+    private val recentBlockedHosts = LinkedHashSet<String>(MAX_RECENT_BLOCKED_HOSTS + 1)
+
+    override fun getPageBlockedCount(): Int = pageBlockedCounter.get()
+
+    override fun getRecentBlockedHosts(): List<String> {
+        return synchronized(recentBlockedHostsLock) {
+            if (recentBlockedHosts.isEmpty()) emptyList() else recentBlockedHosts.toList().asReversed()
+        }
+    }
+
+    override fun resetPageBlockedCount() {
+        pageBlockedCounter.set(0)
+        synchronized(recentBlockedHostsLock) {
+            recentBlockedHosts.clear()
+        }
+    }
+
+    private fun recordBlockedHost(rawHost: String?, url: String) {
+        val host = ContentBlocker.normalizeHost(rawHost?.takeIf { it.isNotBlank() } ?: ContentBlocker.extractHostFromUrl(url))
+            ?: return
+        synchronized(recentBlockedHostsLock) {
+            recentBlockedHosts.remove(host)
+            recentBlockedHosts.add(host)
+            while (recentBlockedHosts.size > MAX_RECENT_BLOCKED_HOSTS) {
+                val it = recentBlockedHosts.iterator()
+                if (it.hasNext()) {
+                    it.next()
+                    it.remove()
+                } else {
+                    break
+                }
+            }
+        }
+    }
 
     private fun clearCaches() {
         cosmeticCssCache.clear()
@@ -529,9 +586,12 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
     private fun recordBlockedRequest(
         url: String,
         method: String? = "GET",
-        requestOrigin: String? = null
+        requestOrigin: String? = null,
+        requestHost: String? = null
     ): WebResourceResponse {
         val total = requestsBlockedCounter.incrementAndGet()
+        pageBlockedCounter.incrementAndGet()
+        recordBlockedHost(requestHost, url)
         try {
             android.util.Log.i("VeyraCounters", "requests_blocked: $total ($url)")
         } catch (_: Throwable) {}
@@ -582,6 +642,21 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
                 priority = Thread.NORM_PRIORITY - 1
                 start()
             }
+        }
+    }
+
+    fun reloadRulesAsync(context: Context) {
+        val appContext = context.applicationContext
+        Thread({
+            try {
+                reloadAllSources(appContext)
+            } catch (t: Throwable) {
+                logWarn("Background filter reload failed: ${t.message}")
+            }
+        }, "AdBlockRuleReload").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+            start()
         }
     }
 
@@ -693,7 +768,7 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         return when (decision) {
             InterceptDecision.DUMMY_IMA -> ContentBlocker.createDummyImaResponse(requestOrigin)
             InterceptDecision.NOOP_JS -> ContentBlocker.createNoopJsResponse(requestOrigin)
-            InterceptDecision.BLOCK -> recordBlockedRequest(requestUrl, requestMethod, requestOrigin)
+            InterceptDecision.BLOCK -> recordBlockedRequest(requestUrl, requestMethod, requestOrigin, requestHost)
             InterceptDecision.ALLOW -> null
         }
     }
@@ -719,7 +794,7 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         return when (decision) {
             InterceptDecision.DUMMY_IMA -> ContentBlocker.createDummyImaResponse(requestOrigin)
             InterceptDecision.NOOP_JS -> ContentBlocker.createNoopJsResponse(requestOrigin)
-            InterceptDecision.BLOCK -> recordBlockedRequest(url, "GET", requestOrigin)
+            InterceptDecision.BLOCK -> recordBlockedRequest(url, "GET", requestOrigin, requestHost)
             InterceptDecision.ALLOW -> null
         }
     }
@@ -892,8 +967,6 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
     override fun removeAllowlistedHost(host: String, context: Context?) {
         ContentBlocker.normalizeHost(host)?.let {
             allowlist.remove(it)
-            val registrable = UrlHandler.extractRegistrableDomain(it)
-            if (registrable.isNotBlank()) allowlist.remove(registrable)
             clearCaches()
             context?.let { ctx -> BrowserPreferences.removeAllowlistedHost(ctx, it) }
         }
@@ -970,23 +1043,65 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         if (!isEnabled || view == null || url.isNullOrBlank()) return
         if (!isShieldActiveForUrl(url)) return
         val css = getCosmeticCss(url)
-        if (css.isBlank()) return
-        val escapedCss = css.replace("\\", "\\\\").replace("`", "\\`")
+        if (css.isNotBlank()) {
+            val escapedCss = css.replace("\\", "\\\\").replace("`", "\\`")
+            val js = """
+                (function() {
+                    try {
+                        var styleId = 'veyra-adblock-cosmetic';
+                        var existing = document.getElementById(styleId);
+                        if (!existing) {
+                            var style = document.createElement('style');
+                            style.id = styleId;
+                            style.type = 'text/css';
+                            style.appendChild(document.createTextNode(`$escapedCss`));
+                            (document.head || document.documentElement).appendChild(style);
+                        }
+                    } catch(e) {}
+                })();
+            """.trimIndent()
+            view.evaluateJavascript(js, null)
+        }
+        val customSelectors = try {
+            BrowserPreferences.getCustomCosmeticRules(view.context, url)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (customSelectors.isNotEmpty()) {
+            applyCustomCosmeticSelectors(view, customSelectors)
+        }
+    }
+
+    fun applyCustomCosmeticSelectors(view: WebView?, selectors: List<String>) {
+        if (view == null || selectors.isEmpty()) return
+        val safeSelectors = selectors.mapNotNull { BrowserPreferences.sanitizeCssSelector(it) }
+        if (safeSelectors.isEmpty()) return
+        val css = safeSelectors.joinToString(", ") +
+            " { display: none !important; visibility: hidden !important; pointer-events: none !important; }"
+        val escapedCss = css.replace("\\", "\\\\").replace("`", "\\`").replace("\${", "\\\${")
         val js = """
             (function() {
                 try {
-                    var styleId = 'veyra-adblock-cosmetic';
-                    var existing = document.getElementById(styleId);
-                    if (!existing) {
-                        var style = document.createElement('style');
-                        style.id = styleId;
-                        style.type = 'text/css';
-                        style.appendChild(document.createTextNode(`$escapedCss`));
-                        (document.head || document.documentElement).appendChild(style);
+                    var id = 'veyra-zapper-cosmetic';
+                    var s = document.getElementById(id);
+                    if (!s) {
+                        s = document.createElement('style');
+                        s.id = id;
+                        s.type = 'text/css';
+                        (document.head || document.documentElement).appendChild(s);
                     }
+                    s.textContent = `$escapedCss`;
                 } catch(e) {}
             })();
         """.trimIndent()
         view.evaluateJavascript(js, null)
+    }
+
+    fun clearCustomCosmeticStyle(view: WebView?) {
+        if (view == null) return
+        view.evaluateJavascript(
+            "(function(){try{var s=document.getElementById('veyra-zapper-cosmetic');if(s&&s.parentNode)s.parentNode.removeChild(s);}catch(e){}})();",
+            null
+        )
     }
 }

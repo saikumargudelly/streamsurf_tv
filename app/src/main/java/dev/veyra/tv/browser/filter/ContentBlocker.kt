@@ -245,6 +245,14 @@ object ContentBlocker : AdBlockingEngine {
         engine.applyCosmeticRules(view, url)
     }
 
+    override fun getPageBlockedCount(): Int = engine.getPageBlockedCount()
+
+    override fun getRecentBlockedHosts(): List<String> = engine.getRecentBlockedHosts()
+
+    override fun resetPageBlockedCount() {
+        engine.resetPageBlockedCount()
+    }
+
     override fun allowlistHost(host: String, context: Context?) {
         normalizeHost(host)?.let {
             allowlist.add(it)

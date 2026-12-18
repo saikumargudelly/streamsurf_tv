@@ -48,8 +48,46 @@ class VeyraWebViewClient(
     @Volatile
     private var errorInCurrentLoad: Boolean = false
 
+    private val httpFallbackHosts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val pendingHttpsUpgrades = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Applies HTTPS-First upgrade for direct main-frame loads and records intentional navigation
+     * in [RedirectGuard] so scheme transitions are never treated as unsolicited redirects.
+     */
+    fun prepareMainFrameUrl(url: String, context: android.content.Context?): String {
+        val enabled = context?.let {
+            dev.veyra.tv.browser.storage.BrowserPreferences.isHttpsFirstEnabled(it)
+        } ?: true
+        if (!enabled || !UrlHandler.shouldUpgradeToHttps(url, httpFallbackHosts)) {
+            return url
+        }
+        val upgraded = UrlHandler.upgradeToHttpsIfNeeded(url, httpFallbackHosts)
+        val host = ContentBlocker.extractHostFromUrl(upgraded)
+        if (!host.isNullOrBlank()) {
+            pendingHttpsUpgrades.add(host)
+        }
+        RedirectGuard.recordIntentionalLoad(upgraded)
+        return upgraded
+    }
+
+    private fun tryFallbackToHttp(view: WebView?, failingUrl: String?): Boolean {
+        val candidate = failingUrl?.takeIf { it.isNotBlank() } ?: currentMainUrl ?: return false
+        if (!candidate.startsWith("https://", ignoreCase = true)) return false
+        val host = ContentBlocker.extractHostFromUrl(candidate) ?: return false
+        if (!pendingHttpsUpgrades.remove(host)) return false
+        httpFallbackHosts.add(host)
+        val fallbackUrl = UrlHandler.downgradeToHttp(candidate)
+        currentMainUrl = fallbackUrl
+        RedirectGuard.recordIntentionalLoad(fallbackUrl)
+        if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "HTTPS-First fallback to HTTP: $fallbackUrl")
+        view?.post { view.loadUrl(fallbackUrl) }
+        return true
+    }
+
     fun setCurrentMainUrl(url: String?) {
         currentMainUrl = url
+        SecurityPolicy.activeDocumentUrl = url?.takeIf { it != "about:blank" }
         if (url?.contains("youtube.com/tv") == true) {
             isTvSession = true
         } else if (url != null && !isYouTubeOrAuthHost(ContentBlocker.extractHostFromUrl(url))) {
@@ -169,8 +207,28 @@ class VeyraWebViewClient(
 
         // Allow normal HTTPS/HTTP navigation within WebView and sync per-site Shield script immediately
         if (UrlHandler.isAllowedScheme(url)) {
+            val isMainFrame = request == null || request.isForMainFrame
+            val httpsFirstEnabled = view?.context?.let {
+                dev.veyra.tv.browser.storage.BrowserPreferences.isHttpsFirstEnabled(it)
+            } ?: true
+            if (isMainFrame && httpsFirstEnabled && UrlHandler.shouldUpgradeToHttps(url, httpFallbackHosts)) {
+                val upgraded = UrlHandler.upgradeToHttpsIfNeeded(url, httpFallbackHosts)
+                val upgradedHost = ContentBlocker.extractHostFromUrl(upgraded)
+                if (!upgradedHost.isNullOrBlank()) {
+                    pendingHttpsUpgrades.add(upgradedHost)
+                }
+                RedirectGuard.recordIntentionalLoad(upgraded)
+                currentMainUrl = upgraded
+                if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "HTTPS-First upgrade: $url -> $upgraded")
+                view?.post { view.loadUrl(upgraded) }
+                return true
+            }
+
             currentMainUrl = url
-            SecurityPolicy.syncShieldDocumentStartScript(view, ContentBlocker.isShieldActiveForUrl(url))
+            val level = view?.context?.let {
+                dev.veyra.tv.browser.storage.BrowserPreferences.getShieldLevel(it)
+            } ?: dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.STANDARD
+            SecurityPolicy.syncShieldDocumentStartScript(view, ContentBlocker.isShieldActiveForUrl(url), level)
             return false
         }
 
@@ -184,6 +242,10 @@ class VeyraWebViewClient(
         if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "onPageStarted: $url")
         errorInCurrentLoad = false
         currentMainUrl = url
+        if (url != null && url != "about:blank") {
+            ContentBlocker.resetPageBlockedCount()
+            SecurityPolicy.activeDocumentUrl = url
+        }
         if (url?.contains("youtube.com/tv") == true) {
             isTvSession = true
         } else if (url != null && !isYouTubeOrAuthHost(ContentBlocker.extractHostFromUrl(url))) {
@@ -202,7 +264,10 @@ class VeyraWebViewClient(
             view?.settings?.userAgentString = targetUa
         }
         // Keep per-site Shield document-start script synchronized on every main-frame load
-        SecurityPolicy.syncShieldDocumentStartScript(view, ContentBlocker.isShieldActiveForUrl(url))
+        val level = view?.context?.let {
+            dev.veyra.tv.browser.storage.BrowserPreferences.getShieldLevel(it)
+        } ?: dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.STANDARD
+        SecurityPolicy.syncShieldDocumentStartScript(view, ContentBlocker.isShieldActiveForUrl(url), level)
         // injectDesktopEnvironment only when DOCUMENT_START_SCRIPT is unavailable (checked inside).
         injectDesktopEnvironment(view, url)
         // Cosmetic rules are applied once in onPageCommitVisible — not here — to avoid triple injection.
@@ -239,9 +304,19 @@ class VeyraWebViewClient(
                     if (pathPart.endsWith(".m4s", ignoreCase = true) ||
                         pathPart.endsWith(".ts", ignoreCase = true) ||
                         pathPart.endsWith(".mpd", ignoreCase = true) ||
-                        pathPart.endsWith(".m3u8", ignoreCase = true) ||
                         pathPart.endsWith(".aac", ignoreCase = true)
                     ) {
+                        return null
+                    }
+                    if (pathPart.endsWith(".m3u8", ignoreCase = true)) {
+                        if (ContentBlocker.isShieldActiveForUrl(currentMainUrl)) {
+                            val stripped = dev.veyra.tv.browser.filter.HlsAdStripper.maybeStripManifest(
+                                url = url,
+                                request = request,
+                                mainUrl = currentMainUrl
+                            )
+                            if (stripped != null) return stripped
+                        }
                         return null
                     }
                 }
@@ -364,6 +439,9 @@ class VeyraWebViewClient(
         if (!errorInCurrentLoad && url != "about:blank") {
             hasNetworkError = false
             lastFailedUrl = null
+            if (url?.startsWith("https://", ignoreCase = true) == true) {
+                ContentBlocker.extractHostFromUrl(url)?.let { pendingHttpsUpgrades.remove(it) }
+            }
         }
         if (!SecurityPolicy.documentStartScriptsRegistered) {
             if (url?.contains("youtube.com") == true) {
@@ -371,6 +449,11 @@ class VeyraWebViewClient(
             } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
                 view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
             }
+        }
+        if (url?.contains("youtube.com/tv", ignoreCase = true) == true &&
+            view?.context?.let { dev.veyra.tv.browser.storage.BrowserPreferences.isSponsorBlockEnabled(it) } == true
+        ) {
+            view.evaluateJavascript(dev.veyra.tv.browser.filter.SponsorBlockClient.buildYouTubeTvBridgeScript(), null)
         }
         url?.let { onPageFinishedCallback(it) }
     }
@@ -387,6 +470,9 @@ class VeyraWebViewClient(
             val code = error?.errorCode ?: ERROR_UNKNOWN
             val url = request.url?.toString()
             android.util.Log.e("VeyraNav", "onReceivedError ($code): ${error?.description} for $url")
+            if (code != ERROR_HOST_LOOKUP && tryFallbackToHttp(view, url)) {
+                return
+            }
             if (isRecoverableNetworkError(code)) {
                 errorInCurrentLoad = true
                 hasNetworkError = true
@@ -437,7 +523,10 @@ class VeyraWebViewClient(
     private fun injectDesktopEnvironment(view: WebView?, currentUrl: String?) {
         if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
             if (ContentBlocker.isShieldActiveForUrl(currentUrl)) {
-                view?.evaluateJavascript(SecurityPolicy.SHIELD_DOCUMENT_START_SCRIPT.trimIndent(), null)
+                val level = view?.context?.let {
+                    dev.veyra.tv.browser.storage.BrowserPreferences.getShieldLevel(it)
+                } ?: dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.STANDARD
+                view?.evaluateJavascript(SecurityPolicy.buildShieldDocumentStartScript(level), null)
             }
             view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
             if (currentUrl?.contains("youtube.com") == true) {
@@ -462,7 +551,11 @@ class VeyraWebViewClient(
                 isMatchingMainUrl(failingUrl, mainUrl)
 
         if (isMainFrame && error != null) {
-            onSslErrorCallback(failingUrl.ifBlank { mainUrl }, error)
+            val targetUrl = failingUrl.ifBlank { mainUrl }
+            if (tryFallbackToHttp(view, targetUrl)) {
+                return
+            }
+            onSslErrorCallback(targetUrl, error)
         }
     }
 

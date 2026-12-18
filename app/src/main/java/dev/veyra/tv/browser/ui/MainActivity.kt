@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webChromeClient: VeyraWebChromeClient
     private lateinit var webViewClient: VeyraWebViewClient
     private lateinit var pointerController: VirtualPointerController
+    private lateinit var zapperController: ElementZapperController
     private lateinit var networkMonitor: NetworkMonitor
     private var networkBannerAutoHideRunnable: Runnable? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -365,6 +366,12 @@ class MainActivity : AppCompatActivity() {
             updatePointerStatusUI(false)
             restoreNonCursorFocus()
         }
+        zapperController = ElementZapperController(
+            context = this,
+            pointerController = pointerController,
+            onToast = { showHudToast(it) },
+            onPointerStateChanged = { active -> updatePointerStatusUI(active) }
+        )
         updatePointerStatusUI(pointerController.isPointerModeActive)
     }
 
@@ -391,6 +398,25 @@ class MainActivity : AppCompatActivity() {
                 showHomeScreen()
             }
         }
+        controller.setSponsorBlockCallbacks(
+            onVideoChanged = { videoId ->
+                if (BrowserPreferences.isSponsorBlockEnabled(this)) {
+                    dev.veyra.tv.browser.filter.SponsorBlockClient.fetchSegmentsAsync(videoId) { segments ->
+                        val payload = dev.veyra.tv.browser.filter.SponsorBlockClient.toJson(segments)
+                        val safeId = org.json.JSONObject.quote(videoId)
+                        runOnUiThread {
+                            controller.webView?.evaluateJavascript(
+                                "window.__veyraSetSponsorSegments && window.__veyraSetSponsorSegments($safeId, $payload);",
+                                null
+                            )
+                        }
+                    }
+                }
+            },
+            onSkipped = { category ->
+                showHudToast(dev.veyra.tv.browser.filter.SponsorBlockClient.formatSkipToast(category))
+            }
+        )
 
         webChromeClient = VeyraWebChromeClient(
             fullscreenContainer = binding.fullscreenContainer,
@@ -655,6 +681,7 @@ class MainActivity : AppCompatActivity() {
         selectNavPill(binding.btnNavPillHome)
         updateTabsPillLabel()
         pointerOverrideHost = null
+        zapperController.cancel(showMessage = false)
         pointerController.setPointerMode(false)
         updateShieldStatusUI(ContentBlocker.isEnabled)
         updatePointerStatusUI(false)
@@ -893,13 +920,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
         controller.webView?.let { attachContinueWatchingBridge(it) }
-        val resolved = UrlHandler.resolveInput(url)
+        val resolved = UrlHandler.stripTrackingParams(UrlHandler.resolveInput(url))
         val targetHost = UrlHandler.extractHost(resolved)
         dev.veyra.tv.browser.engine.RedirectGuard.recordIntentionalLoad(resolved)
+        val shieldLevel = BrowserPreferences.getShieldLevel(this)
         SecurityPolicy.syncShieldDocumentStartScript(
             controller.webView,
-            ContentBlocker.isShieldActiveForUrl(resolved)
+            ContentBlocker.isShieldActiveForUrl(resolved),
+            shieldLevel
         )
+        SecurityPolicy.syncThirdPartyCookiePolicy(controller.webView, shieldLevel)
         if (!isTvAppUrl(resolved)) {
             val domainDesktop = BrowserPreferences.getDomainDesktopMode(
                 this, targetHost, BrowserPreferences.isDesktopMode(this)
@@ -1010,6 +1040,7 @@ class MainActivity : AppCompatActivity() {
         controller.onPause()
         controller.setRendererActive(false)
         pointerOverrideHost = null
+        zapperController.cancel(showMessage = false)
         pointerController.setPointerMode(false)
         updateShieldStatusUI(ContentBlocker.isEnabled)
         updatePointerStatusUI(false)
@@ -1382,7 +1413,21 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         isDeviceOnline = isOnline
         showNetworkStatusBanner(isOnline)
-        if (!isOnline) return
+        if (!isOnline) {
+            networkMonitor.scheduleOneShotOnlineRetry {
+                dev.veyra.tv.browser.filter.FilterListUpdater.retryIfPending(applicationContext) {
+                    (ContentBlocker.engine as? dev.veyra.tv.browser.filter.FilterListAdBlockingEngine)
+                        ?.reloadRulesAsync(applicationContext)
+                }
+            }
+            return
+        }
+
+        // One-shot retry for any cold-boot DNS/fetch failure in FilterListUpdater
+        dev.veyra.tv.browser.filter.FilterListUpdater.retryIfPending(applicationContext) {
+            (ContentBlocker.engine as? dev.veyra.tv.browser.filter.FilterListAdBlockingEngine)
+                ?.reloadRulesAsync(applicationContext)
+        }
 
         if (binding.browserContainer.visibility == View.VISIBLE) {
             if (webViewClient.hasNetworkError) {
@@ -1529,6 +1574,12 @@ class MainActivity : AppCompatActivity() {
                 event.keyCode == KeyEvent.KEYCODE_BUTTON_A)
         ) {
             dev.veyra.tv.browser.engine.RedirectGuard.recordUserGesture()
+        }
+
+        if (zapperController.isActive && !isEditingText) {
+            if (zapperController.handleKeyEvent(event)) {
+                return true
+            }
         }
 
         if (pointerController.isPointerModeActive && !isEditingText) {
@@ -1838,6 +1889,7 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacksAndMessages(null)
         zoomOverlayRunnable?.let { binding.zoomToastOverlay.removeCallbacks(it) }
         zoomOverlayRunnable = null
+        zapperController.destroy()
         pointerController.destroy()
         controller.destroyWebView()
     }
@@ -1873,11 +1925,14 @@ class MainActivity : AppCompatActivity() {
         val tabCount = BrowserPreferences.getTabs(this).size
         val cacheSize = CacheManager.formatSize(CacheManager.measureTotalCacheBytes(this))
         val siteDomain = UrlHandler.extractRegistrableDomain(currentUrl)
+        val isYouTubeTv = currentUrl.contains("youtube.com/tv", ignoreCase = true)
+        val customRuleCount = if (!isYouTubeTv && siteDomain.isNotBlank()) {
+            BrowserPreferences.getCustomCosmeticRules(this, siteDomain).size
+        } else {
+            0
+        }
 
-        sideDrawerController.showMenu(
-            title = "Browser Menu",
-            subtitle = host.ifBlank { null },
-            items = listOf(
+        val items = mutableListOf<TvSideDrawerController.DrawerItem>(
                 TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_nav_tabs,
                     title = "Open Tabs",
@@ -1921,7 +1976,8 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             ContentBlocker.allowlistHost(siteDomain)
                         }
-                        SecurityPolicy.syncShieldDocumentStartScript(controller.webView, nextEnabled)
+                        val shieldLevel = BrowserPreferences.getShieldLevel(this)
+                        SecurityPolicy.syncShieldDocumentStartScript(controller.webView, nextEnabled, shieldLevel)
                         handle.updateBadge(if (nextEnabled) "ON" else "OFF", nextEnabled)
                         showHudToast(
                             if (nextEnabled) "Shield ON for $siteDomain" else "Shield OFF for $siteDomain"
@@ -1929,6 +1985,70 @@ class MainActivity : AppCompatActivity() {
                         controller.reload()
                     }
                 },
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_ref_shield,
+                    title = "Shield Level",
+                    badge = if (BrowserPreferences.getShieldLevel(this) == BrowserPreferences.ShieldLevel.AGGRESSIVE) "Aggressive" else "Standard",
+                    badgeActive = BrowserPreferences.getShieldLevel(this) == BrowserPreferences.ShieldLevel.AGGRESSIVE,
+                    dismissOnClick = false
+                ) { handle ->
+                    val nextLevel = if (BrowserPreferences.getShieldLevel(this) == BrowserPreferences.ShieldLevel.AGGRESSIVE) {
+                        BrowserPreferences.ShieldLevel.STANDARD
+                    } else {
+                        BrowserPreferences.ShieldLevel.AGGRESSIVE
+                    }
+                    BrowserPreferences.setShieldLevel(this, nextLevel)
+                    SecurityPolicy.syncThirdPartyCookiePolicy(controller.webView, nextLevel)
+                    SecurityPolicy.syncShieldDocumentStartScript(
+                        controller.webView,
+                        ContentBlocker.isShieldActiveForUrl(currentUrl),
+                        nextLevel
+                    )
+                    val isAgg = nextLevel == BrowserPreferences.ShieldLevel.AGGRESSIVE
+                    handle.updateBadge(if (isAgg) "Aggressive" else "Standard", isAgg)
+                    showHudToast(
+                        if (isAgg) "Shield Level: Aggressive (3P cookies blocked)" else "Shield Level: Standard"
+                    )
+                    controller.reload()
+                },
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_ref_shield,
+                    title = "Blocked on this site",
+                    badge = ContentBlocker.getPageBlockedCount().toString(),
+                    badgeActive = ContentBlocker.getPageBlockedCount() > 0,
+                    dismissOnClick = false
+                ) {
+                    showBlockedDomainsInspector(siteDomain, pushToBackStack = true)
+                }
+        )
+
+        if (!isYouTubeTv && ContentBlocker.isShieldActiveForUrl(currentUrl) && siteDomain.isNotBlank()) {
+            items.add(
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_ref_pointer,
+                    title = "Hide Element"
+                ) {
+                    zapperController.start(controller.webView, siteDomain)
+                }
+            )
+        }
+        if (!isYouTubeTv && customRuleCount > 0 && siteDomain.isNotBlank()) {
+            items.add(
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_clear,
+                    title = "Reset Hidden Elements",
+                    badge = customRuleCount.toString(),
+                    isDestructive = true
+                ) {
+                    BrowserPreferences.clearCustomCosmeticRules(this, siteDomain)
+                    (ContentBlocker.engine as? dev.veyra.tv.browser.filter.FilterListAdBlockingEngine)
+                        ?.clearCustomCosmeticStyle(controller.webView)
+                    showHudToast("Restored hidden elements for $siteDomain")
+                }
+            )
+        }
+
+        items.addAll(listOf(
                 TvSideDrawerController.DrawerItem.Stepper(
                     iconRes = R.drawable.ic_nav_zoom_in,
                     title = "Page Zoom",
@@ -1980,6 +2100,71 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         )
+        sideDrawerController.showMenu(
+            title = "Browser Menu",
+            subtitle = host.ifBlank { null },
+            items = items
+        )
+    }
+
+    private fun showBlockedDomainsInspector(siteDomain: String, pushToBackStack: Boolean = true) {
+        val blockedHosts = ContentBlocker.getRecentBlockedHosts()
+        val items = mutableListOf<TvSideDrawerController.DrawerItem>()
+
+        if (blockedHosts.isEmpty()) {
+            items.add(
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_ref_shield,
+                    title = "No blocked domains on this page",
+                    dismissOnClick = false
+                ) {}
+            )
+        } else {
+            items.add(
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_nav_reload,
+                    title = "Reload page to apply changes"
+                ) {
+                    controller.reload()
+                }
+            )
+            val normalizedSite = siteDomain.lowercase()
+            for (host in blockedHosts) {
+                val isSameSiteRoot = normalizedSite.isNotBlank() && host.equals(normalizedSite, ignoreCase = true)
+                val initiallyAllowed = ContentBlocker.isAllowlisted(host)
+                val rowTitle = if (isSameSiteRoot) "$host (site root)" else host
+                items.add(
+                    TvSideDrawerController.DrawerItem.Action(
+                        iconRes = R.drawable.ic_ref_shield,
+                        title = rowTitle,
+                        badge = if (initiallyAllowed) "Allowed" else "Blocked",
+                        badgeActive = initiallyAllowed,
+                        dismissOnClick = false
+                    ) { handle ->
+                        val currentlyAllowed = ContentBlocker.isAllowlisted(host)
+                        if (currentlyAllowed) {
+                            ContentBlocker.removeAllowlistedHost(host, this)
+                            handle.updateBadge("Blocked", false)
+                            showHudToast("Blocked $host")
+                        } else {
+                            ContentBlocker.allowlistHost(host, this)
+                            handle.updateBadge("Allowed", true)
+                            showHudToast(
+                                if (isSameSiteRoot) "Allowed $host (disables Shield on site)"
+                                else "Allowed $host (reload to apply)"
+                            )
+                        }
+                    }
+                )
+            }
+        }
+
+        sideDrawerController.showMenu(
+            title = "Blocked Domains",
+            subtitle = siteDomain.ifBlank { "Current page" },
+            items = items,
+            pushToBackStack = pushToBackStack
+        )
     }
 
     private fun showHomeSettingsDialog() {
@@ -2001,6 +2186,59 @@ class MainActivity : AppCompatActivity() {
                         if (ContentBlocker.isEnabled) "ON" else "OFF",
                         ContentBlocker.isEnabled
                     )
+                },
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_ref_shield,
+                    title = "Shield Level",
+                    badge = if (BrowserPreferences.getShieldLevel(this) == BrowserPreferences.ShieldLevel.AGGRESSIVE) "Aggressive" else "Standard",
+                    badgeActive = BrowserPreferences.getShieldLevel(this) == BrowserPreferences.ShieldLevel.AGGRESSIVE,
+                    dismissOnClick = false
+                ) { handle ->
+                    val nextLevel = if (BrowserPreferences.getShieldLevel(this) == BrowserPreferences.ShieldLevel.AGGRESSIVE) {
+                        BrowserPreferences.ShieldLevel.STANDARD
+                    } else {
+                        BrowserPreferences.ShieldLevel.AGGRESSIVE
+                    }
+                    BrowserPreferences.setShieldLevel(this, nextLevel)
+                    SecurityPolicy.syncThirdPartyCookiePolicy(controller.webView, nextLevel)
+                    SecurityPolicy.syncShieldDocumentStartScript(controller.webView, ContentBlocker.isEnabled, nextLevel)
+                    val isAgg = nextLevel == BrowserPreferences.ShieldLevel.AGGRESSIVE
+                    handle.updateBadge(if (isAgg) "Aggressive" else "Standard", isAgg)
+                    showHudToast(
+                        if (isAgg) "Shield Level: Aggressive" else "Shield Level: Standard"
+                    )
+                },
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_ref_shield,
+                    title = "HTTPS-First",
+                    badge = if (BrowserPreferences.isHttpsFirstEnabled(this)) "ON" else "OFF",
+                    badgeActive = BrowserPreferences.isHttpsFirstEnabled(this),
+                    dismissOnClick = false
+                ) { handle ->
+                    val next = !BrowserPreferences.isHttpsFirstEnabled(this)
+                    BrowserPreferences.setHttpsFirstEnabled(this, next)
+                    handle.updateBadge(if (next) "ON" else "OFF", next)
+                    showHudToast(if (next) "HTTPS-First: ON" else "HTTPS-First: OFF")
+                },
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_ott_youtube,
+                    title = "YouTube SponsorBlock",
+                    badge = if (BrowserPreferences.isSponsorBlockEnabled(this)) "ON" else "OFF",
+                    badgeActive = BrowserPreferences.isSponsorBlockEnabled(this),
+                    dismissOnClick = false
+                ) { handle ->
+                    val next = !BrowserPreferences.isSponsorBlockEnabled(this)
+                    BrowserPreferences.setSponsorBlockEnabled(this, next)
+                    handle.updateBadge(if (next) "ON" else "OFF", next)
+                    showHudToast(
+                        if (next) "YouTube SponsorBlock: ON" else "YouTube SponsorBlock: OFF"
+                    )
+                    if (next && controller.currentUrl?.contains("youtube.com/tv", ignoreCase = true) == true) {
+                        controller.webView?.evaluateJavascript(
+                            dev.veyra.tv.browser.filter.SponsorBlockClient.buildYouTubeTvBridgeScript(),
+                            null
+                        )
+                    }
                 },
                 TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_ref_pointer,
@@ -2230,7 +2468,11 @@ class MainActivity : AppCompatActivity() {
         val enabled = !ContentBlocker.isEnabled
         ContentBlocker.isEnabled = enabled
         BrowserPreferences.setContentBlockerEnabled(this, enabled)
-        SecurityPolicy.syncShieldDocumentStartScript(controller.webView, enabled)
+        SecurityPolicy.syncShieldDocumentStartScript(
+            controller.webView,
+            enabled,
+            BrowserPreferences.getShieldLevel(this)
+        )
         updateShieldStatusUI(enabled)
         val msg = if (enabled) "Ad & Tracker Shield: ACTIVE" else "Ad & Tracker Shield: PAUSED"
         showHudToast(msg)

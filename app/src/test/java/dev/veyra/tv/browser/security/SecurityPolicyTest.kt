@@ -88,9 +88,16 @@ class SecurityPolicyTest {
 
     @Test
     fun testShieldDocumentStartScriptBudgetAndGuards() {
-        val trimmed = SecurityPolicy.SHIELD_DOCUMENT_START_SCRIPT.trimIndent().trim()
-        val byteLen = trimmed.toByteArray(Charsets.UTF_8).size
-        assertTrue("SHIELD_DOCUMENT_START_SCRIPT must be < 3072 bytes (was $byteLen)", byteLen < 3072)
+        val trimmed = SecurityPolicy.buildShieldDocumentStartScript(
+            dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.STANDARD
+        )
+        val aggressive = SecurityPolicy.buildShieldDocumentStartScript(
+            dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.AGGRESSIVE
+        )
+        val stdBytes = trimmed.toByteArray(Charsets.UTF_8).size
+        val aggBytes = aggressive.toByteArray(Charsets.UTF_8).size
+        assertTrue("SHIELD_DOCUMENT_START_SCRIPT (STANDARD) must be < 4096 bytes (was $stdBytes)", stdBytes < 4096)
+        assertTrue("SHIELD_DOCUMENT_START_SCRIPT (AGGRESSIVE) must be < 4096 bytes (was $aggBytes)", aggBytes < 4096)
         assertFalse("Shield script must not use MutationObserver polling", trimmed.contains("MutationObserver"))
         assertTrue(trimmed.contains("w.open"))
         assertTrue(trimmed.contains("HTMLAnchorElement.prototype.click"))
@@ -101,6 +108,55 @@ class SecurityPolicyTest {
         assertTrue(trimmed.contains("blockAdBlock"))
         // Zero-overhead bait dimension check: returns native value > 0 immediately
         assertTrue(trimmed.contains("offsetHeight"))
-        assertTrue(trimmed.contains("if(v>0)return v"))
+        assertTrue(trimmed.contains("v>0?v"))
+        // Shield v3 micro-scriptlets
+        assertTrue(trimmed.contains("ReferenceError"))
+        assertTrue(trimmed.contains("setInterval"))
+        assertTrue(trimmed.contains("setTimeout"))
+        assertTrue(trimmed.contains("w.fetch"))
+        assertTrue(trimmed.contains("XMLHttpRequest"))
+        assertTrue(trimmed.contains("ag=0"))
+        assertTrue(aggressive.contains("ag=1"))
+        // Blind-spot guards: sendBeacon + WebSocket with preserved static constants
+        assertTrue(trimmed.contains("sendBeacon"))
+        assertTrue(trimmed.contains("WebSocket"))
+        assertTrue(trimmed.contains("readyState:3"))
+        assertTrue(trimmed.contains("WS.CONNECTING=0"))
+        assertTrue(trimmed.contains("WS.OPEN=1"))
+        assertTrue(trimmed.contains("WS.CLOSING=2"))
+        assertTrue(trimmed.contains("WS.CLOSED=3"))
+        // Scroll-unlock safeguard + OTT exemption
+        assertTrue(trimmed.contains("overflow"))
+        assertTrue(trimmed.contains("hotstar"))
+        assertTrue(trimmed.contains("youtube"))
+    }
+
+    @Test
+    fun testResolveServiceWorkerDocumentUrlPriority() {
+        assertEquals(
+            "https://referer.example/page",
+            SecurityPolicy.resolveServiceWorkerDocumentUrl(
+                headers = mapOf("Referer" to "https://referer.example/page", "Origin" to "https://origin.example"),
+                fallbackDocUrl = "https://fallback.example"
+            )
+        )
+        assertEquals(
+            "https://origin.example",
+            SecurityPolicy.resolveServiceWorkerDocumentUrl(
+                headers = mapOf("Origin" to "https://origin.example"),
+                fallbackDocUrl = "https://fallback.example"
+            )
+        )
+        assertEquals(
+            "https://fallback.example/watch",
+            SecurityPolicy.resolveServiceWorkerDocumentUrl(
+                headers = emptyMap(),
+                fallbackDocUrl = "https://fallback.example/watch"
+            )
+        )
+    }
+
+    private fun assertEquals(expected: String?, actual: String?) {
+        org.junit.Assert.assertEquals(expected, actual)
     }
 }

@@ -22,6 +22,13 @@ class NetworkMonitor(
 
     private var isRegistered = false
     private var lastEmittedOnline: Boolean? = null
+    private var pendingOnlineCallback: (() -> Unit)? = null
+
+    fun scheduleOneShotOnlineRetry(callback: () -> Unit) {
+        mainHandler.post {
+            pendingOnlineCallback = callback
+        }
+    }
 
     private val offlineDebounceRunnable = Runnable {
         if (!isCurrentlyOnline()) {
@@ -119,6 +126,12 @@ class NetworkMonitor(
     }
 
     private fun emitIfChanged(online: Boolean) {
+        if (online) {
+            pendingOnlineCallback?.let { cb ->
+                pendingOnlineCallback = null
+                cb()
+            }
+        }
         if (lastEmittedOnline == online) return
         lastEmittedOnline = online
         onStateChanged(online)

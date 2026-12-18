@@ -1213,7 +1213,8 @@ object SecurityPolicy {
                 android.util.Log.w("SecurityPolicy", "Failed to register YouTube ad-shield script: ${t.message}")
             }
         }
-        syncShieldDocumentStartScript(webView, ContentBlocker.isEnabled)
+        val shieldLevel = dev.veyra.tv.browser.storage.BrowserPreferences.getShieldLevel(webView.context)
+        syncShieldDocumentStartScript(webView, ContentBlocker.isEnabled, shieldLevel)
 
         // 6b. Service Worker request interception through ContentBlocker
         configureServiceWorkerBlocker()
@@ -1244,11 +1245,10 @@ object SecurityPolicy {
         // 12. Geolocation disabled by default
         settings.setGeolocationEnabled(false)
 
-        // 13. Configure CookieManager for persistent OTT sessions
+        // 13. Configure CookieManager for persistent OTT sessions (3P cookies disabled in AGGRESSIVE Shield mode)
         try {
-            val cookieManager = CookieManager.getInstance()
-            cookieManager.setAcceptCookie(true)
-            cookieManager.setAcceptThirdPartyCookies(webView, true)
+            CookieManager.getInstance().setAcceptCookie(true)
+            syncThirdPartyCookiePolicy(webView, shieldLevel)
         } catch (_: Throwable) {}
     }
 
@@ -1516,10 +1516,34 @@ object SecurityPolicy {
     private var shieldScriptHandler: androidx.webkit.ScriptHandler? = null
     @Volatile private var lastShieldScriptWebViewHash: Int = 0
     @Volatile private var lastShieldScriptEnabled: Boolean? = null
+    @Volatile private var lastShieldScriptLevel: dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel? = null
 
-    fun syncShieldDocumentStartScript(webView: WebView?, enabled: Boolean) {
+    fun shouldAcceptThirdPartyCookies(level: dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel): Boolean {
+        return level != dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.AGGRESSIVE
+    }
+
+    fun syncThirdPartyCookiePolicy(
+        webView: WebView?,
+        level: dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel
+    ) {
+        if (webView == null) return
+        try {
+            CookieManager.getInstance().setAcceptThirdPartyCookies(webView, shouldAcceptThirdPartyCookies(level))
+        } catch (_: Throwable) {}
+    }
+
+    fun syncShieldDocumentStartScript(
+        webView: WebView?,
+        enabled: Boolean,
+        level: dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel =
+            lastShieldScriptLevel ?: dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.STANDARD
+    ) {
         val wvHash = webView?.let { System.identityHashCode(it) } ?: 0
-        if (webView != null && lastShieldScriptWebViewHash == wvHash && lastShieldScriptEnabled == enabled) {
+        if (webView != null &&
+            lastShieldScriptWebViewHash == wvHash &&
+            lastShieldScriptEnabled == enabled &&
+            lastShieldScriptLevel == level
+        ) {
             return
         }
         try {
@@ -1528,12 +1552,13 @@ object SecurityPolicy {
         shieldScriptHandler = null
         lastShieldScriptWebViewHash = wvHash
         lastShieldScriptEnabled = enabled
+        lastShieldScriptLevel = level
         if (!enabled || webView == null) return
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
                 shieldScriptHandler = WebViewCompat.addDocumentStartJavaScript(
                     webView,
-                    SHIELD_DOCUMENT_START_SCRIPT.trimIndent(),
+                    buildShieldDocumentStartScript(level),
                     setOf("*")
                 )
             } catch (t: Throwable) {
@@ -1542,24 +1567,33 @@ object SecurityPolicy {
         }
     }
 
-    const val SHIELD_DOCUMENT_START_SCRIPT = """
-(function(){try{
-if(window.__veyraShieldDefuser)return;window.__veyraShieldDefuser=true;
-var w=window,d=document,mw={closed:false,focus:function(){},blur:function(){},close:function(){this.closed=true},postMessage:function(){},opener:w,location:{href:''}},oO=w.open,ar=/accounts\.google\.|\/signin/i;
-function isE(u){try{var p=new URL(u,location.href);return /^https?:$/.test(p.protocol)&&p.host&&p.host!==location.host}catch(e){return false}}
-w.open=function(u){try{var s=u+'';if(s&&ar.test(s))return oO?oO.apply(this,arguments):mw}catch(e){}return mw};
-var oAC=HTMLAnchorElement.prototype.click;
-HTMLAnchorElement.prototype.click=function(){try{var h=this.getAttribute('href')||'';if((this.target==='_blank'||isE(h))&&!ar.test(h))return}catch(e){}return oAC.apply(this,arguments)};
-var oDE=EventTarget.prototype.dispatchEvent;
-EventTarget.prototype.dispatchEvent=function(ev){try{if(ev&&ev.type==='click'&&this.tagName==='A'&&!ev.isTrusted&&(this.target==='_blank'||isE(this.getAttribute('href')||'')))return false}catch(e){}return oDE.apply(this,arguments)};
-w.canRunAds=true;w.isAdBlockActive=false;w.adblock=false;w.popns=w.popns||{};
-var n={onDetected:function(){return this},onNotDetected:function(c){if(typeof c==='function')try{c()}catch(e){}return this},check:function(){return false},emitEvent:function(){return this},setOption:function(){return this}};
-w.fuckAdBlock=w.fuckAdBlock||n;w.blockAdBlock=w.blockAdBlock||n;w.FuckAdBlock=w.FuckAdBlock||function(){return n};w.BlockAdBlock=w.BlockAdBlock||function(){return n};
-var br=/(^|[\s_-])(ads?box|ad[-_]?banner|ad[-_]?slot|pub_300x250|banner[-_]?ad)([\s_-]|$)/i;
-['offsetHeight','offsetWidth','clientHeight'].forEach(function(k){try{var x=Object.getOwnPropertyDescriptor(HTMLElement.prototype,k);if(!x||!x.get||!x.configurable)return;var g=x.get;Object.defineProperty(HTMLElement.prototype,k,{configurable:true,get:function(){var v=g.call(this);if(v>0)return v;var s=(typeof this.className==='string'?this.className:'')+' '+(this.id||'');return br.test(s)?(k==='offsetWidth'?300:1):0}})}catch(e){}});
-d.addEventListener('click',function(e){try{var t=e.target;if(!t)return;var a=t.closest&&t.closest('a[href]');if(a&&!e.isTrusted&&(a.target==='_blank'||isE(a.getAttribute('href')||''))){e.preventDefault();e.stopImmediatePropagation();return}if(t.tagName==='VIDEO'||t.tagName==='BUTTON'||!d.querySelector('video'))return;var cs=w.getComputedStyle?getComputedStyle(t):null;if(!cs)return;var r=t.getBoundingClientRect();if((cs.position==='fixed'||cs.position==='absolute')&&r.width>(w.innerWidth||1)*.5&&r.height>(w.innerHeight||1)*.5&&(+cs.opacity===0||cs.backgroundColor==='rgba(0, 0, 0, 0)'||cs.backgroundColor==='transparent')&&!t.querySelector('video')){t.style.setProperty('pointer-events','none','important');e.preventDefault();e.stopImmediatePropagation();var u=d.elementFromPoint(e.clientX,e.clientY);if(u&&u!==t&&u.click)u.click()}}catch(x){}},true);
-}catch(e){}})();
-"""
+    fun buildShieldDocumentStartScript(
+        level: dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel =
+            dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.STANDARD
+    ): String {
+        val base = SHIELD_DOCUMENT_START_SCRIPT.trimIndent().trim()
+        return if (level == dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.AGGRESSIVE) {
+            base.replace("/*AG*/0", "1")
+        } else {
+            base.replace("/*AG*/0", "0")
+        }
+    }
+
+    @Volatile
+    var activeDocumentUrl: String? = null
+
+    internal fun resolveServiceWorkerDocumentUrl(
+        headers: Map<String, String>?,
+        fallbackDocUrl: String?
+    ): String? {
+        return dev.veyra.tv.browser.filter.ResourceType.findHeaderIgnoreCase(headers, "Referer")
+            ?.takeIf { it.isNotBlank() }
+            ?: dev.veyra.tv.browser.filter.ResourceType.findHeaderIgnoreCase(headers, "Origin")
+                ?.takeIf { it.isNotBlank() }
+            ?: fallbackDocUrl?.takeIf { it.isNotBlank() }
+    }
+
+    const val SHIELD_DOCUMENT_START_SCRIPT = """(function(){try{var w=window,d=document,L=location,N=navigator,ag=/*AG*/0,nf=()=>{},O=Object.defineProperty,S=String,Q=q=>d.querySelector(q),F=(o,p,x)=>{try{O(o,p,x)}catch(e){}},AL='addEventListener',GS=getComputedStyle,ott=/(^|\.)((youtube|netflix|primevideo|sonyliv|zee5|jiocinema|tv\.apple)\.com|(jio)?hotstar\.(com|in))$/i.test(L.hostname);if(w.__vSD)return;w.__vSD=1;var mw={closed:0,focus:nf,blur:nf,close(){mw.closed=1},postMessage:nf,location:{href:''}},oO=w.open,ar=/accounts\.google\.|\/signin/i,isB=a=>{var h=a.getAttribute('href')||'';try{var p=new URL(h,L.href);return(a.target=='_blank'||/^https?:$/.test(p.protocol)&&p.host!=L.host)&&!ar.test(h)}catch(e){return 0}},adR=/doubleclick|googlesyndication|google-analytics|scorecardresearch|taboola|outbrain|criteo|adnxs|popads|exoclick|conviva|\/pagead|\/ptracking|ad-config|adblock|fundingchoices/i,fp=ag?adR:/pagead|ad-config|adblock|fundingchoices/i;w.open=function(u){return u&&ar.test(S(u))&&oO?oO.apply(this,arguments):mw};var oC=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){return isB(this)?0:oC.apply(this,arguments)};var oE=EventTarget.prototype.dispatchEvent;EventTarget.prototype.dispatchEvent=function(e){return e&&e.type=='click'&&this.tagName=='A'&&!e.isTrusted&&isB(this)?!1:oE.apply(this,arguments)};[['canRunAds',!0],['isAdBlockActive',!1],['adblock',!1],['google_ad_status',1]].map(p=>F(w,p[0],{configurable:1,get:()=>p[1],set:nf}));var n={onDetected:()=>n,onNotDetected:c=>{c&&c();return n},check:()=>!1,emitEvent:nf,setOption:()=>n};w.fuckAdBlock=w.fuckAdBlock||n;w.blockAdBlock=w.blockAdBlock||n;if(!ott){(ag?'_pop,popunder,pu_loaded,exo_pop,popmagic,aclib':'_pop,popunder,exo_pop').split(',').map(k=>F(w,k,{configurable:1,get:()=>{throw new ReferenceError}}));var ti=/adblock|adbdetect|adsbygoogle/i,FE=w.fetch;['setInterval','setTimeout'].map(k=>{var o=w[k];o&&(w[k]=function(f){return ti.test(S(f))?0:o.apply(this,arguments)})});FE&&(w.fetch=function(i){return fp.test(i&&i.url||S(i))?Promise.resolve(new Response('{}',{headers:{'content-type':'application/json'}})):FE.apply(this,arguments)});var X=XMLHttpRequest.prototype,xO=X.open,xS=X.send;X.open=function(m,u){this._v=S(u);return xO.apply(this,arguments)};X.send=function(){if(this._v&&fp.test(this._v)){[['readyState',4],['status',200],['responseText','{}'],['response','{}']].map(p=>O(this,p[0],{value:p[1]}));return this.onload&&this.onload()}return xS.apply(this,arguments)}}var oB=N.sendBeacon&&N.sendBeacon.bind(N);oB&&(N.sendBeacon=(u,t)=>adR.test(S(u))?!0:oB(u,t));var OW=w.WebSocket;if(OW){var WS=function(u,p){var z=S(u);return /^wss?:/i.test(z)&&adR.test(z)?{url:z,readyState:3,send:nf,close:nf,[AL]:nf,removeEventListener:nf}:p?new OW(u,p):new OW(u)};WS.prototype=OW.prototype;WS.CONNECTING=0;WS.OPEN=1;WS.CLOSING=2;WS.CLOSED=3;w.WebSocket=WS}var br=/(^|[\s_-])(ads?box|ad[-_]?(banner|slot)|pub_300x250|banner[-_]?ad)([\s_-]|$)/i,HP=HTMLElement.prototype;['offsetHeight','offsetWidth','clientHeight'].map(k=>{var g=(Object.getOwnPropertyDescriptor(HP,k)||{}).get;g&&F(HP,k,{configurable:1,get(){var v=g.call(this);return v>0?v:br.test(this.className+' '+this.id)?(k[6]=='W'?300:1):0}})});var ul=()=>!ott&&!d.fullscreenElement&&!Q('[role=dialog]:not([aria-hidden=true])')&&Q('[id*=onetrust],.fc-consent-root,.qc-cmp2-container,.cc-window')&&[d.documentElement,d.body].map(e=>e&&GS(e).overflow=='hidden'&&e.style.setProperty('overflow','auto','important'));d[AL]('DOMContentLoaded',ul,{once:1});setTimeout(ul,1200);d[AL]('click',e=>{var t=e.target,a=t&&t.closest&&t.closest('a[href]'),K=()=>{e.preventDefault();e.stopImmediatePropagation()};if(a&&!e.isTrusted&&isB(a))return K();if(!t||/VIDEO|BUTTON/.test(t.tagName)||!Q('video'))return;var c=GS(t),r=t.getBoundingClientRect();if(/fixed|absolute/.test(c.position)&&r.width>w.innerWidth/2&&r.height>w.innerHeight/2&&(!+c.opacity||/0, 0, 0, 0|transparent/.test(c.backgroundColor))&&!t.querySelector('video')){t.style.pointerEvents='none';K();var u=d.elementFromPoint(e.clientX,e.clientY);u&&u!=t&&u.click&&u.click()}},1)}catch(e){}})();"""
 
     @Volatile
     private var serviceWorkerConfigured = false
@@ -1583,14 +1617,23 @@ d.addEventListener('click',function(e){try{var t=e.target;if(!t)return;var a=t.c
             ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(
                 object : ServiceWorkerClientCompat() {
                     override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+                        val url = request.url?.toString() ?: return null
                         val host = request.url?.host?.lowercase() ?: ""
-                        if (host == "googlevideo.com" || host.endsWith(".googlevideo.com") ||
-                            host == "ytimg.com" || host.endsWith(".ytimg.com") ||
+                        if (host == "ytimg.com" || host.endsWith(".ytimg.com") ||
                             host == "ggpht.com" || host.endsWith(".ggpht.com")
                         ) {
                             return null
                         }
-                        return ContentBlocker.shouldIntercept(null, request, null)
+                        if ((host == "googlevideo.com" || host.endsWith(".googlevideo.com")) &&
+                            dev.veyra.tv.browser.filter.FilterListAdBlockingEngine.isMediaOrStreamingResource(url, host, request)
+                        ) {
+                            return null
+                        }
+                        val effectiveDocUrl = resolveServiceWorkerDocumentUrl(
+                            request.requestHeaders,
+                            activeDocumentUrl
+                        )
+                        return ContentBlocker.shouldIntercept(null, request, effectiveDocUrl)
                     }
                 }
             )
