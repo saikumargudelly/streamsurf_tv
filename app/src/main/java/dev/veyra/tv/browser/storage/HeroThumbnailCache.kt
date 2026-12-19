@@ -177,9 +177,21 @@ object HeroThumbnailCache {
                     setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
                 }
                 if (conn.responseCode == HttpURLConnection.HTTP_OK) {
-                    conn.inputStream.use { stream ->
-                        val options = BitmapFactory.Options().apply { inSampleSize = 1 }
-                        val raw = BitmapFactory.decodeStream(stream, null, options)
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                        var inSampleSize = 1
+                        while ((bounds.outWidth / inSampleSize) > MAX_WIDTH * 2 &&
+                            (bounds.outHeight / inSampleSize) > MAX_HEIGHT * 2
+                        ) {
+                            inSampleSize *= 2
+                        }
+                        val options = BitmapFactory.Options().apply {
+                            this.inSampleSize = inSampleSize
+                            this.inPreferredConfig = Bitmap.Config.RGB_565
+                        }
+                        val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                         if (raw != null) {
                             val cleanHiRes = scaleToHighRes(raw)
                             put(appContext, pageUrl, cleanHiRes)
@@ -206,7 +218,7 @@ object HeroThumbnailCache {
         try {
             val targetW = webView.width.coerceAtMost(MAX_WIDTH)
             val targetH = (targetW * webView.height) / webView.width
-            val bitmap = Bitmap.createBitmap(targetW, targetH.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val bitmap = Bitmap.createBitmap(targetW, targetH.coerceAtLeast(1), Bitmap.Config.RGB_565)
             val canvas = Canvas(bitmap)
             canvas.scale(targetW.toFloat() / webView.width, targetH.toFloat() / webView.height)
             webView.draw(canvas)
@@ -219,6 +231,13 @@ object HeroThumbnailCache {
             }
         } catch (_: Throwable) {
             // Ignore capture failures (e.g. destroyed view)
+        }
+    }
+
+    fun evictMemoryCache() {
+        val cache = memoryCache ?: return
+        synchronized(cache) {
+            cache.evictAll()
         }
     }
 

@@ -472,6 +472,41 @@ object ContentBlocker : AdBlockingEngine {
     }
 
     /**
+     * Returns true if a blocked URL is a VAST/VMAP XML video ad-tag endpoint.
+     * Excludes JS/CSS/JSON/image assets (e.g., `ima3.js`) so SDK surrogates stay intact.
+     */
+    fun isVastOrVmapXmlAdUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        val pathOnly = ManifestFetchGuard.stripQueryAndFragment(lower)
+        if (pathOnly.endsWith(".js") ||
+            pathOnly.endsWith(".css") ||
+            pathOnly.endsWith(".json") ||
+            pathOnly.endsWith(".png") ||
+            pathOnly.endsWith(".gif") ||
+            pathOnly.endsWith(".jpg") ||
+            pathOnly.endsWith(".jpeg") ||
+            pathOnly.endsWith(".webp") ||
+            pathOnly.endsWith(".m3u8") ||
+            pathOnly.endsWith(".mpd") ||
+            pathOnly.endsWith(".ts") ||
+            pathOnly.endsWith(".m4s") ||
+            pathOnly.endsWith(".mp4")
+        ) {
+            return false
+        }
+        return pathOnly.endsWith(".xml") ||
+            lower.contains("/vast") ||
+            lower.contains("/vmap") ||
+            lower.contains("vast") ||
+            lower.contains("vmap") ||
+            lower.contains("adtag") ||
+            lower.contains("gampad/ads") ||
+            (lower.contains("pubads") && !pathOnly.endsWith(".html"))
+    }
+
+    fun isVmapUrl(url: String): Boolean = url.lowercase().contains("vmap")
+
+    /**
      * Determines the synthesized HTTP status code for an ad request.
      */
     fun getSynthesizedResponseStatusCode(url: String, method: String? = "GET"): Int {
@@ -483,7 +518,10 @@ object ContentBlocker : AdBlockingEngine {
         if (lowerUrl.contains(".m3u8") || lowerUrl.contains("/master.m3u8") || lowerUrl.contains(".mpd") ||
             lowerUrl.contains(".ts") || lowerUrl.contains(".m4s") || lowerUrl.contains(".mp4") ||
             lowerUrl.contains("hesads.akamaized.net") ||
-            lowerUrl.contains("/vast") || lowerUrl.contains("/vmap") || lowerUrl.contains("vast") || lowerUrl.contains("vmap") ||
+            lowerUrl.contains("/sodar/") ||
+            lowerUrl.contains("/pagead/") ||
+            lowerUrl.contains("/youtubei/v1/player/ad_break") ||
+            isVastOrVmapXmlAdUrl(lowerUrl) ||
             lowerUrl.contains("/settings") || lowerUrl.contains("/config")
         ) {
             return 200
@@ -526,7 +564,7 @@ object ContentBlocker : AdBlockingEngine {
             return "video/mp4"
         }
 
-        if (lowerUrl.contains("/vast") || lowerUrl.contains("/vmap") || lowerUrl.contains("vast") || lowerUrl.contains("vmap") || lowerUrl.endsWith(".xml")) {
+        if (isVastOrVmapXmlAdUrl(lowerUrl)) {
             return "application/xml"
         }
 
@@ -597,9 +635,26 @@ object ContentBlocker : AdBlockingEngine {
         }
 
         // 3. VAST / VMAP XML video ad tags: return clean empty XML with 0 ads
-        if (lowerUrl.contains("/vast") || lowerUrl.contains("/vmap") || lowerUrl.contains("vast") || lowerUrl.contains("vmap") || lowerUrl.endsWith(".xml")) {
-            val xml = if (lowerUrl.contains("vmap")) EMPTY_VMAP_XML else EMPTY_VAST_XML
+        if (isVastOrVmapXmlAdUrl(lowerUrl)) {
+            val xml = if (isVmapUrl(lowerUrl)) EMPTY_VMAP_XML else EMPTY_VAST_XML
             return createEmptyResponse("application/xml", 200, xml, requestOrigin)
+        }
+
+        // 3b. YouTube TV ad_break & sodar / pagead beacons: return immediate 200 OK to avoid 10s videoplayfailed402 stalls
+        if (lowerUrl.contains("/youtubei/v1/player/ad_break")) {
+            return createEmptyBytesResponse("application/json", BLOCKED_JSON_BYTES, requestOrigin)
+        }
+        if (lowerUrl.contains("tpc.googlesyndication.com/sodar")) {
+            return createEmptyBytesResponse("application/javascript", BLOCKED_JS_BYTES, requestOrigin)
+        }
+        if (lowerUrl.contains("/pagead/")) {
+            val qIdx = lowerUrl.indexOf('?')
+            val pathOnly = if (qIdx > 0) lowerUrl.substring(0, qIdx) else lowerUrl
+            return if (pathOnly.endsWith(".js")) {
+                createEmptyBytesResponse("application/javascript", BLOCKED_JS_BYTES, requestOrigin)
+            } else {
+                createEmptyBytesResponse("text/plain", EMPTY_BYTES, requestOrigin)
+            }
         }
 
         // 4. Hotstar / JioHotstar / Conviva blocked endpoints: return 200 {} JSON so fetch().json() resolves immediately

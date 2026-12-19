@@ -97,6 +97,18 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
             "youtube.com##ytd-in-feed-ad-layout-renderer",
             "youtube.com##.ytd-companion-slot-renderer",
             "youtube.com##.ytp-ad-skip-button-container",
+            "youtube.com##.ytp-ad-survey-player-overlay",
+            "youtube.com##.ytp-ad-survey-questions",
+            "youtube.com##.ytp-ad-survey-interstitial",
+            "youtube.com##ytlr-survey-renderer",
+            "youtube.com##ytlr-ad-survey-renderer",
+            "youtube.com##ytlr-in-video-ad-survey-renderer",
+            "youtube.com###movie_player [class*=\"survey\"]",
+            "youtube.com##.html5-video-player [class*=\"survey\"]",
+            "youtube.com##.ytp-ad-player-overlay [class*=\"survey\"]",
+            "youtube.com##ytlr-player-overlay-renderer [class*=\"survey\"]",
+            "youtube.com##ytlr-ad-overlay-renderer [class*=\"survey\"]",
+            "youtube.com##ytd-survey-renderer",
             "/api/stats/ads",
             "/api/stats/atr",
             "/pagead/",
@@ -661,6 +673,30 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
     }
 
     private fun reloadAllSources(context: Context) {
+        val cachedFiles = FilterListUpdater.getCachedRuleFiles(context)
+        val filtersDir = File(context.filesDir, "filters")
+        val assetLength = try {
+            context.assets.openFd(ASSET_FILTER_PATH).use { it.length }
+        } catch (_: Throwable) {
+            try {
+                context.assets.open(ASSET_FILTER_PATH).use { it.available().toLong() }
+            } catch (_: Throwable) {
+                -1L
+            }
+        }
+        val fingerprint = RuleIndexSnapshot.buildFingerprint(
+            essentialRules = ESSENTIAL_RULES,
+            assetLength = assetLength,
+            cachedRuleFiles = cachedFiles
+        )
+        val snapFile = RuleIndexSnapshot.snapshotFile(filtersDir)
+        RuleIndexSnapshot.loadIfValid(snapFile, fingerprint)?.let { loaded ->
+            ruleIndex = loaded
+            clearCaches()
+            logInfo("Loaded ${loaded.totalNetworkRules} network rules from binary snapshot")
+            return
+        }
+
         val builder = RuleIndexBuilder()
         for (rule in ESSENTIAL_RULES) {
             builder.addRule(rule)
@@ -673,7 +709,7 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         } catch (t: Throwable) {
             logWarn("Could not open $ASSET_FILTER_PATH: ${t.message}")
         }
-        for (cachedFile in FilterListUpdater.getCachedRuleFiles(context)) {
+        for (cachedFile in cachedFiles) {
             try {
                 cachedFile.inputStream().use { stream ->
                     totalLines += appendStreamToBuilder(stream, builder)
@@ -682,9 +718,11 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
                 logWarn("Could not read cached filter ${cachedFile.name}: ${t.message}")
             }
         }
-        ruleIndex = builder.build()
+        val compiled = builder.build()
+        ruleIndex = compiled
         clearCaches()
-        logInfo("Compiled ${ruleIndex.totalNetworkRules} network rules from $totalLines lines")
+        val saved = RuleIndexSnapshot.save(snapFile, fingerprint, compiled)
+        logInfo("Compiled ${compiled.totalNetworkRules} network rules from $totalLines lines (snapshotSaved=$saved)")
     }
 
     private fun appendStreamToBuilder(inputStream: InputStream, builder: RuleIndexBuilder): Int {

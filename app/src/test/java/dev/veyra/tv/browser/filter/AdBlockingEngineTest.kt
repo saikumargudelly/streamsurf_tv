@@ -426,11 +426,28 @@ class AdBlockingEngineTest {
         assertTrue(FilterListAdBlockingEngine.isMediaOrStreamingResource(realYtVideoUrl, "rr1---sn-4g5edn6e.googlevideo.com"))
         assertFalse(FilterListAdBlockingEngine.isMediaOrStreamingResource(adYtVideoUrl, "rr1---sn-4g5edn6e.googlevideo.com"))
 
-        // 4. YouTube cosmetic ad-hiding CSS is pre-seeded and active immediately
+        // 4. YouTube cosmetic ad-hiding CSS (including advertiser survey overlays) is pre-seeded and active immediately
         val ytCosmeticCss = engine.getCosmeticCss("https://www.youtube.com/watch?v=test")
         assertTrue(ytCosmeticCss.contains(".ytp-ad-module"))
         assertTrue(ytCosmeticCss.contains(".ytp-ad-player-overlay"))
+        assertTrue(ytCosmeticCss.contains(".ytp-ad-survey-player-overlay"))
+        assertTrue(ytCosmeticCss.contains(".ytp-ad-survey-questions"))
+        assertTrue(ytCosmeticCss.contains(".ytp-ad-survey-interstitial"))
+        assertTrue(ytCosmeticCss.contains("ytlr-survey-renderer"))
+        assertTrue(ytCosmeticCss.contains("ytlr-ad-survey-renderer"))
+        assertTrue(ytCosmeticCss.contains("ytlr-in-video-ad-survey-renderer"))
+        assertTrue(ytCosmeticCss.contains("#movie_player [class*=\"survey\"]"))
+        assertTrue(ytCosmeticCss.contains(".html5-video-player [class*=\"survey\"]"))
+        assertTrue(ytCosmeticCss.contains("ytlr-player-overlay-renderer [class*=\"survey\"]"))
+        assertTrue(ytCosmeticCss.contains("ytlr-ad-overlay-renderer [class*=\"survey\"]"))
+        assertTrue(ytCosmeticCss.contains("ytd-survey-renderer"))
         assertTrue(ytCosmeticCss.contains("display: none !important"))
+
+        // 5. Survey selectors respect per-site Shield OFF allowlist for youtube.com
+        engine.allowlistHost("youtube.com", null)
+        assertEquals("", engine.getCosmeticCss("https://www.youtube.com/tv"))
+        assertEquals("", engine.getCosmeticCss("https://www.youtube.com/watch?v=test"))
+        engine.removeAllowlistedHost("youtube.com", null)
     }
 
     @Test

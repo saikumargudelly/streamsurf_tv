@@ -237,4 +237,38 @@ class ContentBlockerTest {
         // Engine should initialize without error
         assertNull(initError)
     }
+
+    @Test
+    fun testVastAndVmapEmptyXmlSurrogates() {
+        val vastUrls = listOf(
+            "https://pubads.g.doubleclick.net/gampad/ads?sz=640x480&iu=/123/test",
+            "https://ads.example.com/vast.xml?correlator=123",
+            "https://ads.example.com/player/adtag?slot=preroll"
+        )
+        for (url in vastUrls) {
+            assertTrue("Expected VAST/VMAP XML match for $url", ContentBlocker.isVastOrVmapXmlAdUrl(url))
+            assertFalse("Must not misclassify VAST as VMAP for $url", ContentBlocker.isVmapUrl(url))
+            assertEquals(200, ContentBlocker.getSynthesizedResponseStatusCode(url))
+            assertEquals("application/xml", ContentBlocker.getSynthesizedResponseMimeType(url))
+        }
+
+        val vmapUrl = "https://pubads.g.doubleclick.net/gampad/ads?output=vmap&correlator=456"
+        assertTrue(ContentBlocker.isVastOrVmapXmlAdUrl(vmapUrl))
+        assertTrue(ContentBlocker.isVmapUrl(vmapUrl))
+        assertEquals("application/xml", ContentBlocker.getSynthesizedResponseMimeType(vmapUrl))
+        assertTrue(ContentBlocker.EMPTY_VAST_XML.contains("<VAST version=\"3.0\"/>"))
+        assertTrue(ContentBlocker.EMPTY_VMAP_XML.contains("vmap:VMAP"))
+
+        // SDK scripts and non-ad assets must NOT receive XML surrogates
+        assertFalse(ContentBlocker.isVastOrVmapXmlAdUrl("https://imasdk.googleapis.com/js/sdkloader/ima3.js"))
+        assertFalse(ContentBlocker.isVastOrVmapXmlAdUrl("https://cdn.example.com/video/manifest.mpd"))
+        assertFalse(ContentBlocker.isVastOrVmapXmlAdUrl("https://cdn.example.com/subtitles/en.vtt"))
+        assertEquals("application/javascript", ContentBlocker.getSynthesizedResponseMimeType("https://imasdk.googleapis.com/js/sdkloader/ima3.js"))
+
+        // CORS-safe headers present
+        val headers = ContentBlocker.buildResponseHeaders("application/xml", "https://player.example.com")
+        assertEquals("https://player.example.com", headers["Access-Control-Allow-Origin"])
+        assertEquals("true", headers["Access-Control-Allow-Credentials"])
+        assertEquals("application/xml; charset=UTF-8", headers["Content-Type"])
+    }
 }

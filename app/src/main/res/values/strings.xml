@@ -13,4 +13,7 @@
     <string name="bookmark_added">Added to Bookmarks</string>
     <string name="bookmark_removed">Removed from Bookmarks</string>
     <string name="renderer_crashed_message">The webpage rendering process terminated. The page has been reloaded.</string>
+    <string name="error_action_retry">Retry</string>
+    <string name="error_action_home">Back to Home</string>
+    <string name="error_back_online_retrying">Back online — retrying…</string>
 </resources>

@@ -99,6 +99,7 @@ class SecurityPolicyTest {
         assertTrue("SHIELD_DOCUMENT_START_SCRIPT (STANDARD) must be < 4096 bytes (was $stdBytes)", stdBytes < 4096)
         assertTrue("SHIELD_DOCUMENT_START_SCRIPT (AGGRESSIVE) must be < 4096 bytes (was $aggBytes)", aggBytes < 4096)
         assertFalse("Shield script must not use MutationObserver polling", trimmed.contains("MutationObserver"))
+        assertFalse("Aggressive shield script must not use MutationObserver polling", aggressive.contains("MutationObserver"))
         assertTrue(trimmed.contains("w.open"))
         assertTrue(trimmed.contains("HTMLAnchorElement.prototype.click"))
         assertTrue(trimmed.contains("EventTarget.prototype.dispatchEvent"))
@@ -129,6 +130,58 @@ class SecurityPolicyTest {
         assertTrue(trimmed.contains("overflow"))
         assertTrue(trimmed.contains("hotstar"))
         assertTrue(trimmed.contains("youtube"))
+    }
+
+    @Test
+    fun testYouTubeAdShieldStripsSurveysAndPreservesPlaybackMetadata() {
+        val script = SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT
+        val requiredKeys = listOf(
+            "adPlacements",
+            "playerAds",
+            "adSlots",
+            "adBreakParams",
+            "surveyTriggerRenderer",
+            "inVideoAdSurveyRenderer",
+            "surveyRenderer",
+            "multiChoiceQuestionRenderer"
+        )
+        for (key in requiredKeys) {
+            assertTrue("YOUTUBE_AD_SHIELD_SCRIPT must strip $key", script.contains(key))
+        }
+        // Must widen survey regex matching case-insensitively and strip *survey*renderer keys
+        assertTrue(script.contains("/survey.*renderer/i"))
+        assertTrue(script.contains("/adPlacements|playerAds|adSlots|adBreakParams|adBreakHeartbeatParams|adThrottles|playerLegacyDesktopWatchAdsRenderer|adConfig|survey/i"))
+        // Must skip walking core video playback metadata
+        assertTrue(script.contains("streamingData"))
+        assertTrue(script.contains("videoDetails"))
+        assertTrue(script.contains("cleanPlayerDataWithFlag(data)"))
+        assertTrue(script.contains("stripNestedSurveys"))
+        // Must hook all InnerTube ad/player endpoints and initial globals
+        assertTrue(script.contains("/youtubei/v1/player"))
+        assertTrue(script.contains("/youtubei/v1/next"))
+        assertTrue(script.contains("/youtubei/v1/ad_break"))
+        assertTrue(script.contains("xhr.responseType === 'json'"))
+        assertTrue(script.contains("ytInitialPlayerResponse"))
+        assertTrue(script.contains("ytInitialData"))
+        // YouTube TV survey skip fallback must stay scoped to /tv and preserve focus
+        assertTrue(script.contains("location.pathname.indexOf('/tv') === 0"))
+        assertTrue(script.contains("ytlr-survey-renderer"))
+        assertTrue(script.contains("ytlr-ad-survey-renderer"))
+        assertTrue(script.contains("ytlr-in-video-ad-survey-renderer"))
+        assertTrue(script.contains("ytlr-skip-ad-button"))
+        assertTrue(script.contains("[aria-label*=\"Skip\" i]"))
+        assertTrue(script.contains("/^skip/i"))
+        assertTrue(script.contains("prevFocus.focus"))
+        // Zero-blip mute + 16x fallback (4x catch) + saved audio restore + SponsorBlock guard
+        assertTrue(script.contains("__veyraSavedAudio"))
+        assertTrue(script.contains("video.playbackRate = 16"))
+        assertTrue(script.contains("video.playbackRate = 4"))
+        assertTrue(script.contains("__veyra_sb_skip_until"))
+        assertTrue(script.contains("savedAudio.playbackRate"))
+        assertTrue(script.contains("savedAudio.volume"))
+        assertTrue(script.contains("savedAudio.muted"))
+        val sbScript = dev.veyra.tv.browser.filter.SponsorBlockClient.buildYouTubeTvBridgeScript()
+        assertTrue(sbScript.contains("__veyra_sb_skip_until"))
     }
 
     @Test

@@ -250,6 +250,7 @@ object SponsorBlockClient {
                   if (targetEnd <= seg.start + 0.25) continue;
                   if (t >= seg.start && t < targetEnd - 0.1) {
                     skipped[key] = true;
+                    window.__veyra_sb_skip_until = Date.now() + 1500;
                     v.currentTime = targetEnd;
                     if (window.VeyraBridge && window.VeyraBridge.onSponsorBlockSkipped) {
                       window.VeyraBridge.onSponsorBlockSkipped(seg.category || 'sponsor');

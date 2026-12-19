@@ -5,12 +5,12 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9%2B-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Min SDK](https://img.shields.io/badge/Min%20SDK-25%20(Android%207.1%2B)-3DDC84?logo=android&logoColor=white)](https://github.com/saikumargudelly/streamsurf_tv)
 [![Zero GMS](https://img.shields.io/badge/Google%20Play%20Services-None-00C853)](docs/adr/001-zero-gms-and-r8-full-mode.md)
-[![APK Size](https://img.shields.io/badge/R8%20Release%20APK-~1.7%20MB-1E88E5)](https://github.com/saikumargudelly/streamsurf_tv/releases/latest)
+[![APK Size](https://img.shields.io/badge/R8%20Release%20APK-1.92%20MB%20(1.84%20MiB)-1E88E5)](https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v0.3.2)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
 <p align="center">
-  <a href="https://streamsurftv.github.io/"><strong>streamsurftv.github.io</strong></a> •
-  <a href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk"><strong>Download Latest APK (v0.3.0)</strong></a> •
+  <a href="https://streamsurftv.io/"><strong>streamsurftv.io</strong></a> •
+  <a href="https://github.com/saikumargudelly/streamsurf_tv/releases/download/v0.3.2/StreamSurf-TV-v0.3.2.apk"><strong>Download Latest APK (v0.3.2)</strong></a> •
   <a href="CHANGELOG.md"><strong>Changelog</strong></a>
 </p>
 
@@ -27,9 +27,9 @@ Budget Android TVs, Google TV dongles, and Fire TV sticks (1–2 GB RAM) punish 
 **StreamSurf TV** (`dev.veyra.tv.browser`) solves this with strict hardware-first engineering:
 
 - **Zero Google Play Services (GMS):** No Firebase, Crashlytics, or Play Core dependencies—runs cleanly on Fire OS 6+ and AOSP TV boxes.
-- **~1.7 MB R8 APK:** Pure Kotlin and native Android Views (no Compose, blur, or Lottie overhead).
-- **~94.8 MB Host Total PSS:** Uses a single active browser engine that drops to low priority on Home and automatically frees memory after 75 seconds idle.
-- **Lazy-Loaded UI:** Heavy overlays (Side-Drawer, Search Modal, History, Tabs) inflate only when opened.
+- **1.84 MiB / 1.92 MB R8 APK:** Pure Kotlin and native Android Views (`1,924,353` bytes; zero GMS/Firebase dependencies).
+- **75.0 MiB Cold-Start Host Total PSS:** Uses a single active browser engine (`0` Home WebViews, `sandboxed_process0` absent on cold start, `14.2 MiB` Graphics) and reclaims `68.0 MB` (`-24.3%`) after 80 s idle on Home.
+- **870 ms Cold Start (3-Run Median):** `speed-profile` + binary `RuleIndex` snapshot (`rule_index.bin`) with `907 ms` WaitTime and `0` Missed Vsync / `0` Slow UI thread on 15 Home D-pad scroll events (`30 ms` `p50`).
 
 ---
 
@@ -47,7 +47,8 @@ Budget Android TVs, Google TV dongles, and Fire TV sticks (1–2 GB RAM) punish 
 - **Native D-Pad First:** Automatically yields to native D-pad navigation on Home and 10-foot TV apps (such as `youtube.com/tv`) while keeping native HTML5 fullscreen player controls accessible.
 
 ### Streaming Stability & Privacy
-- **Built-in Ad & Tracker Shield:** Built-in EasyList filtering paired with hard-blocked video ad servers, zero-allocation blocked responses, and HLS/DASH media segment immunity so streams never stall.
+- **Shield v5 & YouTube TV Ad-Free Stability:** VAST/VMAP XML surrogates, shared HLS `.m3u8` + MPEG-DASH `.mpd` SSAI stripping, `SHIELD_DOCUMENT_START_SCRIPT` at `4,069` UTF-8 bytes (zero `MutationObserver`), YouTube `/player` + `/next` + `/ad_break` survey/ad pruning + `200 OK` `/sodar/`/`/pagead/` neutralization (zero 10 s `videoplayfailed402` stalls), and binary `RuleIndex` snapshot.
+- **Native TV Error Recovery:** Native TV error overlay with 2-step backoff auto-retry, origin-URL Retry, and Shield escape hatch.
 - **Hardware-Aware Playback Guard:** Automatically steers older TV SoCs away from unsupported AV1 streams to hardware VP9/H.264, enforces single hardware decoder cleanup, auto-resumes HTML5 fullscreen, and tracks Continue Watching progress.
 - **Resilient Network Recovery:** Monitors validated internet connectivity with an `800ms` offline debounce to ignore brief Wi-Fi micro-drops, surfacing a non-blocking reconnection pill and automatically recovering streams when connectivity returns.
 
@@ -55,10 +56,10 @@ Budget Android TVs, Google TV dongles, and Fire TV sticks (1–2 GB RAM) punish 
 
 ## How It Works
 
-1. **Single-Engine Low-RAM Design:** Keeps one active browser engine instead of per-tab processes, dropping renderer priority on Home and tearing down idle sessions after 75s to keep host memory around **~94.8 MB**.
+1. **Single-Engine Low-RAM Design:** Keeps one active browser engine instead of per-tab processes, dropping renderer priority on Home and tearing down idle sessions after 75–80 s (`75.0 MiB` cold-start Home Host PSS, reclaiming `68.0 MB` / `-24.3%` combined PSS vs. active YouTube TV).
 2. **Hybrid D-Pad + Virtual Pointer Switching:** Uses native D-pad navigation on Home and 10-foot TV apps, and switches to a smooth virtual cursor on desktop sites—with per-host manual overrides remembered.
-3. **Built-In Stream-Safe Ad Shield:** Blocks ad networks, pop-ups, and trackers at the request and document level while leaving HLS/DASH video chunks untouched.
-4. **Lazy-Loaded 10-Foot UI:** Defers inflation of drawers, modals, History, and Tabs until opened, keeping the R8-minified APK at **~1.7 MB** with ahead-of-time ART profile compilation for snappy D-pad scrolling.
+3. **Built-In Stream-Safe Ad Shield v5:** Blocks ad networks, VAST/VMAP XML, trackers, and SSAI ad segments across HLS `.m3u8` + MPEG-DASH `.mpd` while leaving media chunks untouched.
+4. **Lazy-Loaded 10-Foot UI:** Defers inflation of drawers, modals, History, and Tabs until opened, keeping the R8-minified APK at **1.84 MiB / 1.92 MB** (`870 ms` cold-start median) with `0` Missed Vsync on Home D-pad scroll.
 
 <details>
 <summary>For Developers: Architecture &amp; Codebase Map</summary>
@@ -102,14 +103,14 @@ Budget Android TVs, Google TV dongles, and Fire TV sticks (1–2 GB RAM) punish 
 # Connect to your Android TV / Google TV / Fire TV over Wi-Fi or Ethernet
 adb connect <TV-IP-ADDRESS>:5555
 
-# Install the latest release APK (replace path if using a downloaded veyra-tv-latest.apk)
-adb install -r veyra-tv-latest.apk
+# Install the v0.3.2 release APK
+adb install -r StreamSurf-TV-v0.3.2.apk
 
 # Launch StreamSurf TV
 adb shell am start -W -n dev.veyra.tv.browser/.ui.MainActivity
 ```
 
-*(You can also download `https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk` directly on your TV using an app like Downloader by AFTVnews.)*
+*(You can also download `https://github.com/saikumargudelly/streamsurf_tv/releases/download/v0.3.2/StreamSurf-TV-v0.3.2.apk` directly on your TV using an app like Downloader by AFTVnews. SHA-256: `1ec4bd248245e0b82f6e08d2c59c64bf6ac1a2c2445b31210bb7fb9fa81f02aa`.)*
 
 ### Build from Source
 

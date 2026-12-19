@@ -65,4 +65,41 @@ class CustomCosmeticRulesTest {
         assertFalse(rules.contains(".item-1"))
         assertTrue(rules.contains(".item-${BrowserPreferences.MAX_CUSTOM_RULES_PER_SITE + 5}"))
     }
+
+    @Test
+    fun testShieldBackupJsonRoundTripAndSanitization() {
+        val original = BrowserPreferences.ShieldBackup(
+            schemaVersion = BrowserPreferences.SHIELD_BACKUP_SCHEMA_VERSION,
+            allowlistedHosts = setOf("cdn.example.com", "player.stream.test"),
+            disabledShieldSites = setOf("example.co.uk"),
+            customCosmeticRules = mapOf("example.com" to listOf(".ad-overlay", "#popup-wrap"))
+        )
+        val json = BrowserPreferences.encodeShieldBackupJson(original)
+        val decoded = BrowserPreferences.decodeShieldBackupJson(json)
+        assertNotNull(decoded)
+        assertEquals(original.allowlistedHosts, decoded!!.allowlistedHosts)
+        assertEquals(original.disabledShieldSites, decoded.disabledShieldSites)
+        assertEquals(original.customCosmeticRules, decoded.customCosmeticRules)
+
+        // Malformed / wrong schema version rejected
+        assertNull(BrowserPreferences.decodeShieldBackupJson("not-json"))
+        assertNull(BrowserPreferences.decodeShieldBackupJson("""{"version":99}"""))
+
+        // Invalid hosts and unsafe CSS selectors stripped on import
+        val dirty = """
+            {
+              "version": 1,
+              "allowlistedHosts": ["valid.example.com", "bad host/path", "localhost"],
+              "disabledShieldSites": ["sub.news.org", "invalid"],
+              "customCosmeticRules": {
+                "example.com": [".safe-banner", "video", ".evil{display:block}"]
+              }
+            }
+        """.trimIndent()
+        val sanitized = BrowserPreferences.decodeShieldBackupJson(dirty)
+        assertNotNull(sanitized)
+        assertEquals(setOf("valid.example.com"), sanitized!!.allowlistedHosts)
+        assertEquals(setOf("news.org"), sanitized.disabledShieldSites)
+        assertEquals(listOf(".safe-banner"), sanitized.customCosmeticRules["example.com"])
+    }
 }

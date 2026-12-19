@@ -228,6 +228,7 @@ object FilterListUpdater {
             nowMs = nowMs
         )
         if (updatedCount > 0) {
+            RuleIndexSnapshot.deleteSnapshot(dir)
             onAnyUpdated?.invoke()
         }
         return updatedCount

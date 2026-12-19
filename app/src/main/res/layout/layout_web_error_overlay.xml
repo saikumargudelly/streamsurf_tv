@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/webErrorOverlayRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000"
+    android:clickable="true"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:descendantFocusability="afterDescendants"
+    android:elevation="10dp"
+    android:focusable="false"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/tv_overscan_horizontal"
+        android:paddingTop="@dimen/tv_overscan_vertical"
+        android:paddingEnd="@dimen/tv_overscan_horizontal"
+        android:paddingBottom="@dimen/tv_overscan_vertical">
+
+        <ImageView
+            android:id="@+id/imgWebErrorIcon"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:src="@drawable/ic_ref_globe"
+            app:tint="@color/semantic_warn"
+            tools:ignore="ContentDescription" />
+
+        <TextView
+            android:id="@+id/tvWebErrorTitle"
+            style="@style/Veyra.Text.HeroTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:gravity="center"
+            android:textSize="28sp"
+            tools:text="No Internet Connection" />
+
+        <TextView
+            android:id="@+id/tvWebErrorSubtitle"
+            style="@style/Veyra.Text.Meta"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:lineSpacingExtra="3dp"
+            android:maxWidth="620dp"
+            android:textColor="@color/text_secondary"
+            android:textSize="16sp"
+            tools:text="Check your Wi-Fi or Ethernet connection and try again." />
+
+        <TextView
+            android:id="@+id/tvWebErrorDetail"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:ellipsize="middle"
+            android:fontFamily="sans-serif"
+            android:gravity="center"
+            android:maxWidth="620dp"
+            android:singleLine="true"
+            android:textColor="@color/text_muted"
+            android:textSize="@dimen/tv_text_meta"
+            android:visibility="gone"
+            tools:text="ERR_NAME_NOT_RESOLVED • example.com"
+            tools:visibility="visible" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:padding="8dp">
+
+            <TextView
+                android:id="@+id/btnWebErrorRetry"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_pill_resume_white"
+                android:clickable="true"
+                android:defaultFocusHighlightEnabled="false"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:nextFocusRight="@+id/btnWebErrorHome"
+                android:nextFocusUp="@+id/btnNavHome"
+                android:paddingStart="28dp"
+                android:paddingEnd="28dp"
+                android:text="@string/error_action_retry"
+                android:textColor="@color/bg_canvas"
+                android:textSize="@dimen/tv_text_card_title"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnWebErrorHome"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginStart="14dp"
+                android:background="@drawable/bg_pill_new_tab_dark"
+                android:clickable="true"
+                android:defaultFocusHighlightEnabled="false"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:nextFocusLeft="@+id/btnWebErrorRetry"
+                android:nextFocusRight="@+id/btnWebErrorShieldAction"
+                android:nextFocusUp="@+id/btnNavHome"
+                android:paddingStart="24dp"
+                android:paddingEnd="24dp"
+                android:text="@string/error_action_home"
+                android:textColor="@color/text_primary"
+                android:textSize="@dimen/tv_text_card_title" />
+
+            <TextView
+                android:id="@+id/btnWebErrorShieldAction"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginStart="14dp"
+                android:background="@drawable/bg_pill_new_tab_dark"
+                android:clickable="true"
+                android:defaultFocusHighlightEnabled="false"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:nextFocusLeft="@+id/btnWebErrorHome"
+                android:nextFocusUp="@+id/btnNavHome"
+                android:paddingStart="22dp"
+                android:paddingEnd="22dp"
+                android:textColor="@color/text_primary"
+                android:textSize="@dimen/tv_text_card_title"
+                android:visibility="gone"
+                tools:text="Blocked Hosts (3)"
+                tools:visibility="visible" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

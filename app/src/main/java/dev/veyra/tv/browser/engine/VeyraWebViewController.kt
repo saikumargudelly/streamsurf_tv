@@ -56,6 +56,7 @@ class VeyraWebViewController(
     }
     private var cachedClient: VeyraWebViewClient? = null
     private var cachedChromeClient: VeyraWebChromeClient? = null
+    private var globalWebViewConfigured: Boolean = false
 
     @Keep
     private inner class VeyraJsBridge {
@@ -119,6 +120,7 @@ class VeyraWebViewController(
 
         // Recycle existing webview if already allocated
         val targetWebView = webView ?: try {
+            ensureGlobalWebViewConfig()
             WebView(context)
         } catch (t: Throwable) {
             android.util.Log.e("VeyraWebView", "WebView provider unavailable: ${t.message}", t)
@@ -486,9 +488,30 @@ class VeyraWebViewController(
         } catch (_: Throwable) {}
     }
 
+    private fun ensureGlobalWebViewConfig() {
+        if (globalWebViewConfigured) return
+        globalWebViewConfigured = true
+        val appContext = context.applicationContext
+        try {
+            val isDebuggable = (appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            WebView.setWebContentsDebuggingEnabled(isDebuggable)
+        } catch (_: Throwable) {}
+        try {
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+                androidx.webkit.ProxyController.getInstance().clearProxyOverride({}, {})
+            }
+        } catch (_: Throwable) {}
+        try {
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.START_SAFE_BROWSING)) {
+                androidx.webkit.WebViewCompat.startSafeBrowsing(appContext) { _ -> }
+            }
+        } catch (_: Throwable) {}
+        SpeculativeLoadManager.markStarted()
+    }
+
     /**
      * Parks the idle WebView by cleanly removing and destroying it when idle on Home
-     * so Chromium releases the entire sandboxed renderer process (160+ MB PartitionAlloc heap).
+     * so Chromium releases the sandboxed renderer and GL buffers.
      * Cookies, localStorage, and Resume URL persist; loadWebPage() lazily recreates WebView on demand.
      */
     fun parkIdleWebView(isStillOnHome: () -> Boolean) {
@@ -496,6 +519,9 @@ class VeyraWebViewController(
         try {
             destroyWebView(isDeadProcess = false)
         } catch (_: Throwable) {}
+        dev.veyra.tv.browser.storage.HeroThumbnailCache.evictMemoryCache()
+        dev.veyra.tv.browser.storage.FaviconCache.evictMemoryCache()
+        dev.veyra.tv.browser.storage.ContinueWatchingThumbCache.evictMemoryCache()
     }
 
     /**
@@ -572,10 +598,14 @@ class VeyraWebViewController(
             container.removeView(wv)
             if (!isDeadProcess) {
                 SecurityPolicy.flushCookies()
-                wv.stopLoading()
-                wv.loadUrl("about:blank")
-                wv.clearHistory()
-                wv.removeAllViews()
+                try { wv.stopLoading() } catch (_: Throwable) {}
+                try { wv.loadUrl("about:blank") } catch (_: Throwable) {}
+                try { wv.clearHistory() } catch (_: Throwable) {}
+                try { wv.clearCache(false) } catch (_: Throwable) {}
+                try { wv.removeJavascriptInterface("VeyraBridge") } catch (_: Throwable) {}
+                try { wv.webViewClient = android.webkit.WebViewClient() } catch (_: Throwable) {}
+                try { wv.webChromeClient = null } catch (_: Throwable) {}
+                try { wv.removeAllViews() } catch (_: Throwable) {}
             }
             wv.destroy()
         }

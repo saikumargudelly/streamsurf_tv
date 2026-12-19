@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object SpeculativeLoadManager {
     private const val TAG = "VeyraSpecLoad"
+    const val PRECONNECT_DEBOUNCE_MS = 200L
     const val PREFETCH_DEBOUNCE_MS = 400L
     const val MAX_PREFETCHES = 2
     const val PREFETCH_TTL_SECONDS = 30
@@ -42,6 +43,8 @@ object SpeculativeLoadManager {
         Thread(runnable, "VeyraWebViewStartup").apply { isDaemon = true }
     }
 
+    private var pendingPreconnectRunnable: Runnable? = null
+    private var pendingPreconnectUrl: String? = null
     private var pendingPrefetchRunnable: Runnable? = null
     private var pendingPrefetchUrl: String? = null
     private var activeCancellationSignal: CancellationSignal? = null
@@ -78,6 +81,10 @@ object SpeculativeLoadManager {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    fun markStarted() {
+        startUpInvoked.set(true)
     }
 
     /**
@@ -136,7 +143,8 @@ object SpeculativeLoadManager {
 
     /**
      * Handles D-pad focus changes for OTT tiles, Continue Watching cards, and Bookmarks.
-     * Triggers preconnect/QUIC immediately and debounced HTML prefetch after 400ms.
+     * Debounces preconnect/QUIC by 200ms off the UI thread and HTML prefetch by 400ms
+     * so rapid D-pad navigation never competes with RenderThread frame submission.
      */
     fun onTileFocusChanged(url: String?, hasFocus: Boolean) {
         if (url.isNullOrBlank()) return
@@ -145,10 +153,21 @@ object SpeculativeLoadManager {
             return
         }
 
-        // 1. Immediate origin-level preconnect + QUIC hint (zero renderer cost)
-        preconnect(url)
+        // 1. Only speculate once WebView/Chromium has actually been started (never spawn on cold Home)
+        if (!startUpInvoked.get()) return
 
-        // 2. Debounced, HTTPS-only HTML prefetch
+        // 2. Debounced (200ms) origin-level preconnect + QUIC hint off the main thread
+        cancelPendingPreconnect()
+        val preconnectRun = Runnable {
+            pendingPreconnectRunnable = null
+            pendingPreconnectUrl = null
+            backgroundExecutor.execute { preconnect(url) }
+        }
+        pendingPreconnectUrl = url
+        pendingPreconnectRunnable = preconnectRun
+        mainHandler.postDelayed(preconnectRun, PRECONNECT_DEBOUNCE_MS)
+
+        // 3. Debounced (400ms), HTTPS-only HTML prefetch
         cancelPendingPrefetch()
         if (!isEligibleForPrefetch(url)) return
 
@@ -221,6 +240,11 @@ object SpeculativeLoadManager {
     }
 
     private fun cancelIfMatching(url: String) {
+        if (pendingPreconnectUrl == url) {
+            pendingPreconnectRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingPreconnectRunnable = null
+            pendingPreconnectUrl = null
+        }
         if (pendingPrefetchUrl == url) {
             pendingPrefetchRunnable?.let { mainHandler.removeCallbacks(it) }
             pendingPrefetchRunnable = null
@@ -235,11 +259,18 @@ object SpeculativeLoadManager {
         }
     }
 
+    private fun cancelPendingPreconnect() {
+        pendingPreconnectRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingPreconnectRunnable = null
+        pendingPreconnectUrl = null
+    }
+
     /**
      * Cancels any scheduled debounce and in-flight prefetch request.
      * Call when navigating to a page, pausing, or destroying the Activity.
      */
     fun cancelPendingPrefetch() {
+        cancelPendingPreconnect()
         pendingPrefetchRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingPrefetchRunnable = null
         pendingPrefetchUrl = null

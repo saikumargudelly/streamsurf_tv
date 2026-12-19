@@ -1070,6 +1070,14 @@
             android:descendantFocusability="afterDescendants"
             android:background="#000000" />
 
+        <!-- Lazy Native TV Error Overlay (Inflated only when auto-retries fail or offline) -->
+        <ViewStub
+            android:id="@+id/stubWebErrorOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:inflatedId="@+id/webErrorOverlayRoot"
+            android:layout="@layout/layout_web_error_overlay" />
+
         <!-- Progress Bar (Floats above WebView at the very top) -->
         <ProgressBar
             android:id="@+id/pageProgressBar"

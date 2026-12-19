@@ -1,13 +1,8 @@
 package dev.veyra.tv.browser.filter
 
-import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import dev.veyra.tv.browser.engine.VeyraWebViewClient
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * Pure-Kotlin HLS (`.m3u8`) media playlist SSAI ad-stripper with strict fail-open semantics.
@@ -24,9 +19,14 @@ import java.net.URL
  */
 object HlsAdStripper {
 
-    const val MAX_MANIFEST_BYTES = 512 * 1024 // 512 KB cap for 1-2 GB RAM TVs
-    private const val CONNECT_TIMEOUT_MS = 1_500
-    private const val READ_TIMEOUT_MS = 2_000
+    const val MAX_MANIFEST_BYTES = ManifestFetchGuard.MAX_MANIFEST_BYTES
+
+    private val ALLOWED_CONTENT_TYPES = listOf(
+        "mpegurl",
+        "m3u",
+        "text/plain",
+        "octet-stream"
+    )
 
     private val DATERANGE_ID_REGEX = Regex("""ID="([^"]+)"""")
 
@@ -37,10 +37,8 @@ object HlsAdStripper {
         val leadingSegmentsRemoved: Int
     )
 
-    fun hasAuthorizationHeader(headers: Map<String, String>?): Boolean {
-        if (headers.isNullOrEmpty()) return false
-        return headers.keys.any { it.equals("Authorization", ignoreCase = true) }
-    }
+    fun hasAuthorizationHeader(headers: Map<String, String>?): Boolean =
+        ManifestFetchGuard.hasAuthorizationHeader(headers)
 
     fun isEligibleManifestRequest(
         url: String,
@@ -48,54 +46,14 @@ object HlsAdStripper {
         mainUrl: String?,
         method: String?,
         requestHeaders: Map<String, String>? = null
-    ): Boolean {
-        if (!method.equals("GET", ignoreCase = true)) return false
-        if (hasAuthorizationHeader(requestHeaders)) return false
-
-        val qIdx = url.indexOf('?')
-        val hIdx = url.indexOf('#')
-        val endIdx = when {
-            qIdx >= 0 && hIdx >= 0 -> minOf(qIdx, hIdx)
-            qIdx >= 0 -> qIdx
-            hIdx >= 0 -> hIdx
-            else -> url.length
-        }
-        val pathOnly = url.substring(0, endIdx)
-        if (!pathOnly.endsWith(".m3u8", ignoreCase = true)) return false
-
-        val hostLower = requestHost.lowercase()
-        val mainLower = mainUrl?.lowercase().orEmpty()
-
-        // Skip OTT/DRM-heavy platforms and YouTube
-        if (isExcludedStreamingHost(hostLower) || isExcludedStreamingHost(mainLower)) {
-            return false
-        }
-        if (VeyraWebViewClient.isOttPlatform(hostLower) || VeyraWebViewClient.isOttPlatform(mainLower)) {
-            return false
-        }
-        // Let ContentBlocker directly block known ad-stitching hosts
-        if (hostLower.contains("doubleclick.net") ||
-            hostLower.contains("googlesyndication.com") ||
-            hostLower.contains("googleadservices.com") ||
-            hostLower.contains("pubads") ||
-            hostLower.contains("hesads")
-        ) {
-            return false
-        }
-        return true
-    }
-
-    private fun isExcludedStreamingHost(value: String): Boolean {
-        if (value.isBlank()) return false
-        return value.contains("youtube.com") ||
-            value.contains("youtu.be") ||
-            value.contains("googlevideo.com") ||
-            value.contains("sonyliv") ||
-            value.contains("zee5") ||
-            value.contains("jiocinema") ||
-            value.contains("tv.apple.com") ||
-            value.contains("nflxvideo.net")
-    }
+    ): Boolean = ManifestFetchGuard.isEligibleManifestRequest(
+        url = url,
+        extension = ".m3u8",
+        requestHost = requestHost,
+        mainUrl = mainUrl,
+        method = method,
+        requestHeaders = requestHeaders
+    )
 
     /**
      * Fetches and strips SSAI ad ranges from an eligible `.m3u8` media playlist.
@@ -112,99 +70,32 @@ object HlsAdStripper {
             return null
         }
 
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = false // Avoid relative segment base URL mismatch
-                useCaches = true
+        val manifestText = ManifestFetchGuard.fetchManifestText(
+            url = url,
+            requestHeaders = headers,
+            allowedContentTypes = ALLOWED_CONTENT_TYPES
+        ) ?: return null
+
+        val result = stripAds(manifestText)
+        if (!result.changed) return null
+
+        val reqOrigin = ResourceType.findHeaderIgnoreCase(headers, "Origin")
+            ?: mainUrl?.let { doc ->
+                ContentBlocker.extractHostFromUrl(doc)?.let { "https://$it" }
             }
-
-            // Forward minimal playback headers
-            forwardHeader(headers, conn, "User-Agent")
-            forwardHeader(headers, conn, "Referer")
-            forwardHeader(headers, conn, "Origin")
-            forwardHeader(headers, conn, "Accept")
-
-            val cookie = try {
-                CookieManager.getInstance().getCookie(url)
-            } catch (_: Throwable) {
-                null
-            }
-            if (!cookie.isNullOrBlank()) {
-                conn.setRequestProperty("Cookie", cookie)
-            }
-
-            val code = conn.responseCode
-            if (code != HttpURLConnection.HTTP_OK) return null
-
-            val contentType = conn.contentType?.lowercase().orEmpty()
-            if (contentType.isNotEmpty() &&
-                !contentType.contains("mpegurl") &&
-                !contentType.contains("m3u") &&
-                !contentType.contains("text/plain") &&
-                !contentType.contains("octet-stream")
-            ) {
-                return null
-            }
-
-            val declaredLength = conn.contentLength
-            if (declaredLength > MAX_MANIFEST_BYTES) return null
-
-            val rawBytes = readBounded(conn.inputStream, MAX_MANIFEST_BYTES) ?: return null
-            val manifestText = rawBytes.toString(Charsets.UTF_8)
-            val result = stripAds(manifestText)
-            if (!result.changed) return null
-
-            val reqOrigin = ResourceType.findHeaderIgnoreCase(headers, "Origin")
-                ?: mainUrl?.let { doc ->
-                    ContentBlocker.extractHostFromUrl(doc)?.let { "https://$it" }
-                }
-            val respHeaders = ContentBlocker.buildResponseHeaders(
-                mimeType = "application/vnd.apple.mpegurl",
-                requestOrigin = reqOrigin,
-                maxAgeSeconds = 0
-            )
-            WebResourceResponse(
-                "application/vnd.apple.mpegurl",
-                "UTF-8",
-                200,
-                "OK",
-                respHeaders,
-                ByteArrayInputStream(result.content.toByteArray(Charsets.UTF_8))
-            )
-        } catch (_: Throwable) {
-            null
-        } finally {
-            try {
-                conn?.disconnect()
-            } catch (_: Throwable) {}
-        }
-    }
-
-    private fun forwardHeader(headers: Map<String, String>?, conn: HttpURLConnection, name: String) {
-        val value = ResourceType.findHeaderIgnoreCase(headers, name)
-        if (!value.isNullOrBlank()) {
-            conn.setRequestProperty(name, value)
-        }
-    }
-
-    private fun readBounded(stream: java.io.InputStream, maxBytes: Int): ByteArray? {
-        stream.use { input ->
-            val out = ByteArrayOutputStream(minOf(maxBytes, 16_384))
-            val buf = ByteArray(8_192)
-            var total = 0
-            while (true) {
-                val read = input.read(buf)
-                if (read == -1) break
-                total += read
-                if (total > maxBytes) return null
-                out.write(buf, 0, read)
-            }
-            return out.toByteArray()
-        }
+        val respHeaders = ContentBlocker.buildResponseHeaders(
+            mimeType = "application/vnd.apple.mpegurl",
+            requestOrigin = reqOrigin,
+            maxAgeSeconds = 0
+        )
+        return WebResourceResponse(
+            "application/vnd.apple.mpegurl",
+            "UTF-8",
+            200,
+            "OK",
+            respHeaders,
+            ByteArrayInputStream(result.content.toByteArray(Charsets.UTF_8))
+        )
     }
 
     /**

@@ -28,7 +28,9 @@ class VeyraWebViewClient(
     private val isDesktopModeSupplier: () -> Boolean = { true },
     private val onHistoryUpdatedCallback: ((url: String) -> Unit)? = null,
     private val onPageErrorCallback: (() -> Unit)? = null,
-    private val onPageCommitVisibleCallback: ((url: String) -> Unit)? = null
+    private val onPageCommitVisibleCallback: ((url: String) -> Unit)? = null,
+    private val isOnlineSupplier: () -> Boolean = { true },
+    private val onMainFrameErrorCallback: ((errorCode: Int, description: String?, failingUrl: String) -> Unit)? = null
 ) : WebViewClient() {
 
     @Volatile
@@ -39,14 +41,15 @@ class VeyraWebViewClient(
 
     @Volatile
     var hasNetworkError: Boolean = false
-        private set
+        internal set
 
     @Volatile
     var lastFailedUrl: String? = null
-        private set
+        internal set
 
     @Volatile
-    private var errorInCurrentLoad: Boolean = false
+    var errorInCurrentLoad: Boolean = false
+        internal set
 
     private val httpFallbackHosts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val pendingHttpsUpgrades = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -239,6 +242,10 @@ class VeyraWebViewClient(
 
     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
         super.onPageStarted(view, url, favicon)
+        if (WebErrorRecovery.isErrorPageUrl(url)) {
+            if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "Ignoring Chromium error page start: $url")
+            return
+        }
         if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "onPageStarted: $url")
         errorInCurrentLoad = false
         currentMainUrl = url
@@ -303,7 +310,6 @@ class VeyraWebViewClient(
                     val pathPart = if (qIdx > 0) url.substring(0, qIdx) else url
                     if (pathPart.endsWith(".m4s", ignoreCase = true) ||
                         pathPart.endsWith(".ts", ignoreCase = true) ||
-                        pathPart.endsWith(".mpd", ignoreCase = true) ||
                         pathPart.endsWith(".aac", ignoreCase = true)
                     ) {
                         return null
@@ -311,6 +317,17 @@ class VeyraWebViewClient(
                     if (pathPart.endsWith(".m3u8", ignoreCase = true)) {
                         if (ContentBlocker.isShieldActiveForUrl(currentMainUrl)) {
                             val stripped = dev.veyra.tv.browser.filter.HlsAdStripper.maybeStripManifest(
+                                url = url,
+                                request = request,
+                                mainUrl = currentMainUrl
+                            )
+                            if (stripped != null) return stripped
+                        }
+                        return null
+                    }
+                    if (pathPart.endsWith(".mpd", ignoreCase = true)) {
+                        if (ContentBlocker.isShieldActiveForUrl(currentMainUrl)) {
+                            val stripped = dev.veyra.tv.browser.filter.DashAdStripper.maybeStripManifest(
                                 url = url,
                                 request = request,
                                 mainUrl = currentMainUrl
@@ -422,6 +439,9 @@ class VeyraWebViewClient(
 
     override fun onPageCommitVisible(view: WebView?, url: String?) {
         super.onPageCommitVisible(view, url)
+        if (WebErrorRecovery.isErrorPageUrl(url) || errorInCurrentLoad) {
+            return
+        }
         ContentBlocker.applyCosmeticRules(view, url)
         if (!SecurityPolicy.documentStartScriptsRegistered) {
             if (url?.contains("youtube.com") == true) {
@@ -435,6 +455,10 @@ class VeyraWebViewClient(
 
     override fun onPageFinished(view: WebView?, url: String?) {
         super.onPageFinished(view, url)
+        if (WebErrorRecovery.isErrorPageUrl(url) || errorInCurrentLoad) {
+            if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "Ignoring failed/error page finish: $url")
+            return
+        }
         if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "onPageFinished: $url")
         if (!errorInCurrentLoad && url != "about:blank") {
             hasNetworkError = false
@@ -465,33 +489,49 @@ class VeyraWebViewClient(
     }
 
     override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-        super.onReceivedError(view, request, error)
         if (request?.isForMainFrame == true) {
             val code = error?.errorCode ?: ERROR_UNKNOWN
-            val url = request.url?.toString()
-            android.util.Log.e("VeyraNav", "onReceivedError ($code): ${error?.description} for $url")
-            if (code != ERROR_HOST_LOOKUP && tryFallbackToHttp(view, url)) {
-                return
-            }
-            if (isRecoverableNetworkError(code)) {
-                errorInCurrentLoad = true
-                hasNetworkError = true
-                lastFailedUrl = url ?: currentMainUrl ?: view?.url
-            }
-            onPageErrorCallback?.invoke()
+            val desc = error?.description?.toString()
+            val rawUrl = request.url?.toString()
+            handleMainFrameError(view, code, desc, rawUrl)
         }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
-        super.onReceivedError(view, errorCode, description, failingUrl)
-        android.util.Log.e("VeyraNav", "onReceivedError ($errorCode): $description for $failingUrl")
         if (failingUrl == null || failingUrl == currentMainUrl || failingUrl == view?.url) {
-            if (isRecoverableNetworkError(errorCode)) {
-                errorInCurrentLoad = true
-                hasNetworkError = true
-                lastFailedUrl = failingUrl ?: currentMainUrl ?: view?.url
-            }
+            handleMainFrameError(view, errorCode, description, failingUrl)
+        }
+    }
+
+    private fun handleMainFrameError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
+        val targetUrl = failingUrl
+            ?.takeIf { it.isNotBlank() && !WebErrorRecovery.isErrorPageUrl(it) }
+            ?: currentMainUrl?.takeUnless { WebErrorRecovery.isErrorPageUrl(it) }
+            ?: view?.url?.takeUnless { WebErrorRecovery.isErrorPageUrl(it) }
+            ?: ""
+        android.util.Log.e("VeyraNav", "onReceivedError ($errorCode): $description for $targetUrl")
+
+        if (WebErrorRecovery.isBenignError(errorCode, description)) {
+            return
+        }
+
+        val isOnline = isOnlineSupplier()
+        if (WebErrorRecovery.shouldAttemptHttpsFallback(targetUrl, errorCode, isOnline) &&
+            tryFallbackToHttp(view, targetUrl)
+        ) {
+            return
+        }
+
+        errorInCurrentLoad = true
+        if (isRecoverableNetworkError(errorCode) || WebErrorRecovery.isOfflineError(isOnline, description)) {
+            hasNetworkError = true
+            lastFailedUrl = targetUrl.ifBlank { lastFailedUrl }
+        }
+        val callback = onMainFrameErrorCallback
+        if (callback != null) {
+            callback.invoke(errorCode, description, targetUrl)
+        } else {
             onPageErrorCallback?.invoke()
         }
     }

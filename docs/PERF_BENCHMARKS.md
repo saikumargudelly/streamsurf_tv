@@ -1,4 +1,4 @@
-# Performance & Memory Benchmarks — StreamSurf TV (`v0.2.5`)
+# Performance & Memory Benchmarks — StreamSurf TV (`v0.3.2`)
 
 This document captures the profiling commands and verified hardware baselines for **StreamSurf TV** (`dev.veyra.tv.browser`).
 
@@ -42,16 +42,18 @@ Run the repository's repeatable benchmark script ([measure_performance.sh](file:
 
 ---
 
-## 2. Verified `v0.2.4` / `v0.2.5` Hardware Baseline
+## 2. Verified `v0.3.2` R4G TV Benchmarks
 
-*(Measured on target TV hardware / profile-guided release build; idle WebView teardown verified after 75s on Home.)*
+*(Measured on R4G Android TV hardware with `speed-profile` ART compilation and binary `rule_index.bin` snapshot.)*
 
-| Metric | Verified Baseline | Notes |
+| Metric | Verified `v0.3.2` Result | Notes |
 |---|---|---|
-| **Universal Release APK Size** | **~1.8 MB** | `isMinifyEnabled = true`, `isShrinkResources = true`, R8 Full Mode (`android.enableR8.fullMode=true`). |
-| **Host App Total PSS (Idle Home)** | **94.8 MB** | ~35% reduction after 75s `parkIdleWebView()` destroys the background WebView. |
-| **Graphics / GL + EGL Memory** | **15.6 MB** | ~73% reduction after WebView park; `RGB_565` `320x180` Continue Watching thumbs; no per-card `.withLayer()`. |
-| **UI Frame Pacing (Jank %)** | **7.69%** | RenderThread-only `scaleX`/`scaleY`/`translationZ` transforms (`120ms`, `DecelerateInterpolator(1.6f)`). |
+| **Signed R8 Universal APK** | **1.84 MiB / 1.92 MB** | `1,924,353` bytes, R8 Full Mode (`isMinifyEnabled = true`, `isShrinkResources = true`), zero GMS/Firebase dependencies. |
+| **Cold Start (3-Run Median)** | **870 ms Total** | `907 ms` WaitTime (`speed-profile` + `rule_index.bin`). |
+| **Cold-Start Home Memory** | **75.0 MiB Host PSS** | `76,801 KB` Host `TOTAL PSS`, `14.2 MiB` Graphics, `Home WebViews: 0`, `sandboxed_process0` absent. |
+| **80 s Idle WebView Park** | **−68.0 MB (−24.3%)** | Drops `WebViews` to `0` and reclaims `68.0 MB` combined PSS vs. active YouTube TV (`-14.9%` Host PSS, `-28.9%` Graphics, `-39.6%` Renderer; Android System WebView keeps a warm singleton renderer after first launch). |
+| **Home D-Pad Scroll (15 events)** | **0 Missed Vsync / 30 ms `p50`** | `0` Slow UI thread, `0` Slow bitmap uploads, `30 ms` `p50` (`-37.5%`). |
+| **Shield v5 & YouTube TV** | **Zero 10 s `videoplayfailed402` stalls** | VAST/VMAP XML surrogates, shared HLS `.m3u8` + MPEG-DASH `.mpd` SSAI stripping, `SHIELD_DOCUMENT_START_SCRIPT` at `4,069` UTF-8 bytes (zero `MutationObserver`), YouTube `/player` + `/next` + `/ad_break` survey/ad pruning, `200 OK` `/sodar/`/`/pagead/` neutralization, native TV error overlay (2-step backoff auto-retry + origin-URL Retry + Shield escape hatch), and binary `RuleIndex` snapshot. |
 
 ---
 

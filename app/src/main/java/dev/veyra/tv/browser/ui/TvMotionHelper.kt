@@ -133,7 +133,9 @@ object TvMotionHelper {
         val maxScroll = (content.width - containerWidth).coerceAtLeast(0)
         val targetScrollX = scrollTo.coerceIn(0, maxScroll)
 
-        scroll.smoothScrollTo(targetScrollX, 0)
+        if (targetScrollX != scroll.scrollX) {
+            scroll.scrollTo(targetScrollX, 0)
+        }
     }
 
     /**
@@ -167,7 +169,9 @@ object TvMotionHelper {
         val maxScroll = (content.height - containerHeight).coerceAtLeast(0)
         val targetScrollY = scrollTo.coerceIn(0, maxScroll)
 
-        scroll.smoothScrollTo(0, targetScrollY)
+        if (targetScrollY != scroll.scrollY) {
+            scroll.scrollTo(0, targetScrollY)
+        }
     }
 
     /**

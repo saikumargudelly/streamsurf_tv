@@ -1,10 +1,8 @@
 package dev.veyra.tv.browser
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.util.Log
-import android.webkit.WebView
-import androidx.webkit.ProxyController
-import androidx.webkit.WebViewFeature
 import java.io.File
 
 /**
@@ -38,24 +36,21 @@ class VeyraApplication : Application() {
             } catch (_: Throwable) {}
         }, "VeyraPrefsWarmup").apply { isDaemon = true }.start()
 
-        // 3. Kick off asynchronous Chromium startup off the main thread
-        dev.veyra.tv.browser.engine.SpeculativeLoadManager.startUpAsync(this)
+        // WebView, ProxyController, SafeBrowsing, and SpeculativeLoadManager are initialized
+        // lazily on the first loadWebPage() so cold-start Home spawns zero renderer processes.
+    }
 
-        // 4. Ensure WebView uses native Chromium networking and system DNS directly
-        try {
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-                ProxyController.getInstance().clearProxyOverride({}, {})
-            }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to clear proxy override: ${t.message}")
-        }
-
-        // 4. Safe web contents debugging toggle
-        try {
-            val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-            WebView.setWebContentsDebuggingEnabled(isDebuggable)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Could not set web contents debugging: ${t.message}")
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            dev.veyra.tv.browser.engine.SpeculativeLoadManager.cancelPendingPrefetch()
+            dev.veyra.tv.browser.storage.HeroThumbnailCache.evictMemoryCache()
+            dev.veyra.tv.browser.storage.FaviconCache.evictMemoryCache()
+            dev.veyra.tv.browser.storage.ContinueWatchingThumbCache.evictMemoryCache()
         }
     }
 

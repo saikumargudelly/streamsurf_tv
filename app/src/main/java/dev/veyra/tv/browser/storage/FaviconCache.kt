@@ -154,6 +154,13 @@ object FaviconCache {
         return BitmapFactory.decodeFile(path, opts)
     }
 
+    fun evictMemoryCache() {
+        val cache = memoryCache ?: return
+        synchronized(cache) {
+            cache.evictAll()
+        }
+    }
+
     private fun getDiskCacheDir(context: Context): File {
         return File(context.applicationContext.filesDir, DISK_SUBDIR)
     }

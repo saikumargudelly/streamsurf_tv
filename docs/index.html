@@ -16,7 +16,7 @@
   <meta property="og:title" content="StreamSurf TV — Lightweight Android TV Streaming Browser" />
   <meta
     property="og:description"
-    content="Built for 1 GB–2 GB Android TV & Fire OS devices. ~1.8 MB R8 APK, ~95 MB RAM PSS, zero Google Play Services, hardware AV1 codec guard, and D-pad-first UI."
+    content="Built for 1 GB–2 GB Android TV & Fire OS devices. 1.84 MiB (1.92 MB) R8 APK, 75.0 MiB cold-start Home PSS, 870 ms cold start, zero Google Play Services, Shield v5, and D-pad-first UI."
   />
   <meta property="og:type" content="website" />
   <style>
@@ -915,14 +915,14 @@
           </svg>
         </span>
         <span>StreamSurf TV</span>
-        <span class="brand-tag">v0.2.5</span>
+        <span class="brand-tag">v0.3.2</span>
       </a>
       <div class="nav-links">
         <a href="#features">Features</a>
         <a href="#controls">Controls</a>
         <a href="#install">Install</a>
         <a href="https://github.com/saikumargudelly/streamsurf_tv">GitHub</a>
-        <a class="nav-cta" href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk">Download APK</a>
+        <a class="nav-cta" href="https://github.com/saikumargudelly/streamsurf_tv/releases/download/v0.3.2/StreamSurf-TV-v0.3.2.apk">Download APK</a>
       </div>
     </div>
   </nav>
@@ -933,10 +933,10 @@
         <div class="hero-eyebrow">Android TV · Google TV · Fire OS · Zero GMS</div>
         <h1>The fast streaming browser for 1 GB TV sticks.</h1>
         <p class="hero-lead">
-          A ~1.8 MB native shell with hardware AV1 codec guarding, zero-allocation ad blocking, persistent OTT logins, and a 10-foot D-pad interface.
+          A 1.84 MiB (1.92 MB) native shell with Shield v5 ad/SSAI blocking, 870 ms cold start, 75.0 MiB Home PSS, persistent OTT logins, and a 10-foot D-pad interface.
         </p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk">Download Latest APK</a>
+          <a class="btn btn-primary" href="https://github.com/saikumargudelly/streamsurf_tv/releases/download/v0.3.2/StreamSurf-TV-v0.3.2.apk">Download v0.3.2 APK</a>
           <a class="btn btn-outline" href="https://github.com/saikumargudelly/streamsurf_tv">View Source on GitHub</a>
         </div>
 
@@ -952,11 +952,11 @@
 
         <div class="spec-strip">
           <div class="spec-item">
-            <div class="spec-val">~1.8 MB <span>R8 Full</span></div>
+            <div class="spec-val">1.84 MiB <span>1.92 MB</span></div>
             <div class="spec-lbl">Universal signed release APK</div>
           </div>
           <div class="spec-item">
-            <div class="spec-val">94.8 MB <span>-35.8%</span></div>
+            <div class="spec-val">75.0 MiB <span>-24.3%</span></div>
             <div class="spec-lbl">Host app Total PSS (1080p)</div>
           </div>
           <div class="spec-item">
@@ -1077,31 +1077,31 @@
               <li>
                 Enter the latest-release URL and select <strong>Install</strong>:
                 <div class="copy-cmd">
-                  <span id="dlUrlCmd">https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk</span>
+                  <span id="dlUrlCmd">https://github.com/saikumargudelly/streamsurf_tv/releases/download/v0.3.2/StreamSurf-TV-v0.3.2.apk</span>
                   <button type="button" class="copy-btn" data-target="dlUrlCmd">Copy</button>
                 </div>
               </li>
             </ol>
-            <a class="btn btn-primary" href="https://github.com/saikumargudelly/streamsurf_tv/releases/latest/download/veyra-tv-latest.apk">Download veyra-tv-latest.apk</a>
+            <a class="btn btn-primary" href="https://github.com/saikumargudelly/streamsurf_tv/releases/download/v0.3.2/StreamSurf-TV-v0.3.2.apk">Download StreamSurf-TV-v0.3.2.apk</a>
           </div>
 
           <div class="dl-card">
             <div>
               <h3>ADB Sideload (From Mac / PC)</h3>
-              <div class="dl-sub">Android 7.1+ (API 25+) · Universal APK (~1.8 MB)</div>
+              <div class="dl-sub">Android 7.1+ (API 25+) · Universal APK (1.84 MiB / 1.92 MB) · SHA-256: <code>1ec4bd24…81f02aa</code></div>
             </div>
             <ol class="dl-steps">
               <li>Enable <strong>USB / Network Debugging</strong> in Developer Options on your TV.</li>
               <li>
                 Connect over Wi-Fi and install the release APK:
                 <div class="copy-cmd">
-                  <span id="adbCmd">adb connect &lt;TV_IP&gt;:5555 &amp;&amp; adb install -r veyra-tv-v0.2.5-release.apk</span>
+                  <span id="adbCmd">adb connect &lt;TV_IP&gt;:5555 &amp;&amp; adb install -r StreamSurf-TV-v0.3.2.apk</span>
                   <button type="button" class="copy-btn" data-target="adbCmd">Copy</button>
                 </div>
               </li>
               <li>Optional: trigger AOT compilation via <code>adb shell cmd package compile -m speed-profile -f dev.veyra.tv.browser</code>.</li>
             </ol>
-            <a class="btn btn-outline" href="https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v0.2.5">View v0.2.5 Release Notes</a>
+            <a class="btn btn-outline" href="https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v0.3.2">View v0.3.2 Release Notes</a>
           </div>
         </div>
       </div>

@@ -361,6 +361,130 @@ object BrowserPreferences {
         getPrefs(context).edit().remove(KEY_ALLOWLISTED_HOSTS).apply()
     }
 
+    // --- Compact Shield Rules & Allowlist Backup/Restore (JSON) ---
+
+    internal const val SHIELD_BACKUP_SCHEMA_VERSION = 1
+    internal const val MAX_BACKUP_HOSTS = 200
+
+    data class ShieldBackup(
+        val schemaVersion: Int,
+        val allowlistedHosts: Set<String>,
+        val disabledShieldSites: Set<String>,
+        val customCosmeticRules: Map<String, List<String>>
+    )
+
+    data class BackupImportResult(
+        val success: Boolean,
+        val importedHosts: Int = 0,
+        val importedDisabledSites: Int = 0,
+        val importedRuleSites: Int = 0
+    )
+
+    internal fun encodeShieldBackupJson(backup: ShieldBackup): String {
+        val root = JSONObject()
+        root.put("version", backup.schemaVersion)
+        root.put("allowlistedHosts", JSONArray(backup.allowlistedHosts.sorted().take(MAX_BACKUP_HOSTS)))
+        root.put("disabledShieldSites", JSONArray(backup.disabledShieldSites.sorted().take(MAX_BACKUP_HOSTS)))
+        root.put("customCosmeticRules", JSONObject(encodeCustomCosmeticRulesJson(backup.customCosmeticRules)))
+        return root.toString()
+    }
+
+    internal fun decodeShieldBackupJson(rawJson: String?): ShieldBackup? {
+        if (rawJson.isNullOrBlank()) return null
+        return try {
+            val root = JSONObject(rawJson)
+            val version = root.optInt("version", -1)
+            if (version != SHIELD_BACKUP_SCHEMA_VERSION) return null
+
+            val hosts = LinkedHashSet<String>()
+            val hostsArr = root.optJSONArray("allowlistedHosts")
+            if (hostsArr != null) {
+                for (i in 0 until hostsArr.length()) {
+                    val norm = dev.veyra.tv.browser.navigation.UrlHandler.normalizeHost(hostsArr.optString(i, ""))
+                    if (!norm.isNullOrBlank() && norm.contains('.')) {
+                        hosts.add(norm)
+                        if (hosts.size >= MAX_BACKUP_HOSTS) break
+                    }
+                }
+            }
+
+            val disabled = LinkedHashSet<String>()
+            val disabledArr = root.optJSONArray("disabledShieldSites")
+            if (disabledArr != null) {
+                for (i in 0 until disabledArr.length()) {
+                    val site = dev.veyra.tv.browser.navigation.UrlHandler.extractRegistrableDomain(
+                        disabledArr.optString(i, "")
+                    )
+                    if (site.isNotBlank() && site.contains('.')) {
+                        disabled.add(site)
+                        if (disabled.size >= MAX_BACKUP_HOSTS) break
+                    }
+                }
+            }
+
+            val rulesObj = root.optJSONObject("customCosmeticRules")
+            val rules = if (rulesObj != null) {
+                decodeCustomCosmeticRulesJson(rulesObj.toString())
+            } else {
+                emptyMap()
+            }
+
+            ShieldBackup(
+                schemaVersion = version,
+                allowlistedHosts = hosts,
+                disabledShieldSites = disabled,
+                customCosmeticRules = rules
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun exportShieldBackupJson(context: Context): String {
+        val backup = ShieldBackup(
+            schemaVersion = SHIELD_BACKUP_SCHEMA_VERSION,
+            allowlistedHosts = getAllowlistedHosts(context),
+            disabledShieldSites = getDisabledShieldSites(context),
+            customCosmeticRules = loadAllCustomCosmeticRules(context)
+        )
+        return encodeShieldBackupJson(backup)
+    }
+
+    fun importShieldBackupJson(context: Context, rawJson: String?): BackupImportResult {
+        val backup = decodeShieldBackupJson(rawJson) ?: return BackupImportResult(success = false)
+        val appCtx = context.applicationContext
+        val mergedHosts = (getAllowlistedHosts(appCtx) + backup.allowlistedHosts).take(MAX_BACKUP_HOSTS).toSet()
+        val mergedDisabled = (getDisabledShieldSites(appCtx) + backup.disabledShieldSites).take(MAX_BACKUP_HOSTS).toSet()
+        val mergedRules = LinkedHashMap<String, List<String>>()
+        mergedRules.putAll(loadAllCustomCosmeticRules(appCtx))
+        for ((site, selectors) in backup.customCosmeticRules) {
+            if (mergedRules.size >= MAX_CUSTOM_RULE_SITES && !mergedRules.containsKey(site)) break
+            val combined = LinkedHashSet<String>()
+            mergedRules[site]?.let { combined.addAll(it) }
+            for (sel in selectors) {
+                if (combined.size >= MAX_CUSTOM_RULES_PER_SITE) break
+                sanitizeCssSelector(sel)?.let { combined.add(it) }
+            }
+            if (combined.isNotEmpty()) {
+                mergedRules[site] = combined.toList()
+            }
+        }
+        synchronized(this) {
+            customCosmeticRulesCache = mergedRules
+            getPrefs(appCtx).edit()
+                .putStringSet(KEY_ALLOWLISTED_HOSTS, mergedHosts)
+                .putStringSet(KEY_SHIELD_DISABLED_SITES, mergedDisabled)
+                .putString(KEY_CUSTOM_COSMETIC_RULES, encodeCustomCosmeticRulesJson(mergedRules))
+                .apply()
+        }
+        return BackupImportResult(
+            success = true,
+            importedHosts = backup.allowlistedHosts.size,
+            importedDisabledSites = backup.disabledShieldSites.size,
+            importedRuleSites = backup.customCosmeticRules.size
+        )
+    }
+
     // --- Last Visited Page Management ---
 
     /** In-memory last-visited cache to avoid repeated SharedPreferences disk reads on Home screen loads. */

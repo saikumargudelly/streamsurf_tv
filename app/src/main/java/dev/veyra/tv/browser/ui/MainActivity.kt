@@ -90,6 +90,18 @@ class MainActivity : AppCompatActivity() {
     private var btnTabsCloseAllView: TextView? = null
     private var rvTabCardsView: RecyclerView? = null
     private var tabsAdapter: TvTabsAdapter? = null
+    private val errorRetryTracker = dev.veyra.tv.browser.engine.WebErrorRetryTracker()
+    private var pendingErrorRetryRunnable: Runnable? = null
+    private var currentFailedUrl: String? = null
+    private var lastRequestedUrl: String? = null
+    private var isWebErrorOverlayVisible: Boolean = false
+    private var webErrorOverlayView: View? = null
+    private var tvWebErrorTitleView: TextView? = null
+    private var tvWebErrorSubtitleView: TextView? = null
+    private var tvWebErrorDetailView: TextView? = null
+    private var btnWebErrorRetryView: TextView? = null
+    private var btnWebErrorHomeView: TextView? = null
+    private var btnWebErrorShieldActionView: TextView? = null
     private val voiceSearchLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
             val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
@@ -255,16 +267,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleDeferredStartupWork() {
-        // Defer Safe Browsing, auto-trim, & GitHub update check until after first Home frame.
-        // WebView itself is created lazily on the first loadWebPage() (or VIEW intent) so Home
-        // stays at WebViews: 0 and startUpWebView() runs completely off the cold-start critical path.
+        // Defer auto-trim & GitHub update check until after first Home frame.
+        // WebView, Safe Browsing, and ProxyController are deferred to lazy first initializeWebView()
+        // so cold-start Home stays at WebViews: 0 with zero sandboxed renderer process spawned.
         window.decorView.post {
-            try {
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
-                    WebViewCompat.startSafeBrowsing(applicationContext) { _ -> }
-                }
-            } catch (_: Throwable) {}
-
             CacheManager.autoTrimIfNeeded(
                 this,
                 webViewProvider = { controller.webView },
@@ -299,7 +305,9 @@ class MainActivity : AppCompatActivity() {
                 handler.removeCallbacks(toolbarAutoHideRunnable)
             },
             onDrawerClosed = { restoreTarget ->
-                if (restoreTarget != null && restoreTarget.isShown && restoreTarget.isFocusable) {
+                if (isWebErrorOverlayVisible) {
+                    btnWebErrorRetryView?.requestFocus()
+                } else if (restoreTarget != null && restoreTarget.isShown && restoreTarget.isFocusable) {
                     restoreTarget.requestFocus()
                 } else {
                     restoreNonCursorFocus()
@@ -441,11 +449,13 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     lastProgressUiValue = -1
                     lastProgressUiUpdateMs = now
-                    binding.pageProgressBar.animate()
-                        .alpha(0f)
-                        .setDuration(250)
-                        .withEndAction { binding.pageProgressBar.visibility = View.GONE }
-                        .start()
+                    if (pendingErrorRetryRunnable == null) {
+                        binding.pageProgressBar.animate()
+                            .alpha(0f)
+                            .setDuration(250)
+                            .withEndAction { binding.pageProgressBar.visibility = View.GONE }
+                            .start()
+                    }
                 }
             },
             onTitleReceivedCallback = { title ->
@@ -500,6 +510,10 @@ class MainActivity : AppCompatActivity() {
 
         webViewClient = VeyraWebViewClient(
             onPageStartedCallback = { url ->
+                if (dev.veyra.tv.browser.engine.WebErrorRecovery.isErrorPageUrl(url)) {
+                    return@VeyraWebViewClient
+                }
+                hideWebErrorOverlay()
                 controller.updateCurrentUrl(url)
                 setPageLoadingState(true)
                 binding.tvCurrentUrl.text = url
@@ -509,9 +523,14 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onPageFinishedCallback = { url ->
+                if (dev.veyra.tv.browser.engine.WebErrorRecovery.isErrorPageUrl(url)) {
+                    return@VeyraWebViewClient
+                }
                 controller.updateCurrentUrl(url)
-                setPageLoadingState(false)
-                revealActiveWebView(reason = "pageFinished", url = url)
+                if (pendingErrorRetryRunnable == null && !isWebErrorOverlayVisible) {
+                    setPageLoadingState(false)
+                    revealActiveWebView(reason = "pageFinished", url = url)
+                }
                 if (url != "about:blank") {
                     binding.tvCurrentUrl.text = url
                     updateToolbarNavigationState()
@@ -521,11 +540,15 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onSslErrorCallback = { url, error ->
+                cancelPendingErrorRetry()
+                hideWebErrorOverlay()
                 setPageLoadingState(false)
                 showSslWarningDialog(url, error)
             },
             onRendererCrashCallback = { didCrash ->
                 handler.removeCallbacks(revealWebViewFallbackRunnable)
+                cancelPendingErrorRetry()
+                hideWebErrorOverlay()
                 setPageLoadingState(false)
                 controller.clearDeadWebViewReference()
                 if (!isActivityResumed) {
@@ -550,9 +573,17 @@ class MainActivity : AppCompatActivity() {
                 revealActiveWebView(reason = "pageError")
             },
             onPageCommitVisibleCallback = { url ->
-                if (url != "about:blank") {
+                if (url != "about:blank" && !dev.veyra.tv.browser.engine.WebErrorRecovery.isErrorPageUrl(url)) {
+                    cancelPendingErrorRetry()
+                    errorRetryTracker.reset()
+                    currentFailedUrl = null
+                    hideWebErrorOverlay()
                     revealActiveWebView(reason = "onPageCommitVisible", url = url)
                 }
+            },
+            isOnlineSupplier = { networkMonitor.isCurrentlyOnline() },
+            onMainFrameErrorCallback = { errorCode, description, failingUrl ->
+                handleMainFrameWebError(errorCode, description, failingUrl)
             }
         )
 
@@ -813,10 +844,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnNavReload.setOnClickListener {
-            if (isPageLoading) {
+            if (isWebErrorOverlayVisible) {
+                val target = lastRequestedUrl ?: currentFailedUrl ?: webViewClient.lastFailedUrl
+                if (!target.isNullOrBlank()) {
+                    retryFailedUrl(target)
+                }
+            } else if (isPageLoading || pendingErrorRetryRunnable != null) {
+                cancelPendingErrorRetry()
                 controller.webView?.stopLoading()
                 setPageLoadingState(false)
             } else {
+                errorRetryTracker.reset()
                 controller.reload()
                 showHudToast("Page reloaded")
             }
@@ -911,6 +949,12 @@ class MainActivity : AppCompatActivity() {
 
     fun loadWebPage(url: String) {
         handler.removeCallbacks(idleParkRunnable)
+        cancelPendingErrorRetry()
+        errorRetryTracker.reset()
+        currentFailedUrl = null
+        val resolved = UrlHandler.stripTrackingParams(UrlHandler.resolveInput(url))
+        lastRequestedUrl = resolved
+        hideWebErrorOverlay()
         dev.veyra.tv.browser.engine.SpeculativeLoadManager.cancelPendingPrefetch()
         if (controller.webView == null) {
             val wv = controller.initializeWebView(webViewClient, webChromeClient)
@@ -920,7 +964,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         controller.webView?.let { attachContinueWatchingBridge(it) }
-        val resolved = UrlHandler.stripTrackingParams(UrlHandler.resolveInput(url))
         val targetHost = UrlHandler.extractHost(resolved)
         dev.veyra.tv.browser.engine.RedirectGuard.recordIntentionalLoad(resolved)
         val shieldLevel = BrowserPreferences.getShieldLevel(this)
@@ -1036,6 +1079,10 @@ class MainActivity : AppCompatActivity() {
             .start()
         showHomePage()
         handler.removeCallbacks(revealWebViewFallbackRunnable)
+        cancelPendingErrorRetry()
+        currentFailedUrl = null
+        lastRequestedUrl = null
+        hideWebErrorOverlay()
         controller.resetForHome()
         controller.onPause()
         controller.setRendererActive(false)
@@ -1409,11 +1456,205 @@ class MainActivity : AppCompatActivity() {
     }
 
 
+    private fun handleMainFrameWebError(errorCode: Int, description: String?, failingUrl: String) {
+        if (isFinishing || isDestroyed) return
+        val targetUrl = failingUrl
+            .takeIf { it.isNotBlank() && !dev.veyra.tv.browser.engine.WebErrorRecovery.isErrorPageUrl(it) }
+            ?: controller.currentUrl?.takeUnless { dev.veyra.tv.browser.engine.WebErrorRecovery.isErrorPageUrl(it) }
+            ?: currentFailedUrl
+        val isOnline = networkMonitor.isCurrentlyOnline()
+        isDeviceOnline = isOnline
+
+        when (val decision = errorRetryTracker.nextAction(errorCode, description, targetUrl, isOnline)) {
+            dev.veyra.tv.browser.engine.WebErrorDecision.Ignore -> return
+            is dev.veyra.tv.browser.engine.WebErrorDecision.ScheduleAutoRetry -> {
+                currentFailedUrl = targetUrl
+                hideWebErrorOverlay()
+                handler.removeCallbacks(revealWebViewFallbackRunnable)
+                controller.webView?.let { wv ->
+                    wv.animate().cancel()
+                    wv.alpha = 0f
+                }
+                binding.pageProgressBar.animate().cancel()
+                binding.pageProgressBar.isIndeterminate = true
+                binding.pageProgressBar.alpha = 1f
+                binding.pageProgressBar.visibility = View.VISIBLE
+                setPageLoadingState(true)
+
+                cancelPendingErrorRetry()
+                val retryTask = Runnable {
+                    pendingErrorRetryRunnable = null
+                    if (isFinishing || isDestroyed || binding.browserContainer.visibility != View.VISIBLE) {
+                        return@Runnable
+                    }
+                    val retryUrl = lastRequestedUrl ?: currentFailedUrl ?: return@Runnable
+                    if (!networkMonitor.isCurrentlyOnline()) {
+                        isDeviceOnline = false
+                        showWebErrorOverlay(
+                            dev.veyra.tv.browser.engine.WebErrorRecovery.resolveCopy(
+                                errorCode = dev.veyra.tv.browser.engine.WebErrorRecovery.ERROR_CONNECT,
+                                description = "ERR_INTERNET_DISCONNECTED",
+                                failedUrl = retryUrl,
+                                isOnline = false
+                            )
+                        )
+                        return@Runnable
+                    }
+                    dev.veyra.tv.browser.engine.RedirectGuard.recordIntentionalLoad(retryUrl)
+                    prepareWebViewForReveal()
+                    setPageLoadingState(true)
+                    controller.loadUrl(retryUrl)
+                }
+                pendingErrorRetryRunnable = retryTask
+                android.util.Log.i(
+                    "VeyraNav",
+                    "Auto-retry ${decision.attemptNumber}/${dev.veyra.tv.browser.engine.WebErrorRecovery.RETRY_DELAYS_MS.size} in ${decision.delayMs}ms for ${lastRequestedUrl ?: targetUrl}"
+                )
+                handler.postDelayed(retryTask, decision.delayMs)
+            }
+            is dev.veyra.tv.browser.engine.WebErrorDecision.ShowOverlay -> {
+                currentFailedUrl = targetUrl
+                showWebErrorOverlay(decision.copy)
+            }
+        }
+    }
+
+    private fun ensureWebErrorOverlayInflated(): View {
+        webErrorOverlayView?.let { return it }
+        val inflated = binding.stubWebErrorOverlay.inflate()
+        webErrorOverlayView = inflated
+        tvWebErrorTitleView = inflated.findViewById(R.id.tvWebErrorTitle)
+        tvWebErrorSubtitleView = inflated.findViewById(R.id.tvWebErrorSubtitle)
+        tvWebErrorDetailView = inflated.findViewById(R.id.tvWebErrorDetail)
+        btnWebErrorRetryView = inflated.findViewById(R.id.btnWebErrorRetry)
+        btnWebErrorHomeView = inflated.findViewById(R.id.btnWebErrorHome)
+        btnWebErrorShieldActionView = inflated.findViewById(R.id.btnWebErrorShieldAction)
+
+        btnWebErrorRetryView?.let { btn ->
+            TvMotionHelper.attachTvFocusAnimation(btn, scaleFactor = 1.05f)
+            btn.setOnClickListener {
+                retryFailedUrl(lastRequestedUrl ?: currentFailedUrl ?: webViewClient.lastFailedUrl)
+            }
+        }
+        btnWebErrorHomeView?.let { btn ->
+            TvMotionHelper.attachTvFocusAnimation(btn, scaleFactor = 1.05f)
+            btn.setOnClickListener {
+                showHomeScreen()
+            }
+        }
+        btnWebErrorShieldActionView?.let { btn ->
+            TvMotionHelper.attachTvFocusAnimation(btn, scaleFactor = 1.05f)
+            btn.setOnClickListener {
+                val originUrl = lastRequestedUrl ?: currentFailedUrl ?: webViewClient.lastFailedUrl
+                val siteDomain = dev.veyra.tv.browser.navigation.UrlHandler.extractRegistrableDomain(originUrl)
+                showBlockedDomainsInspector(siteDomain, pushToBackStack = false)
+            }
+        }
+        return inflated
+    }
+
+    private fun showWebErrorOverlay(copy: dev.veyra.tv.browser.engine.WebErrorCopy) {
+        cancelPendingErrorRetry()
+        handler.removeCallbacks(revealWebViewFallbackRunnable)
+        setPageLoadingState(false)
+        binding.pageProgressBar.animate().cancel()
+        binding.pageProgressBar.visibility = View.GONE
+        controller.webView?.let { wv ->
+            wv.animate().cancel()
+            wv.alpha = 0f
+        }
+
+        val overlay = ensureWebErrorOverlayInflated()
+        tvWebErrorTitleView?.text = copy.title
+        tvWebErrorSubtitleView?.text = copy.subtitle
+        if (!copy.detail.isNullOrBlank()) {
+            tvWebErrorDetailView?.text = copy.detail
+            tvWebErrorDetailView?.visibility = View.VISIBLE
+        } else {
+            tvWebErrorDetailView?.visibility = View.GONE
+        }
+
+        val blockedCount = ContentBlocker.getPageBlockedCount()
+        val showShieldEscape = blockedCount > 0 && copy.title != "No Internet Connection"
+        btnWebErrorShieldActionView?.let { btn ->
+            if (showShieldEscape) {
+                btn.text = "Blocked Hosts ($blockedCount)"
+                btn.visibility = View.VISIBLE
+                btnWebErrorHomeView?.nextFocusRightId = R.id.btnWebErrorShieldAction
+            } else {
+                btn.visibility = View.GONE
+                btnWebErrorHomeView?.nextFocusRightId = View.NO_ID
+            }
+        }
+
+        isWebErrorOverlayVisible = true
+        pointerController.setPointerMode(false)
+        updatePointerStatusUI(false)
+        overlay.visibility = View.VISIBLE
+        overlay.bringToFront()
+        binding.navToolbar.bringToFront()
+        binding.pageProgressBar.bringToFront()
+        btnWebErrorRetryView?.post {
+            if (isWebErrorOverlayVisible && !isFinishing && !isDestroyed) {
+                btnWebErrorRetryView?.requestFocus()
+            }
+        }
+    }
+
+    private fun hideWebErrorOverlay() {
+        isWebErrorOverlayVisible = false
+        webErrorOverlayView?.visibility = View.GONE
+    }
+
+    private fun cancelPendingErrorRetry() {
+        pendingErrorRetryRunnable?.let { handler.removeCallbacks(it) }
+        pendingErrorRetryRunnable = null
+    }
+
+    private fun retryFailedUrl(url: String?, toastMessage: String? = null) {
+        val target = url
+            ?.takeIf { it.isNotBlank() && !dev.veyra.tv.browser.engine.WebErrorRecovery.isErrorPageUrl(it) }
+            ?: return
+        android.util.Log.i("VeyraNav", "Manual Retry clicked -> loading $target")
+        cancelPendingErrorRetry()
+        errorRetryTracker.reset()
+        hideWebErrorOverlay()
+        currentFailedUrl = null
+        webViewClient.errorInCurrentLoad = false
+        webViewClient.hasNetworkError = false
+        webViewClient.lastFailedUrl = null
+        if (controller.webView == null) {
+            loadWebPage(target)
+        } else {
+            dev.veyra.tv.browser.engine.RedirectGuard.recordIntentionalLoad(target)
+            controller.setRendererActive(true)
+            controller.onResume()
+            prepareWebViewForReveal()
+            setPageLoadingState(true)
+            try { controller.webView?.stopLoading() } catch (_: Exception) {}
+            controller.loadUrl(target)
+        }
+        if (!toastMessage.isNullOrBlank()) {
+            showHudToast(toastMessage)
+        }
+    }
+
     private fun handleNetworkStateChanged(isOnline: Boolean) {
         if (isFinishing || isDestroyed) return
         isDeviceOnline = isOnline
         showNetworkStatusBanner(isOnline)
         if (!isOnline) {
+            if (pendingErrorRetryRunnable != null && !currentFailedUrl.isNullOrBlank()) {
+                cancelPendingErrorRetry()
+                showWebErrorOverlay(
+                    dev.veyra.tv.browser.engine.WebErrorRecovery.resolveCopy(
+                        errorCode = dev.veyra.tv.browser.engine.WebErrorRecovery.ERROR_CONNECT,
+                        description = "ERR_INTERNET_DISCONNECTED",
+                        failedUrl = currentFailedUrl,
+                        isOnline = false
+                    )
+                )
+            }
             networkMonitor.scheduleOneShotOnlineRetry {
                 dev.veyra.tv.browser.filter.FilterListUpdater.retryIfPending(applicationContext) {
                     (ContentBlocker.engine as? dev.veyra.tv.browser.filter.FilterListAdBlockingEngine)
@@ -1430,14 +1671,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (binding.browserContainer.visibility == View.VISIBLE) {
-            if (webViewClient.hasNetworkError) {
-                val wv = controller.webView
-                val failedUrl = webViewClient.lastFailedUrl
-                if (wv != null && !wv.url.isNullOrBlank() && wv.url != "about:blank") {
-                    wv.reload()
-                } else if (!failedUrl.isNullOrBlank()) {
-                    loadWebPage(failedUrl)
-                }
+            val failedUrl = lastRequestedUrl ?: currentFailedUrl ?: webViewClient.lastFailedUrl
+            if ((isWebErrorOverlayVisible || webViewClient.hasNetworkError) && !failedUrl.isNullOrBlank()) {
+                retryFailedUrl(
+                    failedUrl,
+                    toastMessage = getString(R.string.error_back_online_retrying)
+                )
             } else {
                 val resumeJs = """
                     (function() {
@@ -1558,8 +1797,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        if (isWebErrorOverlayVisible &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                dev.veyra.tv.browser.engine.RedirectGuard.recordUserGesture()
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
         // Quick Remote Toggle: Hold OK/Enter (~600ms) toggles Virtual Pointer Mode both ON and OFF
-        if (event.action == KeyEvent.ACTION_DOWN && !isEditingText &&
+        if (event.action == KeyEvent.ACTION_DOWN && !isEditingText && !isWebErrorOverlayVisible &&
             binding.browserContainer.visibility == View.VISIBLE && event.repeatCount == 12 &&
             (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
             togglePointerMode()
@@ -1576,13 +1826,13 @@ class MainActivity : AppCompatActivity() {
             dev.veyra.tv.browser.engine.RedirectGuard.recordUserGesture()
         }
 
-        if (zapperController.isActive && !isEditingText) {
+        if (zapperController.isActive && !isEditingText && !isWebErrorOverlayVisible) {
             if (zapperController.handleKeyEvent(event)) {
                 return true
             }
         }
 
-        if (pointerController.isPointerModeActive && !isEditingText) {
+        if (pointerController.isPointerModeActive && !isEditingText && !isWebErrorOverlayVisible) {
             if (pointerController.handleKeyEvent(event)) {
                 return true
             }
@@ -1605,10 +1855,14 @@ class MainActivity : AppCompatActivity() {
                     if (binding.browserContainer.visibility == View.VISIBLE && !sideDrawerController.isOpen) {
                         if (binding.navToolbar.hasFocus()) {
                             hideNavToolbar()
-                            controller.webView?.requestFocus()
+                            if (isWebErrorOverlayVisible) {
+                                btnWebErrorRetryView?.requestFocus()
+                            } else {
+                                controller.webView?.requestFocus()
+                            }
                             consumedActionDownKey = KeyEvent.KEYCODE_DPAD_DOWN
                             return true
-                        } else if (isNavToolbarVisible && !inTvApp) {
+                        } else if (isNavToolbarVisible && !inTvApp && !isWebErrorOverlayVisible) {
                             hideNavToolbar()
                         }
                     }
@@ -1639,7 +1893,15 @@ class MainActivity : AppCompatActivity() {
                     if (binding.browserContainer.visibility == View.VISIBLE) {
                         if (binding.navToolbar.hasFocus()) {
                             hideNavToolbar()
-                            controller.webView?.requestFocus()
+                            if (isWebErrorOverlayVisible) {
+                                btnWebErrorRetryView?.requestFocus()
+                            } else {
+                                controller.webView?.requestFocus()
+                            }
+                            return true
+                        }
+                        if (isWebErrorOverlayVisible) {
+                            showHomeScreen()
                             return true
                         }
                         if (inTvApp) {
@@ -1833,6 +2095,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         isActivityResumed = false
+        cancelPendingErrorRetry()
         dev.veyra.tv.browser.engine.SpeculativeLoadManager.cancelPendingPrefetch()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         controller.webView?.evaluateJavascript("window.__veyraFlushContinueWatching && window.__veyraFlushContinueWatching();", null)
@@ -1882,6 +2145,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        cancelPendingErrorRetry()
         dev.veyra.tv.browser.engine.SpeculativeLoadManager.cancelPendingPrefetch()
         networkMonitor.stop()
         networkBannerAutoHideRunnable?.let { binding.tvNetworkStatusBanner.removeCallbacks(it) }
@@ -2125,7 +2389,16 @@ class MainActivity : AppCompatActivity() {
                     iconRes = R.drawable.ic_nav_reload,
                     title = "Reload page to apply changes"
                 ) {
-                    controller.reload()
+                    if (isWebErrorOverlayVisible) {
+                        val target = lastRequestedUrl ?: currentFailedUrl ?: webViewClient.lastFailedUrl
+                        if (!target.isNullOrBlank()) {
+                            retryFailedUrl(target)
+                        } else {
+                            controller.reload()
+                        }
+                    } else {
+                        controller.reload()
+                    }
                 }
             )
             val normalizedSite = siteDomain.lowercase()
@@ -2500,6 +2773,9 @@ class MainActivity : AppCompatActivity() {
         when {
             webChromeClient.isFullscreen -> {
                 binding.fullscreenContainer.getChildAt(0)?.requestFocus()
+            }
+            isWebErrorOverlayVisible -> {
+                btnWebErrorRetryView?.requestFocus()
             }
             binding.browserContainer.visibility == View.VISIBLE -> {
                 controller.webView?.requestFocus()

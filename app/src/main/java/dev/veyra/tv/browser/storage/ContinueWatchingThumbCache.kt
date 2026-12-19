@@ -279,6 +279,12 @@ object ContinueWatchingThumbCache {
         }
     }
 
+    fun evictMemoryCache() {
+        synchronized(memoryCache) {
+            memoryCache.evictAll()
+        }
+    }
+
     internal fun decodeSampledRgb565(path: String, maxWidth: Int, maxHeight: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
