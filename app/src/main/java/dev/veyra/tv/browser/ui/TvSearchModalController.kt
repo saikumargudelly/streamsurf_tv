@@ -58,6 +58,16 @@ class TvSearchModalController(
     val isOpen: Boolean
         get() = rootView?.visibility == View.VISIBLE
 
+    fun activeEditText(): EditText? = if (isOpen && ::etInput.isInitialized) etInput else null
+
+    fun submitCurrentText() {
+        if (!::etInput.isInitialized) return
+        val query = etInput.text?.toString()?.trim().orEmpty()
+        if (query.isNotEmpty()) {
+            submit(query)
+        }
+    }
+
     fun show(initialText: String? = null) {
         if (!isOpen) {
             previousFocusView = activity.currentFocus

@@ -39,7 +39,14 @@ class VirtualPointerController(
     var isPointerModeActive: Boolean = false
         private set
 
-    var onCursorNearTopToolbar: ((Boolean) -> Unit)? = null
+    var onTopEdgeDwellReveal: (() -> Unit)? = null
+    private var isTopEdgeDwellScheduled: Boolean = false
+    private val topEdgeDwellRunnable = Runnable {
+        isTopEdgeDwellScheduled = false
+        if (isPointerModeActive && cursorY <= 0f) {
+            onTopEdgeDwellReveal?.invoke()
+        }
+    }
     var onPointerAutoHidden: (() -> Unit)? = null
 
     private var cursorX: Float = 0f
@@ -246,7 +253,46 @@ class VirtualPointerController(
             handler.removeCallbacks(resetRotationRunnable)
             handler.removeCallbacks(fullscreenAutoHideRunnable)
             handler.removeCallbacks(inactivityAutoHideRunnable)
+            cancelTopEdgeDwell()
         }
+    }
+
+    private fun scheduleTopEdgeDwell() {
+        if (!isTopEdgeDwellScheduled) {
+            isTopEdgeDwellScheduled = true
+            handler.postDelayed(topEdgeDwellRunnable, TOP_EDGE_DWELL_MS)
+        }
+    }
+
+    fun cancelTopEdgeDwell() {
+        if (isTopEdgeDwellScheduled) {
+            isTopEdgeDwellScheduled = false
+            handler.removeCallbacks(topEdgeDwellRunnable)
+        }
+    }
+
+    fun hideCursorForOverlay() {
+        cancelTopEdgeDwell()
+        cursorView.animate().cancel()
+        cursorView.visibility = View.GONE
+        handler.removeCallbacks(hoverDebounceRunnable)
+        handler.removeCallbacks(resetRotationRunnable)
+        handler.removeCallbacks(fullscreenAutoHideRunnable)
+        handler.removeCallbacks(inactivityAutoHideRunnable)
+    }
+
+    fun restoreCursorAfterOverlay(nudgeY: Float = 24f) {
+        if (!isPointerModeActive) return
+        val maxY = (container.height - cursorView.height).toFloat().coerceAtLeast(0f)
+        cursorY = cursorY.coerceAtLeast(nudgeY).coerceAtMost(maxY)
+        cursorView.x = cursorX
+        cursorView.y = cursorY
+        cursorView.alpha = 1f
+        cursorView.visibility = View.VISIBLE
+        cursorView.bringToFront()
+        scheduleHoverCheck()
+        scheduleFullscreenAutoHide()
+        scheduleInactivityAutoHide()
     }
 
     /**
@@ -280,6 +326,11 @@ class VirtualPointerController(
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     cursorY = (cursorY - step).coerceIn(0f, maxY)
                     animateCursorMotion(cursorX, cursorY, tiltAngle = 0f)
+                    if (cursorY <= 0f) {
+                        scheduleTopEdgeDwell()
+                    } else {
+                        cancelTopEdgeDwell()
+                    }
 
                     // Edge scroll assist at page top
                     if (cursorY <= 28f * density) {
@@ -299,6 +350,7 @@ class VirtualPointerController(
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    cancelTopEdgeDwell()
                     cursorY = (cursorY + step).coerceIn(0f, maxY)
                     animateCursorMotion(cursorX, cursorY, tiltAngle = 0f)
 
@@ -320,6 +372,7 @@ class VirtualPointerController(
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    cancelTopEdgeDwell()
                     cursorX = (cursorX - step).coerceIn(0f, maxX)
                     animateCursorMotion(cursorX, cursorY, tiltAngle = -7f)
                     val targetWebView = webViewProvider()
@@ -335,6 +388,7 @@ class VirtualPointerController(
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    cancelTopEdgeDwell()
                     cursorX = (cursorX + step).coerceIn(0f, maxX)
                     animateCursorMotion(cursorX, cursorY, tiltAngle = 7f)
                     val targetWebView = webViewProvider()
@@ -392,6 +446,9 @@ class VirtualPointerController(
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                        cancelTopEdgeDwell()
+                    }
                     scheduleRotationReset()
                     scheduleHoverCheck(delayMs = 60L)
                     return true
@@ -423,9 +480,6 @@ class VirtualPointerController(
             handler.removeCallbacks(resetRotationRunnable)
             handler.postDelayed(resetRotationRunnable, 140L)
         }
-
-        val targetTipY = targetY + tipOffsetY
-        onCursorNearTopToolbar?.invoke(targetTipY <= 56f * density)
 
         // Dispatch continuous hover movement to WebView so video cards, previews, and hover styles respond
         val targetWebView = webViewProvider()
@@ -805,12 +859,79 @@ class VirtualPointerController(
     }
 
     /**
+     * Moves the virtual cursor by relative pixel deltas (e.g. from Phone Web Remote trackpad).
+     * Automatically activates pointer mode if needed.
+     */
+    fun movePointerBy(dx: Float, dy: Float) {
+        if (!isPointerModeActive) {
+            setPointerMode(true)
+        }
+        wakeCursor()
+        val maxX = (container.width - cursorView.width).toFloat().coerceAtLeast(0f)
+        val maxY = (container.height - cursorView.height).toFloat().coerceAtLeast(0f)
+        cursorX = (cursorX + dx).coerceIn(0f, maxX)
+        cursorY = (cursorY + dy).coerceIn(0f, maxY)
+        cursorView.x = cursorX
+        cursorView.y = cursorY
+
+        val targetWebView = webViewProvider()
+        if (targetWebView != null && targetWebView.isShown) {
+            val loc = IntArray(2)
+            targetWebView.getLocationOnScreen(loc)
+            val lx = (cursorX + tipOffsetX - loc[0]).coerceIn(0f, targetWebView.width.toFloat())
+            val ly = (cursorY + tipOffsetY - loc[1]).coerceIn(0f, targetWebView.height.toFloat())
+            dispatchHoverToWebView(targetWebView, lx, ly)
+        }
+        scheduleHoverCheck(delayMs = 120L)
+    }
+
+    /**
+     * Dispatches a click at the current cursor apex position (used by Phone Web Remote).
+     */
+    fun getTipScreenPosition(out: FloatArray) {
+        cursorView.getLocationOnScreen(tmpScreenLoc)
+        out[0] = tmpScreenLoc[0] + tipOffsetX
+        out[1] = tmpScreenLoc[1] + tipOffsetY
+    }
+
+    private val tmpScreenLoc = IntArray(2)
+
+    fun clickAtCursor() {
+        if (!isPointerModeActive) {
+            setPointerMode(true)
+        }
+        wakeCursor()
+        performClickAtCursor()
+    }
+
+    /**
+     * Scrolls the active WebView or Home scroll container by the given pixel deltas.
+     */
+    fun scrollBy(dx: Int, dy: Int) {
+        if (dx == 0 && dy == 0) return
+        val targetWebView = webViewProvider()
+        if (targetWebView != null && targetWebView.isShown) {
+            scrollWebView(dx, dy, targetWebView)
+        } else {
+            val homeScroll = homeScrollProvider()
+            if (homeScroll != null && homeScroll.isShown) {
+                homeScroll.scrollBy(dx, dy)
+            }
+        }
+    }
+
+    /**
      * Releases handler callbacks and running animations when parent Activity is destroyed.
      */
     fun destroy() {
+        cancelTopEdgeDwell()
         handler.removeCallbacksAndMessages(null)
         cursorView.animate().cancel()
         isCheckingHover = false
-        onCursorNearTopToolbar = null
+        onTopEdgeDwellReveal = null
+    }
+
+    companion object {
+        const val TOP_EDGE_DWELL_MS = 450L
     }
 }

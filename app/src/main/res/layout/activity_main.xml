@@ -162,6 +162,23 @@
                         android:src="@drawable/ic_ref_search"
                         app:tint="@color/icon_default"
                         android:nextFocusLeft="@+id/btnNavPillHistory"
+                        android:nextFocusRight="@+id/btnTopPhoneRemote"
+                        android:nextFocusDown="@+id/btnHeroResume" />
+
+                    <!-- Phone Remote QR Button -->
+                    <ImageButton
+                        android:id="@+id/btnTopPhoneRemote"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_circle_icon_button"
+                        android:clickable="true"
+                        android:contentDescription="Phone Remote QR"
+                        android:focusable="true"
+                        android:padding="8dp"
+                        android:src="@drawable/ic_nav_phone_remote"
+                        app:tint="@color/icon_default"
+                        android:nextFocusLeft="@+id/btnTopSearch"
                         android:nextFocusRight="@+id/btnTileSettings"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
@@ -178,7 +195,7 @@
                         android:padding="8dp"
                         android:src="@android:drawable/ic_menu_preferences"
                         app:tint="@color/icon_default"
-                        android:nextFocusLeft="@+id/btnTopSearch"
+                        android:nextFocusLeft="@+id/btnTopPhoneRemote"
                         android:nextFocusRight="@+id/btnHomeUpdate"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
@@ -1092,6 +1109,20 @@
             android:progressTint="@color/accent_primary"
             android:visibility="gone" />
 
+        <!-- Modal Scrim behind navToolbar (No real-time blur for 60fps on low-RAM TVs) -->
+        <View
+            android:id="@+id/navToolbarScrim"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0"
+            android:background="#B3000000"
+            android:clickable="false"
+            android:elevation="10dp"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+
         <!-- Top Navigation Toolbar with Full Remote D-pad focus chain (Floating Overlay inside 5% overscan safe-zone) -->
         <LinearLayout
             android:id="@+id/navToolbar"
@@ -1217,26 +1248,48 @@
                 android:contentDescription="Toggle TV Pointer Mode"
                 android:focusable="true"
                 android:nextFocusLeft="@+id/btnNavBookmark"
-                android:nextFocusRight="@+id/btnNavFullscreen"
+                android:nextFocusRight="@+id/btnNavPhoneRemote"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_ref_pointer"
                 app:tint="@color/icon_default" />
 
-            <!-- Fullscreen Toggle Action -->
-            <ImageButton
-                android:id="@+id/btnNavFullscreen"
+            <!-- Phone Remote QR Button -->
+            <FrameLayout
                 android:layout_width="38dp"
                 android:layout_height="38dp"
-                android:padding="8dp"
                 android:layout_marginStart="6dp"
-                android:background="@drawable/bg_nav_btn_selector"
-                android:contentDescription="Toggle Fullscreen Video"
-                android:focusable="true"
-                android:nextFocusLeft="@+id/btnNavPointer"
-                android:nextFocusRight="@+id/btnNavMore"
-                android:nextFocusDown="@+id/activeWebView"
-                android:src="@drawable/ic_nav_fullscreen"
-                app:tint="@color/icon_default" />
+                android:clipChildren="false"
+                android:clipToPadding="false">
+
+                <ImageButton
+                    android:id="@+id/btnNavPhoneRemote"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:padding="8dp"
+                    android:background="@drawable/bg_nav_btn_selector"
+                    android:contentDescription="Phone Remote QR"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:nextFocusLeft="@+id/btnNavPointer"
+                    android:nextFocusRight="@+id/btnNavMore"
+                    android:nextFocusDown="@+id/activeWebView"
+                    android:src="@drawable/ic_nav_phone_remote"
+                    app:tint="@color/icon_default" />
+
+                <View
+                    android:id="@+id/dotRemoteActive"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:layout_gravity="top|end"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_chip_status"
+                    android:backgroundTint="@color/semantic_live"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
+            </FrameLayout>
 
             <!-- More / Settings Dropdown Button -->
             <ImageButton
@@ -1249,7 +1302,7 @@
                 android:contentDescription="More Options"
                 android:focusable="true"
                 android:clickable="true"
-                android:nextFocusLeft="@+id/btnNavFullscreen"
+                android:nextFocusLeft="@+id/btnNavPhoneRemote"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_nav_more"
                 app:tint="@color/icon_default" />

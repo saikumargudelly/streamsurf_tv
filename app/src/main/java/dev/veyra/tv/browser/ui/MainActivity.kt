@@ -45,6 +45,7 @@ import dev.veyra.tv.browser.engine.VeyraWebViewController
 import dev.veyra.tv.browser.filter.ContentBlocker
 import dev.veyra.tv.browser.navigation.NetworkMonitor
 import dev.veyra.tv.browser.navigation.UrlHandler
+import dev.veyra.tv.browser.remote.LanRemoteServer
 import dev.veyra.tv.browser.security.SecurityPolicy
 import dev.veyra.tv.browser.storage.Bookmark
 import dev.veyra.tv.browser.storage.BrowserPreferences
@@ -72,6 +73,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pointerController: VirtualPointerController
     private lateinit var zapperController: ElementZapperController
     private lateinit var networkMonitor: NetworkMonitor
+    private var lanRemoteServer: LanRemoteServer? = null
+    private var activeRemoteDialog: android.app.Dialog? = null
     private var networkBannerAutoHideRunnable: Runnable? = null
     private val handler = Handler(Looper.getMainLooper())
     private var isNavToolbarVisible: Boolean = true
@@ -119,6 +122,31 @@ class MainActivity : AppCompatActivity() {
                 scheduleToolbarAutoHide()
             }
         }
+    }
+
+    private val menuAutoCloseRunnable = Runnable {
+        dismissBrowserMenu()
+    }
+    private val pointerTipScreenPos = FloatArray(2)
+
+    private fun scheduleMenuAutoClose() {
+        handler.removeCallbacks(menuAutoCloseRunnable)
+        if (!isFinishing && !isDestroyed && ::sideDrawerController.isInitialized && sideDrawerController.isOpen) {
+            handler.postDelayed(menuAutoCloseRunnable, MENU_AUTO_CLOSE_MS)
+        }
+    }
+
+    private fun cancelMenuAutoClose() {
+        handler.removeCallbacks(menuAutoCloseRunnable)
+    }
+
+    private fun dismissBrowserMenu(): Boolean {
+        cancelMenuAutoClose()
+        if (::sideDrawerController.isInitialized && sideDrawerController.isOpen) {
+            sideDrawerController.dismiss()
+            return true
+        }
+        return false
     }
 
     private fun scheduleToolbarAutoHide() {
@@ -186,26 +214,69 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun showNavToolbar() {
+    private var previousWebViewDescendantFocusability: Int = ViewGroup.FOCUS_AFTER_DESCENDANTS
+    private var hidCursorForToolbar: Boolean = false
+    @Volatile private var remoteVideoPlaying: Boolean = false
+    @Volatile private var remoteVideoMuted: Boolean = false
+    @Volatile private var remoteInputFocused: Boolean = false
+    @Volatile private var remoteInputText: String = ""
+    private var lastRemoteProbeMs: Long = 0L
+
+    fun showNavToolbar() = showToolbar(autoHide = true)
+
+    fun showToolbar(autoHide: Boolean = true) {
+        handler.removeCallbacks(toolbarAutoHideRunnable)
         binding.navToolbar.animate().cancel()
+        binding.navToolbarScrim.animate().cancel()
         isNavToolbarVisible = true
+
+        if (::pointerController.isInitialized && pointerController.isPointerModeActive) {
+            pointerController.cancelTopEdgeDwell()
+            pointerController.hideCursorForOverlay()
+            hidCursorForToolbar = true
+        }
+
+        if (binding.webViewContainer.descendantFocusability != ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
+            previousWebViewDescendantFocusability = binding.webViewContainer.descendantFocusability
+            binding.webViewContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+
+        binding.navToolbarScrim.visibility = View.VISIBLE
+        binding.navToolbarScrim.bringToFront()
+        binding.navToolbarScrim.animate()
+            .alpha(1f)
+            .setDuration(120L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
+
         binding.navToolbar.visibility = View.VISIBLE
         binding.navToolbar.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         binding.navToolbar.bringToFront()
         binding.navToolbar.animate()
             .translationY(0f)
             .alpha(1f)
-            .setDuration(180L)
+            .setDuration(140L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
             .apply { if (binding.browserContainer.visibility == View.VISIBLE) withLayer() }
             .start()
-        scheduleToolbarAutoHide()
+
+        if (binding.browserContainer.visibility == View.VISIBLE) {
+            binding.btnNavHome.requestFocus()
+        }
+        if (autoHide) {
+            scheduleToolbarAutoHide()
+        }
     }
 
-    fun hideNavToolbar() {
+    fun hideNavToolbar() = hideToolbar()
+
+    fun hideToolbar() {
         handler.removeCallbacks(toolbarAutoHideRunnable)
         binding.navToolbar.animate().cancel()
+        binding.navToolbarScrim.animate().cancel()
         isNavToolbarVisible = false
         binding.navToolbar.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        binding.webViewContainer.descendantFocusability = previousWebViewDescendantFocusability
         if (binding.navToolbar.hasFocus()) {
             binding.navToolbar.clearFocus()
             val targetFocus = if (webChromeClient.isFullscreen) {
@@ -215,6 +286,12 @@ class MainActivity : AppCompatActivity() {
             }
             targetFocus?.requestFocus()
         }
+        if (hidCursorForToolbar) {
+            hidCursorForToolbar = false
+            if (::pointerController.isInitialized && pointerController.isPointerModeActive) {
+                pointerController.restoreCursorAfterOverlay(nudgeY = 24f)
+            }
+        }
         val topMarginPx = (binding.navToolbar.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin
             ?: (27f * resources.displayMetrics.density).toInt()
         val hideDistance = if (binding.navToolbar.height > 0) {
@@ -222,10 +299,19 @@ class MainActivity : AppCompatActivity() {
         } else {
             (56f + 27f) * resources.displayMetrics.density
         }
+        binding.navToolbarScrim.animate()
+            .alpha(0f)
+            .setDuration(100L)
+            .withEndAction {
+                if (!isNavToolbarVisible) {
+                    binding.navToolbarScrim.visibility = View.GONE
+                }
+            }
+            .start()
         binding.navToolbar.animate()
             .translationY(-hideDistance)
             .alpha(0f)
-            .setDuration(180L)
+            .setDuration(120L)
             .withLayer()
             .withEndAction {
                 if (!isNavToolbarVisible) {
@@ -303,8 +389,10 @@ class MainActivity : AppCompatActivity() {
             viewStub = binding.stubSideDrawer,
             onDrawerOpened = {
                 handler.removeCallbacks(toolbarAutoHideRunnable)
+                scheduleMenuAutoClose()
             },
             onDrawerClosed = { restoreTarget ->
+                cancelMenuAutoClose()
                 if (isWebErrorOverlayVisible) {
                     btnWebErrorRetryView?.requestFocus()
                 } else if (restoreTarget != null && restoreTarget.isShown && restoreTarget.isFocusable) {
@@ -313,6 +401,9 @@ class MainActivity : AppCompatActivity() {
                     restoreNonCursorFocus()
                 }
                 scheduleToolbarAutoHide()
+            },
+            onUserInteraction = {
+                scheduleMenuAutoClose()
             }
         )
     }
@@ -361,13 +452,9 @@ class MainActivity : AppCompatActivity() {
             }
         )
         pointerController.initialize()
-        pointerController.onCursorNearTopToolbar = { nearTop ->
-            if (binding.browserContainer.visibility == View.VISIBLE && pointerController.isPointerModeActive) {
-                if (nearTop && !isNavToolbarVisible) {
-                    showNavToolbar()
-                } else if (!nearTop && isNavToolbarVisible && !binding.navToolbar.hasFocus()) {
-                    hideNavToolbar()
-                }
+        pointerController.onTopEdgeDwellReveal = {
+            if (binding.browserContainer.visibility == View.VISIBLE && !isNavToolbarVisible) {
+                showNavToolbar()
             }
         }
         pointerController.onPointerAutoHidden = {
@@ -596,6 +683,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupHomeActions() {
+        binding.btnTopPhoneRemote.setOnClickListener {
+            openPhoneRemoteDialog()
+        }
         binding.btnTileSettings.setOnClickListener {
             showHomeSettingsDialog()
         }
@@ -868,9 +958,8 @@ class MainActivity : AppCompatActivity() {
             togglePointerMode()
         }
 
-        // Fullscreen Video Toggle Action
-        binding.btnNavFullscreen.setOnClickListener {
-            toggleFullscreen()
+        binding.btnNavPhoneRemote.setOnClickListener {
+            openPhoneRemoteDialog()
         }
 
         binding.btnNavMore.setOnClickListener {
@@ -899,7 +988,7 @@ class MainActivity : AppCompatActivity() {
             binding.tvCurrentUrl,
             binding.btnNavBookmark,
             binding.btnNavPointer,
-            binding.btnNavFullscreen,
+            binding.btnNavPhoneRemote,
             binding.btnNavMore
         )
         toolbarButtons.forEach { btn ->
@@ -1377,8 +1466,16 @@ class MainActivity : AppCompatActivity() {
         wv.evaluateJavascript(js) { result ->
             val clean = result?.trim('"') ?: "none"
             when (clean) {
-                "playing" -> showHudToast("▶ Playing")
-                "paused" -> showHudToast("⏸ Paused")
+                "playing" -> {
+                    remoteVideoPlaying = true
+                    updateKeepScreenOn()
+                    showHudToast("▶ Playing")
+                }
+                "paused" -> {
+                    remoteVideoPlaying = false
+                    updateKeepScreenOn()
+                    showHudToast("⏸ Paused")
+                }
             }
         }
     }
@@ -1832,7 +1929,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        if (pointerController.isPointerModeActive && !isEditingText && !isWebErrorOverlayVisible) {
+        if (pointerController.isPointerModeActive && !isEditingText && !isWebErrorOverlayVisible && !isNavToolbarVisible) {
             if (pointerController.handleKeyEvent(event)) {
                 return true
             }
@@ -1850,21 +1947,10 @@ class MainActivity : AppCompatActivity() {
 
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    // Down Arrow: Hide header address bar and transfer focus when toolbar is focused;
-                    // if WebView already has focus, hide toolbar passively without swallowing the key.
-                    if (binding.browserContainer.visibility == View.VISIBLE && !sideDrawerController.isOpen) {
-                        if (binding.navToolbar.hasFocus()) {
-                            hideNavToolbar()
-                            if (isWebErrorOverlayVisible) {
-                                btnWebErrorRetryView?.requestFocus()
-                            } else {
-                                controller.webView?.requestFocus()
-                            }
-                            consumedActionDownKey = KeyEvent.KEYCODE_DPAD_DOWN
-                            return true
-                        } else if (isNavToolbarVisible && !inTvApp && !isWebErrorOverlayVisible) {
-                            hideNavToolbar()
-                        }
+                    if (binding.browserContainer.visibility == View.VISIBLE && !sideDrawerController.isOpen && isNavToolbarVisible) {
+                        hideNavToolbar()
+                        consumedActionDownKey = KeyEvent.KEYCODE_DPAD_DOWN
+                        return true
                     }
                 }
                 KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_BOOKMARK -> {
@@ -1882,6 +1968,10 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 KeyEvent.KEYCODE_BACK -> {
+                    if (binding.browserContainer.visibility == View.VISIBLE && isNavToolbarVisible) {
+                        hideNavToolbar()
+                        return true
+                    }
                     if (webChromeClient.isFullscreen && !inTvApp) {
                         webChromeClient.onHideCustomView()
                         return true
@@ -2064,12 +2154,24 @@ class MainActivity : AppCompatActivity() {
         return handled
     }
 
+    private fun updateKeepScreenOn() {
+        val shouldKeepOn = webChromeClient.isFullscreen || remoteVideoPlaying
+        if (shouldKeepOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         networkMonitor.start()
         controller.webView?.resumeTimers()
         if (binding.browserContainer.visibility == View.VISIBLE) {
             controller.onResume()
+        }
+        if (BrowserPreferences.isRemoteEnabled(this) && lanRemoteServer?.isRunning != true) {
+            startLanRemoteServer(showDialog = false, rotateToken = false)
         }
     }
 
@@ -2096,6 +2198,11 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         isActivityResumed = false
         cancelPendingErrorRetry()
+        cancelMenuAutoClose()
+        handler.removeCallbacks(toolbarAutoHideRunnable)
+        if (::pointerController.isInitialized) {
+            pointerController.cancelTopEdgeDwell()
+        }
         dev.veyra.tv.browser.engine.SpeculativeLoadManager.cancelPendingPrefetch()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         controller.webView?.evaluateJavascript("window.__veyraFlushContinueWatching && window.__veyraFlushContinueWatching();", null)
@@ -2105,6 +2212,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        stopLanRemoteServer(clearPersistence = false)
         networkMonitor.stop()
         abandonPlaybackAudioFocus()
         controller.setRendererActive(false)
@@ -2145,7 +2253,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        stopLanRemoteServer(clearPersistence = false)
         cancelPendingErrorRetry()
+        cancelMenuAutoClose()
+        handler.removeCallbacks(toolbarAutoHideRunnable)
+        if (::pointerController.isInitialized) {
+            pointerController.cancelTopEdgeDwell()
+        }
         dev.veyra.tv.browser.engine.SpeculativeLoadManager.cancelPendingPrefetch()
         networkMonitor.stop()
         networkBannerAutoHideRunnable?.let { binding.tvNetworkStatusBanner.removeCallbacks(it) }
@@ -2205,20 +2319,6 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     showHomeScreen()
                     showTabsPage()
-                },
-                TvSideDrawerController.DrawerItem.Action(
-                    iconRes = R.drawable.ic_ref_globe,
-                    title = "Desktop Mode",
-                    badge = if (controller.isDesktopMode) "ON" else "OFF",
-                    badgeActive = controller.isDesktopMode,
-                    dismissOnClick = false
-                ) { handle ->
-                    val isDesktop = controller.toggleDesktopMode()
-                    BrowserPreferences.setDomainDesktopMode(this, host, isDesktop)
-                    handle.updateBadge(if (isDesktop) "ON" else "OFF", isDesktop)
-                    showHudToast(
-                        if (isDesktop) "Desktop Web Mode: ON (1440px)" else "Standard Web Mode: ON"
-                    )
                 },
                 TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_ref_shield,
@@ -2349,6 +2449,14 @@ class MainActivity : AppCompatActivity() {
                     }
                 ),
                 TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_nav_phone_remote,
+                    title = "Phone Remote",
+                    badge = if (lanRemoteServer?.isRunning == true) "ON" else "OFF",
+                    badgeActive = lanRemoteServer?.isRunning == true
+                ) {
+                    openPhoneRemoteDialog()
+                },
+                TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_nav_qr_login,
                     title = "TV QR / Code Sign-In"
                 ) {
@@ -2369,6 +2477,590 @@ class MainActivity : AppCompatActivity() {
             subtitle = host.ifBlank { null },
             items = items
         )
+    }
+
+    // --- On-Demand Embedded LAN Phone Web Remote ---
+
+    private fun openPhoneRemoteDialog() {
+        activeRemoteDialog?.dismiss()
+        activeRemoteDialog = null
+
+        val existing = lanRemoteServer
+        if (existing != null && existing.isRunning) {
+            updateRemoteIndicator(true)
+            activeRemoteDialog = RemoteDialog.show(
+                context = this,
+                info = existing.serverInfo,
+                errorMessage = null,
+                onStopRequested = { stopLanRemoteServer(clearPersistence = true) },
+                onNewQrRequested = { rotatePhoneRemoteToken() }
+            )
+            return
+        }
+
+        startLanRemoteServer(showDialog = true, rotateToken = false)
+    }
+
+    private fun rotatePhoneRemoteToken() {
+        stopLanRemoteServer(clearPersistence = true)
+        startLanRemoteServer(showDialog = true, rotateToken = true)
+    }
+
+    private fun createLanRemoteServer(): LanRemoteServer {
+        return LanRemoteServer(
+            htmlProvider = { loadRemoteHtmlAsset() },
+            listener = object : LanRemoteServer.Listener {
+                override fun onNavigate(input: String) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        dismissRemoteDialogIfShowing()
+                        dismissBrowserMenu()
+                        if (::searchModalController.isInitialized && searchModalController.isOpen) {
+                            searchModalController.dismiss(restoreFocus = false)
+                        }
+                        loadWebPage(UrlHandler.resolveInput(input))
+                        hideToolbar()
+                    }
+                }
+
+                override fun onType(text: String, submit: Boolean) {
+                    onTypeWithTarget(text, submit)
+                }
+
+                override fun onTypeWithTarget(text: String, submit: Boolean): String {
+                    val result = java.util.concurrent.atomic.AtomicReference("none")
+                    val latch = java.util.concurrent.CountDownLatch(1)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) {
+                            latch.countDown()
+                            return@runOnUiThread
+                        }
+                        dismissRemoteDialogIfShowing()
+                        if (binding.browserContainer.visibility == View.VISIBLE && isNavToolbarVisible) {
+                            hideToolbar()
+                        }
+                        injectRemoteText(text, submit) { target ->
+                            result.set(target)
+                            latch.countDown()
+                        }
+                    }
+                    try {
+                        latch.await(450L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    } catch (_: InterruptedException) {}
+                    return result.get()
+                }
+
+                override fun onPointer(dx: Float, dy: Float, click: Boolean, scrollY: Float) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        dismissRemoteDialogIfShowing()
+                        val menuOpen = ::sideDrawerController.isInitialized && sideDrawerController.isOpen
+                        if (dx != 0f || dy != 0f) {
+                            pointerController.movePointerBy(dx, dy)
+                            if (menuOpen) {
+                                pointerController.getTipScreenPosition(pointerTipScreenPos)
+                                if (sideDrawerController.isPointInsidePanel(pointerTipScreenPos[0], pointerTipScreenPos[1])) {
+                                    scheduleMenuAutoClose()
+                                }
+                            }
+                        }
+                        if (scrollY != 0f) {
+                            pointerController.scrollBy(0, scrollY.toInt())
+                        }
+                        if (click) {
+                            if (menuOpen) {
+                                pointerController.getTipScreenPosition(pointerTipScreenPos)
+                                sideDrawerController.handlePointerClick(pointerTipScreenPos[0], pointerTipScreenPos[1])
+                            } else {
+                                pointerController.clickAtCursor()
+                            }
+                        }
+                    }
+                }
+
+                override fun onAction(action: String) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        handleRemoteAction(action)
+                    }
+                }
+
+                override fun onGetState(): String {
+                    return buildRemoteStateJson()
+                }
+            }
+        )
+    }
+
+    private fun startLanRemoteServer(showDialog: Boolean, rotateToken: Boolean) {
+        val existing = lanRemoteServer
+        val server = existing ?: createLanRemoteServer().also { lanRemoteServer = it }
+        val preferredPort = BrowserPreferences.getRemoteLastPort(this)
+        val persistedToken = if (rotateToken) null else BrowserPreferences.getRemoteSessionToken(this)
+
+        Thread({
+            val result = server.start(preferredPort = preferredPort, existingToken = persistedToken)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) {
+                    server.stop()
+                    return@runOnUiThread
+                }
+                result.onSuccess { info ->
+                    BrowserPreferences.saveRemoteSession(this, enabled = true, token = info.token, port = info.port)
+                    updateRemoteIndicator(true)
+                    if (showDialog) {
+                        activeRemoteDialog = RemoteDialog.show(
+                            context = this,
+                            info = info,
+                            errorMessage = null,
+                            onStopRequested = { stopLanRemoteServer(clearPersistence = true) },
+                            onNewQrRequested = { rotatePhoneRemoteToken() }
+                        ).also { dialog ->
+                            dialog.setOnDismissListener {
+                                if (activeRemoteDialog === dialog) {
+                                    activeRemoteDialog = null
+                                }
+                                if (lanRemoteServer?.isRunning == true &&
+                                    binding.browserContainer.visibility == View.VISIBLE
+                                ) {
+                                    hideNavToolbar()
+                                }
+                            }
+                        }
+                    }
+                }.onFailure { err ->
+                    updateRemoteIndicator(false)
+                    if (showDialog) {
+                        activeRemoteDialog = RemoteDialog.show(
+                            context = this,
+                            info = null,
+                            errorMessage = err.message ?: "No Wi-Fi/Ethernet LAN connection detected.",
+                            onStopRequested = {}
+                        )
+                    }
+                }
+            }
+        }, "LanRemote-Start").apply { isDaemon = true }.start()
+    }
+
+    private fun dismissRemoteDialogIfShowing() {
+        val dlg = activeRemoteDialog ?: return
+        activeRemoteDialog = null
+        if (dlg.isShowing) {
+            dlg.dismiss()
+        }
+    }
+
+    private fun stopLanRemoteServer(clearPersistence: Boolean = true) {
+        activeRemoteDialog?.dismiss()
+        activeRemoteDialog = null
+        lanRemoteServer?.stop()
+        lanRemoteServer = null
+        if (clearPersistence) {
+            BrowserPreferences.clearRemoteSession(this)
+        }
+        updateRemoteIndicator(false)
+    }
+
+    private fun updateRemoteIndicator(active: Boolean) {
+        if (::binding.isInitialized) {
+            binding.dotRemoteActive.visibility = if (active) View.VISIBLE else View.GONE
+            val tint = ColorStateList.valueOf(
+                ContextCompat.getColor(this, if (active) R.color.semantic_live else R.color.icon_default)
+            )
+            binding.btnNavPhoneRemote.imageTintList = tint
+            binding.btnTopPhoneRemote.imageTintList = tint
+        }
+    }
+
+    private fun loadRemoteHtmlAsset(): String {
+        return try {
+            assets.open("remote.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (_: Throwable) {
+            "<!DOCTYPE html><html><body>StreamSurf Remote asset missing.</body></html>"
+        }
+    }
+
+    private fun activeNativeEditText(): android.widget.EditText? {
+        if (::searchModalController.isInitialized && searchModalController.isOpen) {
+            searchModalController.activeEditText()?.let { return it }
+        }
+        return currentFocus as? android.widget.EditText
+    }
+
+    private fun isPasswordEditText(et: android.widget.EditText): Boolean {
+        val variation = et.inputType and android.text.InputType.TYPE_MASK_VARIATION
+        val cls = et.inputType and android.text.InputType.TYPE_MASK_CLASS
+        return when (cls) {
+            android.text.InputType.TYPE_CLASS_TEXT ->
+                variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                    variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                    variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            android.text.InputType.TYPE_CLASS_NUMBER ->
+                variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        }
+    }
+
+    private fun buildRemoteStateJson(): String {
+        val fallback = """{"title":"","url":"","isHome":true,"toolbarOpen":false,"fullscreen":false,"playing":false,"muted":false,"inputFocused":false,"inputTarget":"none","inputText":""}"""
+        val out = java.util.concurrent.atomic.AtomicReference(fallback)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        runOnUiThread {
+            try {
+                if (!isFinishing && !isDestroyed && ::binding.isInitialized) {
+                    val isHome = binding.browserContainer.visibility != View.VISIBLE
+                    val nativeEt = activeNativeEditText()
+                    val inputFocused: Boolean
+                    val inputTarget: String
+                    val inputText: String
+                    if (nativeEt != null) {
+                        inputFocused = true
+                        inputTarget = "native"
+                        inputText = if (isPasswordEditText(nativeEt)) {
+                            ""
+                        } else {
+                            nativeEt.text?.toString().orEmpty().take(200)
+                        }
+                    } else if (isHome) {
+                        remoteVideoPlaying = false
+                        remoteVideoMuted = false
+                        remoteInputFocused = false
+                        remoteInputText = ""
+                        inputFocused = false
+                        inputTarget = "none"
+                        inputText = ""
+                    } else {
+                        refreshRemoteMediaStateIfNeeded()
+                        inputFocused = remoteInputFocused
+                        inputTarget = if (remoteInputFocused) "web" else "none"
+                        inputText = remoteInputText
+                    }
+                    val url = if (isHome) "" else (controller.currentUrl ?: "")
+                    val title = if (isHome) "Home" else (controller.webView?.title?.takeIf { it.isNotBlank() } ?: UrlHandler.extractHost(url))
+                    val json = org.json.JSONObject().apply {
+                        put("title", title)
+                        put("url", url)
+                        put("isHome", isHome)
+                        put("toolbarOpen", isNavToolbarVisible)
+                        put("menuOpen", ::sideDrawerController.isInitialized && sideDrawerController.isOpen)
+                        put("fullscreen", webChromeClient.isFullscreen)
+                        put("playing", remoteVideoPlaying)
+                        put("muted", remoteVideoMuted)
+                        put("inputFocused", inputFocused)
+                        put("inputTarget", inputTarget)
+                        put("inputText", inputText)
+                    }
+                    out.set(json.toString())
+                }
+            } catch (_: Throwable) {
+            } finally {
+                latch.countDown()
+            }
+        }
+        try {
+            latch.await(250L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {}
+        return out.get()
+    }
+
+    private fun refreshRemoteMediaStateIfNeeded() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRemoteProbeMs < 1_500L) return
+        val wv = controller.webView ?: return
+        lastRemoteProbeMs = now
+        val js = """
+            (function(){
+                try {
+                    var a = document.activeElement;
+                    if (a && a.tagName === 'IFRAME') {
+                        try {
+                            var cd = a.contentDocument || (a.contentWindow && a.contentWindow.document);
+                            if (cd && cd.activeElement) a = cd.activeElement;
+                        } catch(e) {}
+                    }
+                    var t = a && a.getAttribute ? (a.getAttribute('type') || '').toLowerCase() : '';
+                    var f = !!(a && (a.tagName==='INPUT' || a.tagName==='TEXTAREA' || a.isContentEditable) &&
+                        (a.tagName!=='INPUT' || (t!=='button'&&t!=='submit'&&t!=='checkbox'&&t!=='radio'&&t!=='range'&&t!=='file')));
+                    var txt = '';
+                    if (f && t !== 'password') {
+                        txt = (a.isContentEditable ? (a.textContent || '') : (a.value || '')).slice(0, 200);
+                    }
+                    var vs = document.getElementsByTagName('video');
+                    var v = null;
+                    for (var i = 0; i < vs.length; i++) {
+                        var c = vs[i];
+                        if (c.currentSrc || c.src || c.readyState > 0) { v = c; if (!c.paused) break; }
+                    }
+                    if (!v && vs.length > 0) v = vs[0];
+                    return JSON.stringify({p:!!(v && !v.paused),m:!!(v && v.muted),f:f,t:txt});
+                } catch(e) { return ''; }
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js) { raw ->
+            val unquoted = raw?.trim()?.takeIf { it.length >= 2 && it != "null" } ?: return@evaluateJavascript
+            try {
+                val jsonStr = if (unquoted.startsWith("\"")) org.json.JSONTokener(unquoted).nextValue() as? String ?: return@evaluateJavascript else unquoted
+                if (jsonStr.isBlank()) return@evaluateJavascript
+                val obj = org.json.JSONObject(jsonStr)
+                val wasPlaying = remoteVideoPlaying
+                remoteVideoPlaying = obj.optBoolean("p", false)
+                remoteVideoMuted = obj.optBoolean("m", false)
+                remoteInputFocused = obj.optBoolean("f", false)
+                remoteInputText = obj.optString("t", "")
+                if (remoteVideoPlaying != wasPlaying) {
+                    updateKeepScreenOn()
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun injectRemoteText(
+        text: String,
+        submit: Boolean,
+        onComplete: (String) -> Unit
+    ) {
+        val nativeEt = activeNativeEditText()
+        if (nativeEt != null) {
+            nativeEt.setText(text)
+            nativeEt.setSelection(text.length.coerceAtMost(nativeEt.text?.length ?: 0))
+            if (submit) {
+                if (::searchModalController.isInitialized && nativeEt === searchModalController.activeEditText()) {
+                    searchModalController.submitCurrentText()
+                } else {
+                    val actionId = nativeEt.imeOptions and android.view.inputmethod.EditorInfo.IME_MASK_ACTION
+                    val effectiveAction = if (actionId != android.view.inputmethod.EditorInfo.IME_ACTION_NONE &&
+                        actionId != android.view.inputmethod.EditorInfo.IME_ACTION_UNSPECIFIED
+                    ) actionId else android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                    nativeEt.onEditorAction(effectiveAction)
+                }
+            }
+            onComplete("native")
+            return
+        }
+
+        val wv = controller.webView ?: run {
+            onComplete("none")
+            return
+        }
+        val escapedText = org.json.JSONObject.quote(text)
+        val submitFlag = if (submit) "true" else "false"
+        val js = """
+            (function() {
+                try {
+                    function findActiveEditable(doc) {
+                        if (!doc) return null;
+                        var el = doc.activeElement;
+                        if (el && el.tagName === 'IFRAME') {
+                            try {
+                                var cd = el.contentDocument || (el.contentWindow && el.contentWindow.document);
+                                var inner = findActiveEditable(cd);
+                                if (inner) return inner;
+                            } catch(e) {}
+                        }
+                        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) {
+                            var t = (el.getAttribute && (el.getAttribute('type') || '')).toLowerCase();
+                            if (el.tagName !== 'INPUT' || (t !== 'button' && t !== 'submit' && t !== 'checkbox' && t !== 'radio' && t !== 'range' && t !== 'file')) {
+                                return el;
+                            }
+                        }
+                        return null;
+                    }
+                    var el = findActiveEditable(document);
+                    if (!el) return 'none';
+                    el.focus();
+                    var val = $escapedText;
+                    if (el.isContentEditable) {
+                        el.textContent = val;
+                    } else {
+                        var proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+                        var setter = Object.getOwnPropertyDescriptor(proto, 'value');
+                        if (setter && setter.set) {
+                            setter.set.call(el, val);
+                        } else {
+                            el.value = val;
+                        }
+                    }
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                    if ($submitFlag) {
+                        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+                        el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+                        if (el.form) {
+                            if (typeof el.form.requestSubmit === 'function') {
+                                el.form.requestSubmit();
+                            } else if (typeof el.form.submit === 'function') {
+                                el.form.submit();
+                            }
+                        }
+                    }
+                    return 'web';
+                } catch(e) {
+                    return 'none';
+                }
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js) { res ->
+            val target = res?.trim('"') ?: "none"
+            remoteInputFocused = (target == "web")
+            onComplete(if (target == "web") "web" else "none")
+        }
+    }
+
+    private fun seekActiveVideo(deltaSeconds: Int) {
+        val wv = controller.webView ?: return
+        val js = """
+            (function() {
+                function seekInDoc(doc) {
+                    if (!doc) return false;
+                    var vs = doc.getElementsByTagName('video');
+                    var target = null;
+                    for (var i = 0; i < vs.length; i++) {
+                        var v = vs[i];
+                        if (v.currentSrc || v.src || v.readyState > 0) { target = v; if (!v.paused) break; }
+                    }
+                    if (!target && vs.length > 0) target = vs[0];
+                    if (target && isFinite(target.currentTime)) {
+                        var next = Math.max(0, target.currentTime + ($deltaSeconds));
+                        if (isFinite(target.duration) && target.duration > 0) next = Math.min(target.duration, next);
+                        target.currentTime = next;
+                        return true;
+                    }
+                    var iframes = doc.getElementsByTagName('iframe');
+                    for (var j = 0; j < iframes.length; j++) {
+                        try {
+                            var cd = iframes[j].contentDocument || (iframes[j].contentWindow && iframes[j].contentWindow.document);
+                            if (seekInDoc(cd)) return true;
+                        } catch(e) {}
+                    }
+                    return false;
+                }
+                return seekInDoc(document) ? 'ok' : 'none';
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js) { res ->
+            if (res?.trim('"') == "ok") {
+                showHudToast(if (deltaSeconds < 0) "${deltaSeconds}s" else "+${deltaSeconds}s")
+            }
+        }
+    }
+
+    private fun toggleActiveVideoMute() {
+        val wv = controller.webView ?: return
+        val js = """
+            (function() {
+                function toggleInDoc(doc) {
+                    if (!doc) return null;
+                    var vs = doc.getElementsByTagName('video');
+                    var target = null;
+                    for (var i = 0; i < vs.length; i++) {
+                        var v = vs[i];
+                        if (v.currentSrc || v.src || v.readyState > 0) { target = v; if (!v.paused) break; }
+                    }
+                    if (!target && vs.length > 0) target = vs[0];
+                    if (target) {
+                        target.muted = !target.muted;
+                        return target.muted ? 'muted' : 'unmuted';
+                    }
+                    var iframes = doc.getElementsByTagName('iframe');
+                    for (var j = 0; j < iframes.length; j++) {
+                        try {
+                            var cd = iframes[j].contentDocument || (iframes[j].contentWindow && iframes[j].contentWindow.document);
+                            var r = toggleInDoc(cd);
+                            if (r) return r;
+                        } catch(e) {}
+                    }
+                    return null;
+                }
+                return toggleInDoc(document) || 'none';
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js) { res ->
+            when (res?.trim('"')) {
+                "muted" -> {
+                    remoteVideoMuted = true
+                    showHudToast("Muted")
+                }
+                "unmuted" -> {
+                    remoteVideoMuted = false
+                    showHudToast("Unmuted")
+                }
+            }
+        }
+    }
+
+    private fun dispatchRemoteKey(keyCode: Int) {
+        val now = SystemClock.uptimeMillis()
+        dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+    }
+
+    private fun handleRemoteAction(action: String) {
+        dismissRemoteDialogIfShowing()
+        when (action) {
+            "back" -> {
+                if (dismissBrowserMenu()) return
+                if (webChromeClient.isFullscreen) {
+                    webChromeClient.onHideCustomView()
+                } else if (binding.browserContainer.visibility == View.VISIBLE && isNavToolbarVisible) {
+                    hideToolbar()
+                } else if (binding.browserContainer.visibility == View.VISIBLE && controller.canGoBack()) {
+                    controller.goBack()
+                } else {
+                    showHomeScreen()
+                }
+            }
+            "forward" -> {
+                if (binding.browserContainer.visibility == View.VISIBLE && controller.canGoForward()) {
+                    controller.goForward()
+                }
+            }
+            "home" -> {
+                dismissBrowserMenu()
+                showHomeScreen()
+            }
+            "reload" -> {
+                dismissBrowserMenu()
+                if (binding.browserContainer.visibility == View.VISIBLE) {
+                    controller.reload()
+                    showHudToast("Page reloaded")
+                }
+            }
+            "toolbar" -> {
+                if (dismissBrowserMenu()) {
+                    if (binding.browserContainer.visibility == View.VISIBLE && isNavToolbarVisible) {
+                        hideToolbar()
+                    }
+                    return
+                }
+                if (binding.browserContainer.visibility == View.VISIBLE) {
+                    if (isNavToolbarVisible) {
+                        hideToolbar()
+                    } else {
+                        showToolbar(autoHide = false)
+                    }
+                }
+            }
+            "tabs" -> {
+                dismissBrowserMenu()
+                showTabsPage()
+            }
+            "play_pause" -> toggleFullscreenVideoPlayPause()
+            "seek_back" -> seekActiveVideo(-10)
+            "seek_fwd" -> seekActiveVideo(10)
+            "mute" -> toggleActiveVideoMute()
+            "fullscreen" -> {
+                dismissBrowserMenu()
+                toggleFullscreen()
+            }
+            "vol_up" -> adjustMasterVolume(AudioManager.ADJUST_RAISE)
+            "vol_down" -> adjustMasterVolume(AudioManager.ADJUST_LOWER)
+            "dpad_up" -> dispatchRemoteKey(KeyEvent.KEYCODE_DPAD_UP)
+            "dpad_down" -> dispatchRemoteKey(KeyEvent.KEYCODE_DPAD_DOWN)
+            "dpad_left" -> dispatchRemoteKey(KeyEvent.KEYCODE_DPAD_LEFT)
+            "dpad_right" -> dispatchRemoteKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+            "dpad_center" -> dispatchRemoteKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
     }
 
     private fun showBlockedDomainsInspector(siteDomain: String, pushToBackStack: Boolean = true) {
@@ -2512,6 +3204,14 @@ class MainActivity : AppCompatActivity() {
                             null
                         )
                     }
+                },
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_nav_phone_remote,
+                    title = "Phone Remote",
+                    badge = if (lanRemoteServer?.isRunning == true) "ON" else "OFF",
+                    badgeActive = lanRemoteServer?.isRunning == true
+                ) {
+                    openPhoneRemoteDialog()
                 },
                 TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_ref_pointer,
@@ -3512,5 +4212,9 @@ class MainActivity : AppCompatActivity() {
             cornerRadius = 10f * density
             setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#2EFFFFFF"))
         }
+    }
+
+    companion object {
+        private const val MENU_AUTO_CLOSE_MS = 8_000L
     }
 }

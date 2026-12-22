@@ -448,6 +448,8 @@ class VeyraWebViewClient(
                 view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
             } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
                 view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
+            } else if (url?.contains("primevideo.com") == true || url?.contains("amazon.in") == true || url?.contains("amazon.com") == true) {
+                view?.evaluateJavascript(SecurityPolicy.PRIME_VIDEO_AD_SHIELD_SCRIPT.trimIndent(), null)
             }
         }
         url?.let { onPageCommitVisibleCallback?.invoke(it) }
@@ -472,6 +474,8 @@ class VeyraWebViewClient(
                 view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
             } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
                 view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
+            } else if (url?.contains("primevideo.com") == true || url?.contains("amazon.in") == true || url?.contains("amazon.com") == true) {
+                view?.evaluateJavascript(SecurityPolicy.PRIME_VIDEO_AD_SHIELD_SCRIPT.trimIndent(), null)
             }
         }
         if (url?.contains("youtube.com/tv", ignoreCase = true) == true &&

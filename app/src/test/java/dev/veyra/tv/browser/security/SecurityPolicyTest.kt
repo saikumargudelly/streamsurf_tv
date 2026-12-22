@@ -185,6 +185,29 @@ class SecurityPolicyTest {
     }
 
     @Test
+    fun testPrimeVideoAdShieldOriginsAndGuards() {
+        val origins = SecurityPolicy.PRIME_VIDEO_ALLOWED_ORIGINS
+        assertTrue(origins.contains("https://*.primevideo.com"))
+        assertTrue(origins.contains("https://primevideo.com"))
+        assertTrue(origins.contains("https://*.amazon.in"))
+        assertTrue(origins.contains("https://*.amazon.com"))
+        assertFalse("Prime Video shield must not be registered globally", origins.contains("*"))
+
+        val script = SecurityPolicy.PRIME_VIDEO_AD_SHIELD_SCRIPT
+        assertTrue(script.contains("window.__ssPvShield"))
+        assertTrue(script.contains("""/\/(?:cdp\/)?getVideoAds(?:[?#]|$)/i"""))
+        assertTrue(script.contains("pruneGetVideoAdsJson"))
+        assertTrue(script.contains("Array.isArray(data.playlist)"))
+        assertTrue(script.contains("data.playlist = []"))
+        assertTrue(script.contains("headers.delete('content-length')"))
+        assertTrue(script.contains("headers.delete('content-encoding')"))
+        assertTrue(script.contains("Object.assign({}, val, { playlist: [] })"))
+        assertTrue(script.contains("this.__ssPvAdReq = false"))
+        assertFalse("Must not use playbackRate loop", script.contains("playbackRate"))
+        assertFalse("Must not use MutationObserver", script.contains("MutationObserver"))
+    }
+
+    @Test
     fun testResolveServiceWorkerDocumentUrlPriority() {
         assertEquals(
             "https://referer.example/page",

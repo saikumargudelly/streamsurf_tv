@@ -33,6 +33,9 @@ object BrowserPreferences {
     const val MAX_SELECTOR_LENGTH = 240
     private const val KEY_SHIELD_DISABLED_SITES = "pref_shield_disabled_sites"
     private const val KEY_ZOOM_LEVEL = "pref_zoom_level"
+    private const val KEY_REMOTE_ENABLED = "pref_remote_enabled"
+    private const val KEY_REMOTE_TOKEN = "pref_remote_token"
+    private const val KEY_REMOTE_PORT = "pref_remote_port"
     private const val KEY_BOOKMARKS = "pref_bookmarks_json"
     private const val KEY_LAST_VISITED_URL = "pref_last_visited_url"
     private const val KEY_LAST_VISITED_TITLE = "pref_last_visited_title"
@@ -94,6 +97,35 @@ object BrowserPreferences {
 
     fun getZoomLevel(context: Context): Int {
         return getPrefs(context).getInt(KEY_ZOOM_LEVEL, DEFAULT_ZOOM_LEVEL)
+    }
+
+    fun isRemoteEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_REMOTE_ENABLED, false)
+    }
+
+    fun getRemoteSessionToken(context: Context): String? {
+        return getPrefs(context).getString(KEY_REMOTE_TOKEN, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun getRemoteLastPort(context: Context): Int {
+        return getPrefs(context).getInt(KEY_REMOTE_PORT, 8765)
+    }
+
+    fun saveRemoteSession(context: Context, enabled: Boolean, token: String?, port: Int) {
+        getPrefs(context).edit()
+            .putBoolean(KEY_REMOTE_ENABLED, enabled)
+            .apply {
+                if (token.isNullOrBlank()) remove(KEY_REMOTE_TOKEN) else putString(KEY_REMOTE_TOKEN, token)
+            }
+            .putInt(KEY_REMOTE_PORT, port)
+            .apply()
+    }
+
+    fun clearRemoteSession(context: Context) {
+        getPrefs(context).edit()
+            .putBoolean(KEY_REMOTE_ENABLED, false)
+            .remove(KEY_REMOTE_TOKEN)
+            .apply()
     }
 
     fun setZoomLevel(context: Context, level: Int) {

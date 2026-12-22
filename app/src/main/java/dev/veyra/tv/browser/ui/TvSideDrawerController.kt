@@ -27,7 +27,8 @@ class TvSideDrawerController(
     private val activity: AppCompatActivity,
     private val viewStub: ViewStub,
     private val onDrawerOpened: () -> Unit,
-    private val onDrawerClosed: (restoreTarget: View?) -> Unit
+    private val onDrawerClosed: (restoreTarget: View?) -> Unit,
+    private val onUserInteraction: (() -> Unit)? = null
 ) {
 
     interface RowHandle {
@@ -84,6 +85,7 @@ class TvSideDrawerController(
     private var onBackOverride: (() -> Unit)? = null
     private val backStack = ArrayDeque<MenuSnapshot>()
     private var currentMenu: MenuSnapshot? = null
+    private val tmpLoc = IntArray(2)
 
     val isOpen: Boolean
         get() = rootView?.visibility == View.VISIBLE
@@ -206,8 +208,56 @@ class TvSideDrawerController(
         onDrawerClosed(target)
     }
 
+    fun isPointInsidePanel(screenX: Float, screenY: Float): Boolean {
+        if (!isOpen || !::panelView.isInitialized) return false
+        panelView.getLocationOnScreen(tmpLoc)
+        val left = tmpLoc[0].toFloat()
+        val top = tmpLoc[1].toFloat()
+        return screenX >= left && screenX <= left + panelView.width &&
+            screenY >= top && screenY <= top + panelView.height
+    }
+
+    fun handlePointerClick(screenX: Float, screenY: Float): Boolean {
+        if (!isOpen || !::panelView.isInitialized) return false
+        if (!isPointInsidePanel(screenX, screenY)) {
+            if (isBlockingModal) {
+                onBackOverride?.invoke()
+            } else {
+                dismiss()
+            }
+            return true
+        }
+        onUserInteraction?.invoke()
+        val target = findClickableAt(panelView, screenX, screenY)
+        if (target != null) {
+            target.requestFocus()
+            target.performClick()
+        }
+        return true
+    }
+
+    private fun findClickableAt(view: View, screenX: Float, screenY: Float): View? {
+        if (!view.isShown) return null
+        view.getLocationOnScreen(tmpLoc)
+        val left = tmpLoc[0].toFloat()
+        val top = tmpLoc[1].toFloat()
+        if (screenX < left || screenX > left + view.width || screenY < top || screenY > top + view.height) {
+            return null
+        }
+        if (view is ViewGroup) {
+            for (i in view.childCount - 1 downTo 0) {
+                val hit = findClickableAt(view.getChildAt(i), screenX, screenY)
+                if (hit != null) return hit
+            }
+        }
+        return if (view.isClickable && view !== scrimView && view !== panelView) view else null
+    }
+
     fun handleKeyEvent(event: KeyEvent): Boolean {
         if (!isOpen) return false
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            onUserInteraction?.invoke()
+        }
 
         when (event.keyCode) {
             KeyEvent.KEYCODE_BACK -> {

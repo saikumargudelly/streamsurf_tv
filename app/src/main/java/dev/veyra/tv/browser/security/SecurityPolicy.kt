@@ -35,6 +35,148 @@ object SecurityPolicy {
     const val TV_LEANBACK_USER_AGENT =
         "Mozilla/5.0 (Linux; GoogleTV 14; BRAVIA 4K UR2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36 SmartTV/10.0"
 
+    val PRIME_VIDEO_ALLOWED_ORIGINS: Set<String> = setOf(
+        "https://*.primevideo.com",
+        "https://primevideo.com",
+        "https://*.amazon.in",
+        "https://*.amazon.com"
+    )
+
+    const val PRIME_VIDEO_AD_SHIELD_SCRIPT = """
+        (function() {
+            try {
+                if (window.__ssPvShield) return;
+                window.__ssPvShield = true;
+
+                var URL_RE = /\/(?:cdp\/)?getVideoAds(?:[?#]|$)/i;
+
+                function pruneGetVideoAdsJson(rawText) {
+                    try {
+                        if (typeof rawText !== 'string' || !rawText) return null;
+                        var data = JSON.parse(rawText);
+                        if (!data || typeof data !== 'object' || !Array.isArray(data.playlist)) return null;
+                        if (data.playlist.length === 0) return null;
+                        data.playlist = [];
+                        return JSON.stringify(data);
+                    } catch (e) {
+                        return null;
+                    }
+                }
+
+                if (window.fetch) {
+                    var origFetch = window.fetch;
+                    window.fetch = function(input, init) {
+                        var reqUrl = '';
+                        try {
+                            reqUrl = typeof input === 'string' ? input : ((input && input.url) || '');
+                        } catch (e) {}
+                        return origFetch.apply(this, arguments).then(function(response) {
+                            try {
+                                if (!response || !response.ok) return response;
+                                var targetUrl = response.url || reqUrl;
+                                if (!URL_RE.test(targetUrl)) return response;
+                                var ct = (response.headers && response.headers.get('content-type')) || '';
+                                if (ct && ct.toLowerCase().indexOf('json') === -1) return response;
+                                return response.clone().text().then(function(text) {
+                                    var rewritten = pruneGetVideoAdsJson(text);
+                                    if (!rewritten) return response;
+                                    var headers = new Headers(response.headers);
+                                    headers.delete('content-length');
+                                    headers.delete('content-encoding');
+                                    var next = new Response(rewritten, {
+                                        status: response.status,
+                                        statusText: response.statusText,
+                                        headers: headers
+                                    });
+                                    try { Object.defineProperty(next, 'url', { value: response.url }); } catch (e) {}
+                                    return next;
+                                }).catch(function() { return response; });
+                            } catch (e) {
+                                return response;
+                            }
+                        });
+                    };
+                }
+
+                if (window.XMLHttpRequest && XMLHttpRequest.prototype) {
+                    var proto = XMLHttpRequest.prototype;
+                    var origOpen = proto.open;
+                    proto.open = function(method, url) {
+                        this.__ssPvAdReq = false;
+                        this.__ssPvPruned = false;
+                        this.__ssPvPrunedVal = undefined;
+                        this.__ssPvPrunedText = undefined;
+                        try {
+                            this.__ssPvAdReq = URL_RE.test(String(url || ''));
+                        } catch (e) {}
+                        return origOpen.apply(this, arguments);
+                    };
+
+                    var respTextDesc = Object.getOwnPropertyDescriptor(proto, 'responseText');
+                    if (respTextDesc && respTextDesc.get && respTextDesc.configurable) {
+                        Object.defineProperty(proto, 'responseText', {
+                            configurable: true,
+                            enumerable: respTextDesc.enumerable,
+                            get: function() {
+                                try {
+                                    var rt = this.responseType;
+                                    if (rt !== '' && rt !== 'text') return respTextDesc.get.call(this);
+                                    var val = respTextDesc.get.call(this);
+                                    if (this.__ssPvAdReq && this.readyState === 4 && this.status >= 200 && this.status < 300) {
+                                        if (this.__ssPvPrunedText !== undefined) return this.__ssPvPrunedText;
+                                        var pruned = pruneGetVideoAdsJson(val);
+                                        if (pruned !== null) {
+                                            this.__ssPvPrunedText = pruned;
+                                            return pruned;
+                                        }
+                                    }
+                                    return val;
+                                } catch (e) {
+                                    return respTextDesc.get.call(this);
+                                }
+                            }
+                        });
+                    }
+
+                    var respDesc = Object.getOwnPropertyDescriptor(proto, 'response');
+                    if (respDesc && respDesc.get && respDesc.configurable) {
+                        Object.defineProperty(proto, 'response', {
+                            configurable: true,
+                            enumerable: respDesc.enumerable,
+                            get: function() {
+                                try {
+                                    var val = respDesc.get.call(this);
+                                    if (this.__ssPvAdReq && this.readyState === 4 && this.status >= 200 && this.status < 300) {
+                                        var rt = this.responseType;
+                                        if (rt === 'json') {
+                                            if (this.__ssPvPruned) return this.__ssPvPrunedVal;
+                                            if (val && typeof val === 'object' && Array.isArray(val.playlist) && val.playlist.length > 0) {
+                                                var cloned = Object.assign({}, val, { playlist: [] });
+                                                this.__ssPvPruned = true;
+                                                this.__ssPvPrunedVal = cloned;
+                                                return cloned;
+                                            }
+                                        } else if (rt === '' || rt === 'text') {
+                                            if (this.__ssPvPrunedText !== undefined) return this.__ssPvPrunedText;
+                                            var pruned = pruneGetVideoAdsJson(val);
+                                            if (pruned !== null) {
+                                                this.__ssPvPrunedText = pruned;
+                                                return pruned;
+                                            }
+                                        }
+                                    }
+                                    return val;
+                                } catch (e) {
+                                    return respDesc.get.call(this);
+                                }
+                            }
+                        });
+                    }
+                }
+            } catch (e) {}
+        })();
+    """
+
     const val YOUTUBE_AD_SHIELD_SCRIPT = """
         (function() {
             try {
@@ -1350,6 +1492,15 @@ object SecurityPolicy {
                 )
             } catch (t: Throwable) {
                 android.util.Log.w("SecurityPolicy", "Failed to register desktop script: ${t.message}")
+            }
+            try {
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    PRIME_VIDEO_AD_SHIELD_SCRIPT.trimIndent(),
+                    PRIME_VIDEO_ALLOWED_ORIGINS
+                )
+            } catch (t: Throwable) {
+                android.util.Log.w("SecurityPolicy", "Failed to register Prime Video ad-shield script: ${t.message}")
             }
             try {
                 WebViewCompat.addDocumentStartJavaScript(
