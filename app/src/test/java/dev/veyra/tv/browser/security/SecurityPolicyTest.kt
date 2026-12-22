@@ -232,6 +232,43 @@ class SecurityPolicyTest {
         )
     }
 
+    @Test
+    fun testOttScriptletEngineTemplateAndOriginFiltering() {
+        val rules = listOf(
+            dev.veyra.tv.browser.filter.ScriptletRuleParser.ScriptletRule(
+                host = "primevideo.com",
+                mode = dev.veyra.tv.browser.filter.ScriptletRuleParser.Mode.JSON_PRUNE,
+                paths = listOf("cuepointPlaylist"),
+                obligatoryProps = listOf("cuepointPlaylist")
+            ),
+            dev.veyra.tv.browser.filter.ScriptletRuleParser.ScriptletRule(
+                host = "hotstar.com",
+                mode = dev.veyra.tv.browser.filter.ScriptletRuleParser.Mode.FETCH_RESPONSE,
+                paths = listOf("intervention_data"),
+                urlMatch = "/playback/",
+                urlIsRegex = false
+            )
+        )
+        val filtered = dev.veyra.tv.browser.filter.OttScriptletEngine.filterDisabledRules(rules, setOf("hotstar.com"))
+        org.junit.Assert.assertEquals(1, filtered.size)
+        org.junit.Assert.assertEquals("primevideo.com", filtered[0].host)
+
+        val origins = dev.veyra.tv.browser.filter.OttScriptletEngine.buildAllowedOrigins(filtered)
+        assertTrue(origins.contains("https://primevideo.com"))
+        assertTrue(origins.contains("https://*.primevideo.com"))
+        assertFalse(origins.contains("https://hotstar.com"))
+
+        val script = dev.veyra.tv.browser.filter.OttScriptletEngine.buildRunnerScript(filtered)
+        assertTrue(script.contains("window.__ssDynScriptlets"))
+        assertTrue(script.contains("origParse.call(this,text,reviver)"))
+        assertTrue(script.contains("text.indexOf(rk[j])!==-1"))
+        assertTrue(script.contains("if(R.p&&R.p.length)"))
+        assertTrue(script.contains("new RegExp(rule.u,'i')"))
+        assertFalse("Must not use MutationObserver", script.contains("MutationObserver"))
+        assertFalse("Must not use setInterval", script.contains("setInterval"))
+        assertFalse("Must not use playbackRate", script.contains("playbackRate"))
+    }
+
     private fun assertEquals(expected: String?, actual: String?) {
         org.junit.Assert.assertEquals(expected, actual)
     }

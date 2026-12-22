@@ -26,6 +26,7 @@ object FilterListUpdater {
     private const val TAG = "FilterListUpdater"
     private const val PREFS_NAME = "streamsurf_filter_meta"
     private const val FILTERS_DIR_NAME = "filters"
+    const val MERGED_SCRIPTLETS_FILE = "ott_scriptlets.json"
     const val REFRESH_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
     const val DEFAULT_MAX_RAW_BYTES = 6 * 1024 * 1024 // 6 MB raw stream safety cap
 
@@ -43,7 +44,8 @@ object FilterListUpdater {
         val maxNetworkRules: Int = FilterListAdBlockingEngine.MAX_NETWORK_RULES,
         val maxGlobalCosmetic: Int = FilterListAdBlockingEngine.MAX_GLOBAL_COSMETIC,
         val maxDomainCosmeticPerHost: Int = FilterListAdBlockingEngine.MAX_DOMAIN_COSMETIC,
-        val cosmeticOnly: Boolean = false
+        val cosmeticOnly: Boolean = false,
+        val scriptletOnly: Boolean = false
     ) {
         fun candidateUrls(preferredUrl: String? = null): List<String> {
             val defaults = if (fallbackUrls.isEmpty()) listOf(url) else listOf(url) + fallbackUrls
@@ -109,6 +111,30 @@ object FilterListUpdater {
             maxGlobalCosmetic = 150,
             maxDomainCosmeticPerHost = 30,
             cosmeticOnly = true
+        ),
+        FilterListSource(
+            id = "adguard_general_extensions",
+            url = "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/BaseFilter/sections/general_extensions.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/AdguardTeam/AdguardFilters@master/BaseFilter/sections/general_extensions.txt"
+            ),
+            maxRawBytes = 2_000_000,
+            maxNetworkRules = 0,
+            maxGlobalCosmetic = 0,
+            maxDomainCosmeticPerHost = 0,
+            scriptletOnly = true
+        ),
+        FilterListSource(
+            id = "ubo_quick_fixes",
+            url = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssets@master/filters/quick-fixes.txt"
+            ),
+            maxRawBytes = 2_000_000,
+            maxNetworkRules = 0,
+            maxGlobalCosmetic = 0,
+            maxDomainCosmeticPerHost = 0,
+            scriptletOnly = true
         )
     )
 
@@ -152,10 +178,12 @@ object FilterListUpdater {
     fun getCachedRuleFiles(context: Context, sources: List<FilterListSource> = DEFAULT_SOURCES): List<File> {
         val dir = filtersDir(context)
         if (!dir.exists()) return emptyList()
-        return sources.mapNotNull { src ->
+        return sources.filter { !it.scriptletOnly }.mapNotNull { src ->
             File(dir, "${src.id}.txt").takeIf { it.isFile && it.length() > 0L }
         }
     }
+
+    fun getMergedScriptletsFile(context: Context): File = File(filtersDir(context), MERGED_SCRIPTLETS_FILE)
 
     private class SharedPrefsMetaStore(context: Context) : MetaStore {
         private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -216,22 +244,26 @@ object FilterListUpdater {
         context: Context,
         sources: List<FilterListSource> = DEFAULT_SOURCES,
         nowMs: Long = System.currentTimeMillis(),
+        onScriptletsUpdated: (() -> Unit)? = null,
         onAnyUpdated: (() -> Unit)? = null
     ): Int {
         val dir = filtersDir(context)
         val metaStore = SharedPrefsMetaStore(context)
-        val updatedCount = refreshIfDueInternal(
+        val stats = refreshIfDueInternalWithStats(
             cacheDir = dir,
             sources = sources,
             metaStore = metaStore,
             fetcher = defaultFetcher,
             nowMs = nowMs
         )
-        if (updatedCount > 0) {
+        if (stats.networkUpdatedCount > 0) {
             RuleIndexSnapshot.deleteSnapshot(dir)
             onAnyUpdated?.invoke()
         }
-        return updatedCount
+        if (stats.scriptletsRebuilt) {
+            onScriptletsUpdated?.invoke()
+        }
+        return stats.networkUpdatedCount + stats.scriptletUpdatedCount
     }
 
     /**
@@ -241,6 +273,7 @@ object FilterListUpdater {
     fun retryIfPending(
         context: Context,
         sources: List<FilterListSource> = DEFAULT_SOURCES,
+        onScriptletsUpdated: (() -> Unit)? = null,
         onAnyUpdated: (() -> Unit)? = null
     ) {
         if (!hasPendingRetry) return
@@ -248,7 +281,12 @@ object FilterListUpdater {
         val appContext = context.applicationContext
         Thread({
             try {
-                refreshIfDue(appContext, sources = sources, onAnyUpdated = onAnyUpdated)
+                refreshIfDue(
+                    appContext,
+                    sources = sources,
+                    onScriptletsUpdated = onScriptletsUpdated,
+                    onAnyUpdated = onAnyUpdated
+                )
             } catch (t: Throwable) {
                 logWarn("One-shot filter list retry failed: ${t.message}")
             } finally {
@@ -263,6 +301,12 @@ object FilterListUpdater {
 
     private enum class SourceResult { SKIPPED, UPDATED, NOT_MODIFIED, FAILED }
 
+    internal data class RefreshStats(
+        val networkUpdatedCount: Int,
+        val scriptletUpdatedCount: Int,
+        val scriptletsRebuilt: Boolean
+    )
+
     internal fun refreshIfDueInternal(
         cacheDir: File,
         sources: List<FilterListSource>,
@@ -270,36 +314,96 @@ object FilterListUpdater {
         fetcher: Fetcher,
         nowMs: Long
     ): Int {
+        val stats = refreshIfDueInternalWithStats(cacheDir, sources, metaStore, fetcher, nowMs)
+        return stats.networkUpdatedCount + stats.scriptletUpdatedCount
+    }
+
+    internal fun refreshIfDueInternalWithStats(
+        cacheDir: File,
+        sources: List<FilterListSource>,
+        metaStore: MetaStore,
+        fetcher: Fetcher,
+        nowMs: Long
+    ): RefreshStats {
         if (!cacheDir.exists()) {
             cacheDir.mkdirs()
         }
-        var updatedCount = 0
+        var networkUpdatedCount = 0
+        var scriptletUpdatedCount = 0
+        var anyScriptletTouched = false
         var anyFailed = false
         for (source in sources) {
-            val targetFile = File(cacheDir, "${source.id}.txt")
+            val targetFile = if (source.scriptletOnly) {
+                File(cacheDir, "${source.id}.scriptlets.json")
+            } else {
+                File(cacheDir, "${source.id}.txt")
+            }
             val meta = metaStore.load(source.id)
             val isStale = (nowMs - meta.lastCheckedMs) >= REFRESH_INTERVAL_MS || !targetFile.exists()
             if (!isStale) continue
 
+            val scriptletFile = File(cacheDir, "${source.id}.scriptlets.json")
+            val prevScriptletLen = if (scriptletFile.exists()) scriptletFile.length() else -1L
             val result = try {
-                fetchAndStripSource(source, targetFile, meta, metaStore, fetcher, nowMs)
+                fetchAndStripSource(source, targetFile, scriptletFile, meta, metaStore, fetcher, nowMs)
             } catch (t: Throwable) {
                 logWarn("Failed updating filter list '${source.id}': ${t.message}")
                 SourceResult.FAILED
             }
             when (result) {
-                SourceResult.UPDATED -> updatedCount++
+                SourceResult.UPDATED -> {
+                    if (source.scriptletOnly) {
+                        scriptletUpdatedCount++
+                        anyScriptletTouched = true
+                    } else {
+                        networkUpdatedCount++
+                        if (scriptletFile.exists() && scriptletFile.length() != prevScriptletLen) {
+                            anyScriptletTouched = true
+                        }
+                    }
+                }
                 SourceResult.FAILED -> anyFailed = true
                 else -> {}
             }
         }
         hasPendingRetry = anyFailed
-        return updatedCount
+
+        val mergedFile = File(cacheDir, MERGED_SCRIPTLETS_FILE)
+        val hasPerSourceScriptlets = sources.any {
+            File(cacheDir, "${it.id}.scriptlets.json").let { f -> f.isFile && f.length() > 0L }
+        }
+        var scriptletsRebuilt = false
+        if (anyScriptletTouched || (!mergedFile.exists() && hasPerSourceScriptlets)) {
+            scriptletsRebuilt = rebuildMergedScriptletsFile(cacheDir, sources)
+        }
+        return RefreshStats(networkUpdatedCount, scriptletUpdatedCount, scriptletsRebuilt)
+    }
+
+    internal fun rebuildMergedScriptletsFile(cacheDir: File, sources: List<FilterListSource>): Boolean {
+        val allRules = ArrayList<ScriptletRuleParser.ScriptletRule>()
+        for (source in sources) {
+            val f = File(cacheDir, "${source.id}.scriptlets.json")
+            if (!f.isFile || f.length() <= 0L) continue
+            val raw = try { f.readText(Charsets.UTF_8) } catch (_: Throwable) { continue }
+            val decoded = ScriptletRuleParser.decodeRulesJson(raw) ?: continue
+            allRules.addAll(decoded)
+        }
+        if (allRules.isEmpty()) return false
+        val serialized = ScriptletRuleParser.capAndSerialize(allRules)
+        val targetFile = File(cacheDir, MERGED_SCRIPTLETS_FILE)
+        val tmpFile = File(cacheDir, "$MERGED_SCRIPTLETS_FILE.tmp")
+        tmpFile.writeText(serialized, Charsets.UTF_8)
+        if (!tmpFile.renameTo(targetFile)) {
+            tmpFile.copyTo(targetFile, overwrite = true)
+            tmpFile.delete()
+        }
+        return true
     }
 
     private fun fetchAndStripSource(
         source: FilterListSource,
         targetFile: File,
+        scriptletFile: File,
         prevMeta: FilterMeta,
         metaStore: MetaStore,
         fetcher: Fetcher,
@@ -331,8 +435,8 @@ object FilterListUpdater {
                     }
                     HttpURLConnection.HTTP_OK -> {
                         val body = resp.bodyStream ?: continue
-                        val tmpFile = File(targetFile.parentFile, "${source.id}.txt.tmp")
-                        val keptCount = streamStripToFile(body, tmpFile, source)
+                        val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
+                        val keptCount = streamStripToFile(body, tmpFile, source, scriptletFile)
                         if (keptCount <= 0) {
                             tmpFile.delete()
                             logWarn("Rejected empty or invalid filter list '${source.id}' from $candidateUrl")
@@ -378,14 +482,45 @@ object FilterListUpdater {
     internal fun streamStripToFile(
         inputStream: InputStream,
         outFile: File,
-        source: FilterListSource
+        source: FilterListSource,
+        scriptletOutFile: File? = null
     ): Int {
         var bytesRead = 0L
         var keptRules = 0
         var networkCount = 0
         var globalCosmeticCount = 0
         val domainCosmeticCounts = HashMap<String, Int>()
+        val extractedScriptlets = ArrayList<ScriptletRuleParser.ScriptletRule>()
         var checkedFirstNonEmpty = false
+
+        if (source.scriptletOnly) {
+            BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8), 8192).use { reader ->
+                var line: String?
+                while (reader.readLine().also { line = it } != null) {
+                    val raw = line ?: continue
+                    bytesRead += raw.length + 1L
+                    if (bytesRead > source.maxRawBytes) {
+                        logWarn("Reached raw byte cap (${source.maxRawBytes}) while streaming '${source.id}'")
+                        break
+                    }
+                    val trimmed = raw.trim()
+                    if (trimmed.isEmpty()) continue
+                    if (!checkedFirstNonEmpty) {
+                        checkedFirstNonEmpty = true
+                        val lowerHead = trimmed.lowercase()
+                        if (lowerHead.startsWith("<!doctype") || lowerHead.startsWith("<html")) {
+                            return 0
+                        }
+                    }
+                    extractedScriptlets.addAll(ScriptletRuleParser.parseLine(trimmed))
+                }
+            }
+            if (extractedScriptlets.isEmpty()) return 0
+            outFile.parentFile?.mkdirs()
+            val serialized = ScriptletRuleParser.capAndSerialize(extractedScriptlets)
+            outFile.writeText(serialized, Charsets.UTF_8)
+            return extractedScriptlets.size
+        }
 
         outFile.parentFile?.mkdirs()
         BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8), 8192).use { reader ->
@@ -407,6 +542,11 @@ object FilterListUpdater {
                         if (lowerHead.startsWith("<!doctype") || lowerHead.startsWith("<html")) {
                             return 0
                         }
+                    }
+
+                    // Tap json-prune* scriptlet directives before isSupportedRuleLine drops them
+                    if (trimmed.contains("#%#//scriptlet(") || trimmed.contains("##+js(")) {
+                        extractedScriptlets.addAll(ScriptletRuleParser.parseLine(trimmed))
                     }
 
                     if (!FilterListAdBlockingEngine.isSupportedRuleLine(trimmed)) continue
@@ -443,6 +583,15 @@ object FilterListUpdater {
                     keptRules++
                 }
                 writer.flush()
+            }
+        }
+        if (scriptletOutFile != null && extractedScriptlets.isNotEmpty()) {
+            val tmpScriptlet = File(scriptletOutFile.parentFile, "${scriptletOutFile.name}.tmp")
+            tmpScriptlet.parentFile?.mkdirs()
+            tmpScriptlet.writeText(ScriptletRuleParser.capAndSerialize(extractedScriptlets), Charsets.UTF_8)
+            if (!tmpScriptlet.renameTo(scriptletOutFile)) {
+                tmpScriptlet.copyTo(scriptletOutFile, overwrite = true)
+                tmpScriptlet.delete()
             }
         }
         return keptRules

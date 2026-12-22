@@ -1515,6 +1515,7 @@ object SecurityPolicy {
         }
         val shieldLevel = dev.veyra.tv.browser.storage.BrowserPreferences.getShieldLevel(webView.context)
         syncShieldDocumentStartScript(webView, ContentBlocker.isEnabled, shieldLevel)
+        dev.veyra.tv.browser.filter.OttScriptletEngine.register(webView)
 
         // 6b. Service Worker request interception through ContentBlocker
         configureServiceWorkerBlocker()

@@ -425,8 +425,15 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
 
             if (networkRuleCount >= MAX_NETWORK_RULES) return false
 
+            val isException = rule.startsWith("@@")
+
+            // Protect verified Prime Video /cdp/getVideoAds rewrite from upstream hard-blocks
+            if (!isException && isProtectedPrimeVideoEndpointRule(rule)) {
+                return false
+            }
+
             // 3. Exception rule (@@||domain^$options)
-            if (rule.startsWith("@@")) {
+            if (isException) {
                 val unblockRule = rule.substring(2)
                 if (!unblockRule.startsWith("||")) return false
                 val dollarIdx = unblockRule.indexOf('$')
@@ -496,6 +503,12 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
                 return true
             }
             return false
+        }
+
+        private fun isProtectedPrimeVideoEndpointRule(rule: String): Boolean {
+            if (rule.contains("getVideoAds", ignoreCase = true)) return true
+            return rule.contains("cdp/", ignoreCase = true) &&
+                (rule.contains("primevideo", ignoreCase = true) || rule.contains("amazon", ignoreCase = true))
         }
 
         fun build(): RuleIndex {
@@ -643,9 +656,11 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
                     logError("Failed to load filter rules: ${t.message}", t)
                 }
                 try {
-                    FilterListUpdater.refreshIfDue(appContext) {
-                        reloadAllSources(appContext)
-                    }
+                    FilterListUpdater.refreshIfDue(
+                        appContext,
+                        onScriptletsUpdated = { OttScriptletEngine.invalidate(appContext) },
+                        onAnyUpdated = { reloadAllSources(appContext) }
+                    )
                 } catch (t: Throwable) {
                     logWarn("Filter list background update skipped: ${t.message}")
                 }

@@ -638,4 +638,17 @@ class AdBlockingEngineTest {
         filterEngine.removeAllowlistedHost("example-video.test")
         assertFalse(filterEngine.isAllowlisted("example-video.test"))
     }
+
+    @Test
+    fun testRuleIndexProtectsPrimeVideoGetVideoAdsAndPreservesExceptions() {
+        val filterEngine = engine as FilterListAdBlockingEngine
+        filterEngine.parseRule("||primevideo.com/cdp/getVideoAds^")
+        filterEngine.parseRule("||atv-ps.amazon.in/cdp/GetVodPlaybackResources^")
+        filterEngine.parseRule("/getvideoads")
+        filterEngine.parseRule("@@||primevideo.com^")
+
+        assertNull(filterEngine.shouldInterceptUrl("https://www.primevideo.com/cdp/getVideoAds", "https://www.primevideo.com"))
+        assertNull(filterEngine.shouldInterceptUrl("https://atv-ps.amazon.in/cdp/GetVodPlaybackResources", "https://www.primevideo.com"))
+        assertNull(filterEngine.shouldInterceptUrl("https://example.com/getvideoads", "https://example.com"))
+    }
 }

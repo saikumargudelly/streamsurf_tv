@@ -32,6 +32,7 @@ object BrowserPreferences {
     const val MAX_CUSTOM_RULE_SITES = 50
     const val MAX_SELECTOR_LENGTH = 240
     private const val KEY_SHIELD_DISABLED_SITES = "pref_shield_disabled_sites"
+    private const val KEY_AUTO_OTT_SCRIPTLETS_ENABLED = "pref_auto_ott_scriptlets_enabled"
     private const val KEY_ZOOM_LEVEL = "pref_zoom_level"
     private const val KEY_REMOTE_ENABLED = "pref_remote_enabled"
     private const val KEY_REMOTE_TOKEN = "pref_remote_token"
@@ -190,6 +191,7 @@ object BrowserPreferences {
         getPrefs(context).edit()
             .putStringSet(KEY_SHIELD_DISABLED_SITES, current)
             .apply()
+        dev.veyra.tv.browser.filter.OttScriptletEngine.invalidate(context.applicationContext)
     }
 
     fun getDomainShieldEnabled(context: Context, host: String?, default: Boolean): Boolean {
@@ -208,6 +210,16 @@ object BrowserPreferences {
 
     fun setContentBlockerEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_CONTENT_BLOCKER_ENABLED, enabled).apply()
+        dev.veyra.tv.browser.filter.OttScriptletEngine.invalidate(context.applicationContext)
+    }
+
+    fun isAutoOttScriptletsEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_AUTO_OTT_SCRIPTLETS_ENABLED, true)
+    }
+
+    fun setAutoOttScriptletsEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_AUTO_OTT_SCRIPTLETS_ENABLED, enabled).apply()
+        dev.veyra.tv.browser.filter.OttScriptletEngine.invalidate(context.applicationContext)
     }
 
     fun getShieldLevel(context: Context): ShieldLevel {
@@ -509,6 +521,7 @@ object BrowserPreferences {
                 .putString(KEY_CUSTOM_COSMETIC_RULES, encodeCustomCosmeticRulesJson(mergedRules))
                 .apply()
         }
+        dev.veyra.tv.browser.filter.OttScriptletEngine.invalidate(appCtx)
         return BackupImportResult(
             success = true,
             importedHosts = backup.allowlistedHosts.size,

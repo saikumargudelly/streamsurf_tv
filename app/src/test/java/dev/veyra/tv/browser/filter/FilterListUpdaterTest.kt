@@ -384,4 +384,97 @@ class FilterListUpdaterTest {
             source.candidateUrls("https://removed-mirror.example/old.txt")
         )
     }
+
+    @Test
+    fun testScriptletOnlySourcesMergeWithoutCrossSourceClobberAndPreserveCacheOnEmpty() {
+        val cacheDir = tempDir.newFolder("filters_scriptlets")
+        val metaStore = InMemoryMetaStore()
+        val agSource = FilterListUpdater.FilterListSource(
+            id = "adguard_general_extensions",
+            url = "https://ag.example/general_extensions.txt",
+            maxRawBytes = 2_000_000,
+            scriptletOnly = true
+        )
+        val uboSource = FilterListUpdater.FilterListSource(
+            id = "ubo_quick_fixes",
+            url = "https://ubo.example/quick-fixes.txt",
+            maxRawBytes = 2_000_000,
+            scriptletOnly = true
+        )
+        val sources = listOf(agSource, uboSource)
+        val day0 = 1_700_000_000_000L
+
+        val agBody = "primevideo.com#%#//scriptlet('json-prune', 'cuepointPlaylist')\nhotstar.com#%#//scriptlet('json-prune', 'intervention_data')\n"
+        val uboBody = "example.tv##+js(json-prune-fetch-response, adSlots, , propsToMatch, /ads/)\n"
+
+        val stats1 = FilterListUpdater.refreshIfDueInternalWithStats(
+            cacheDir = cacheDir,
+            sources = sources,
+            metaStore = metaStore,
+            fetcher = { url, _, _ ->
+                val body = if (url.contains("ag.example")) agBody else uboBody
+                FilterListUpdater.FetchResponse(
+                    statusCode = HttpURLConnection.HTTP_OK,
+                    etag = "\"v1\"",
+                    bodyStream = ByteArrayInputStream(body.toByteArray(Charsets.UTF_8))
+                )
+            },
+            nowMs = day0
+        )
+        assertEquals(0, stats1.networkUpdatedCount)
+        assertEquals(2, stats1.scriptletUpdatedCount)
+        assertTrue(stats1.scriptletsRebuilt)
+
+        val mergedFile = File(cacheDir, FilterListUpdater.MERGED_SCRIPTLETS_FILE)
+        assertTrue(mergedFile.exists())
+        val merged1 = ScriptletRuleParser.decodeRulesJson(mergedFile.readText())!!
+        assertEquals(3, merged1.size)
+
+        // Day 8: AG returns 304 Not Modified, uBO returns 200 OK with updated rule -> AG rules must NOT be clobbered
+        val uboBodyV2 = "example.tv##+js(json-prune-fetch-response, adSlotsV2, , propsToMatch, /ads/)\n"
+        val stats2 = FilterListUpdater.refreshIfDueInternalWithStats(
+            cacheDir = cacheDir,
+            sources = sources,
+            metaStore = metaStore,
+            fetcher = { url, _, _ ->
+                if (url.contains("ag.example")) {
+                    FilterListUpdater.FetchResponse(statusCode = HttpURLConnection.HTTP_NOT_MODIFIED)
+                } else {
+                    FilterListUpdater.FetchResponse(
+                        statusCode = HttpURLConnection.HTTP_OK,
+                        etag = "\"v2\"",
+                        bodyStream = ByteArrayInputStream(uboBodyV2.toByteArray(Charsets.UTF_8))
+                    )
+                }
+            },
+            nowMs = day0 + FilterListUpdater.REFRESH_INTERVAL_MS + 1000L
+        )
+        assertEquals(1, stats2.scriptletUpdatedCount)
+        assertTrue(stats2.scriptletsRebuilt)
+        val merged2 = ScriptletRuleParser.decodeRulesJson(mergedFile.readText())!!
+        assertEquals(3, merged2.size)
+        assertTrue(merged2.any { it.host == "primevideo.com" })
+        assertTrue(merged2.any { it.host == "example.tv" && it.paths.contains("adSlotsV2") })
+
+        // Day 16: uBO returns malformed HTML -> previous valid cache preserved
+        val stats3 = FilterListUpdater.refreshIfDueInternalWithStats(
+            cacheDir = cacheDir,
+            sources = sources,
+            metaStore = metaStore,
+            fetcher = { url, _, _ ->
+                if (url.contains("ag.example")) {
+                    FilterListUpdater.FetchResponse(statusCode = HttpURLConnection.HTTP_NOT_MODIFIED)
+                } else {
+                    FilterListUpdater.FetchResponse(
+                        statusCode = HttpURLConnection.HTTP_OK,
+                        bodyStream = ByteArrayInputStream("<!DOCTYPE html><html>error</html>".toByteArray(Charsets.UTF_8))
+                    )
+                }
+            },
+            nowMs = day0 + 2 * FilterListUpdater.REFRESH_INTERVAL_MS + 2000L
+        )
+        assertEquals(0, stats3.scriptletUpdatedCount)
+        val merged3 = ScriptletRuleParser.decodeRulesJson(mergedFile.readText())!!
+        assertEquals(3, merged3.size)
+    }
 }
