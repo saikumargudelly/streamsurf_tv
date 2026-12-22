@@ -5,12 +5,12 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9%2B-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Min SDK](https://img.shields.io/badge/Min%20SDK-25%20(Android%207.1%2B)-3DDC84?logo=android&logoColor=white)](https://github.com/saikumargudelly/streamsurf_tv)
 [![Zero GMS](https://img.shields.io/badge/Google%20Play%20Services-None-00C853)](docs/adr/001-zero-gms-and-r8-full-mode.md)
-[![APK Size](https://img.shields.io/badge/R8%20Release%20APK-1.92%20MB%20(1.84%20MiB)-1E88E5)](https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v0.3.2)
+[![APK Size](https://img.shields.io/badge/R8%20Release%20APK-1.96%20MB%20(1.87%20MiB)-1E88E5)](https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v0.4.0)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
 <p align="center">
   <a href="https://streamsurftv.io/"><strong>streamsurftv.io</strong></a> •
-  <a href="https://github.com/saikumargudelly/streamsurf_tv/releases/download/v0.3.2/StreamSurf-TV-v0.3.2.apk"><strong>Download Latest APK (v0.3.2)</strong></a> •
+  <a href="https://github.com/saikumargudelly/streamsurf_tv/releases/download/v0.4.0/StreamSurf-TV-v0.4.0.apk"><strong>Download Latest APK (v0.4.0)</strong></a> •
   <a href="CHANGELOG.md"><strong>Changelog</strong></a>
 </p>
 
@@ -103,14 +103,14 @@ Budget Android TVs, Google TV dongles, and Fire TV sticks (1–2 GB RAM) punish 
 # Connect to your Android TV / Google TV / Fire TV over Wi-Fi or Ethernet
 adb connect <TV-IP-ADDRESS>:5555
 
-# Install the v0.3.2 release APK
-adb install -r StreamSurf-TV-v0.3.2.apk
+# Install the v0.4.0 release APK
+adb install -r StreamSurf-TV-v0.4.0.apk
 
 # Launch StreamSurf TV
 adb shell am start -W -n dev.veyra.tv.browser/.ui.MainActivity
 ```
 
-*(You can also download `https://github.com/saikumargudelly/streamsurf_tv/releases/download/v0.3.2/StreamSurf-TV-v0.3.2.apk` directly on your TV using an app like Downloader by AFTVnews. SHA-256: `1ec4bd248245e0b82f6e08d2c59c64bf6ac1a2c2445b31210bb7fb9fa81f02aa`.)*
+*(You can also download `https://github.com/saikumargudelly/streamsurf_tv/releases/download/v0.4.0/StreamSurf-TV-v0.4.0.apk` directly on your TV using an app like Downloader by AFTVnews. SHA-256: `e71471e85fd89d7d34cf99a9910a0ee4aa02cfaf759bfe91bf710b61d3ad155e`.)*
 
 ### Build from Source
 
