@@ -16,15 +16,31 @@ object ExternalMediaLauncher {
 
     const val NO_PLAYER_TOAST = "No external player installed (install Just Player or VLC)"
     private const val MAX_DETECTED_STREAMS_PER_TAB = 12
+    private const val MAX_TRACKED_TABS = 16
     private val detectedStreams = java.util.concurrent.ConcurrentHashMap<String, java.util.ArrayDeque<String>>()
 
     fun clearDetectedStreams(tabKey: String = "default") {
         detectedStreams.remove(tabKey)
     }
 
+    /**
+     * Checks [url] once against [resolveMediaMimeType] and records it if it is a direct media
+     * stream or manifest. Preferred in the hot `shouldInterceptRequest` path to avoid parsing twice.
+     */
+    fun recordIfMediaStream(url: String?, tabKey: String = "default"): Boolean {
+        if (url.isNullOrBlank() || resolveMediaMimeType(url) == null) return false
+        enqueueDetectedStream(url, tabKey)
+        return true
+    }
+
     fun recordDetectedStream(url: String?, tabKey: String = "default") {
-        if (url.isNullOrBlank()) return
-        if (resolveMediaMimeType(url) == null) return
+        recordIfMediaStream(url, tabKey)
+    }
+
+    private fun enqueueDetectedStream(url: String, tabKey: String) {
+        if (!detectedStreams.containsKey(tabKey) && detectedStreams.size >= MAX_TRACKED_TABS) {
+            detectedStreams.keys.firstOrNull()?.let { detectedStreams.remove(it) }
+        }
         val deque = detectedStreams.computeIfAbsent(tabKey) { java.util.ArrayDeque() }
         synchronized(deque) {
             if (deque.lastOrNull() == url) return

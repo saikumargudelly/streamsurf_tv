@@ -1581,7 +1581,7 @@ object SecurityPolicy {
         return """{"blockAv1":$blockAv1All,"blockAv1_10":$blockAv1_10Bit,"av1P2":$av1P2,"hwMaxW":$hwMaxW,"hwMaxH":$hwMaxH,"avcMax4kFps":$avcMax4kFps,"avcHi10p":$avcHi10p,"hevc10":$hevc10,"vp9_10":$vp9_10,"maxBitrate":$maxBitrate,"hdr10":$hdr10Supported,"hdr10Plus":$hdr10PlusSupported,"hlg":$hlgSupported,"spoofScreen":$spoofScreen,"physW":$physW,"physH":$physH}"""
     }
 
-    private fun buildMediaPlaybackScript(blockAv1: Boolean, policyJson: String = "{\"blockAv1\":$blockAv1,\"blockAv1_10\":$blockAv1,\"av1P2\":false,\"hwMaxW\":3840,\"hwMaxH\":2160,\"avcMax4kFps\":30,\"avcHi10p\":false,\"hevc10\":true,\"vp9_10\":true,\"maxBitrate\":0,\"hdr10\":true,\"hdr10Plus\":false,\"hlg\":true,\"spoofScreen\":false,\"physW\":0,\"physH\":0}"): String = """
+    private fun buildMediaPlaybackScript(policyJson: String): String = """
         (function() {
             try {
                 if (window.__veyraMediaPlaybackInit) return;
@@ -1850,6 +1850,7 @@ object SecurityPolicy {
     @Volatile private var lastQualityWebViewHash: Int = 0
     @Volatile private var lastQualityCap1080p: Boolean? = null
     @Volatile private var lastQualityBlockAv1: Boolean? = null
+    @Volatile private var lastQualityBlurGuard: Boolean? = null
     @Volatile private var lastQualityMode: dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode? = null
 
     private const val TWO_HALF_GIB_BYTES = 2684354560L
@@ -1926,6 +1927,23 @@ object SecurityPolicy {
         })();
     """
 
+    private fun removeScriptHandler(handler: androidx.webkit.ScriptHandler?) {
+        if (handler == null) return
+        try { handler.remove() } catch (_: Throwable) {}
+    }
+
+    private fun registerDocStartScript(
+        webView: WebView,
+        script: String,
+        allowedOriginRules: Set<String>,
+        label: String
+    ): androidx.webkit.ScriptHandler? = try {
+        WebViewCompat.addDocumentStartJavaScript(webView, script, allowedOriginRules)
+    } catch (t: Throwable) {
+        android.util.Log.w("SecurityPolicy", "Failed to register $label script: ${t.message}")
+        null
+    }
+
     fun syncVideoQualityScripts(webView: WebView?) {
         if (webView == null) return
         val mode = dev.veyra.tv.browser.storage.BrowserPreferences.getVideoQualityMode(webView.context)
@@ -1937,54 +1955,47 @@ object SecurityPolicy {
         if (lastQualityWebViewHash == wvHash &&
             lastQualityCap1080p == cap1080p &&
             lastQualityBlockAv1 == blockAv1 &&
+            lastQualityBlurGuard == blurGuard &&
             lastQualityMode == mode
         ) {
             return
         }
-        try { dprScriptHandler?.remove() } catch (_: Throwable) {}
+        removeScriptHandler(dprScriptHandler)
         dprScriptHandler = null
-        try { mediaPlaybackScriptHandler?.remove() } catch (_: Throwable) {}
+        removeScriptHandler(mediaPlaybackScriptHandler)
         mediaPlaybackScriptHandler = null
-        try { blurGuardScriptHandler?.remove() } catch (_: Throwable) {}
+        removeScriptHandler(blurGuardScriptHandler)
         blurGuardScriptHandler = null
         lastQualityWebViewHash = wvHash
         lastQualityCap1080p = cap1080p
         lastQualityBlockAv1 = blockAv1
+        lastQualityBlurGuard = blurGuard
         lastQualityMode = mode
 
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         if (blurGuard) {
-            try {
-                blurGuardScriptHandler = WebViewCompat.addDocumentStartJavaScript(
-                    webView,
-                    VIDEO_ACTIVE_BLUR_GUARD_SCRIPT.trimIndent(),
-                    setOf("*")
-                )
-            } catch (t: Throwable) {
-                android.util.Log.w("SecurityPolicy", "Failed to register blur guard script: ${t.message}")
-            }
+            blurGuardScriptHandler = registerDocStartScript(
+                webView,
+                VIDEO_ACTIVE_BLUR_GUARD_SCRIPT.trimIndent(),
+                setOf("*"),
+                "blur guard"
+            )
         }
         if (cap1080p) {
-            try {
-                dprScriptHandler = WebViewCompat.addDocumentStartJavaScript(
-                    webView,
-                    CAP_1080P_DPR_SCRIPT.trimIndent(),
-                    setOf("https://*.youtube.com", "https://youtube.com")
-                )
-            } catch (t: Throwable) {
-                android.util.Log.w("SecurityPolicy", "Failed to register 1080p DPR script: ${t.message}")
-            }
-        }
-        try {
-            val policyJson = buildCodecPolicyJson(mode, cap)
-            mediaPlaybackScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+            dprScriptHandler = registerDocStartScript(
                 webView,
-                buildMediaPlaybackScript(blockAv1 = blockAv1, policyJson = policyJson),
-                setOf("*")
+                CAP_1080P_DPR_SCRIPT.trimIndent(),
+                setOf("https://*.youtube.com", "https://youtube.com"),
+                "1080p DPR"
             )
-        } catch (t: Throwable) {
-            android.util.Log.w("SecurityPolicy", "Failed to register media playback script: ${t.message}")
         }
+        val policyJson = buildCodecPolicyJson(mode, cap)
+        mediaPlaybackScriptHandler = registerDocStartScript(
+            webView,
+            buildMediaPlaybackScript(policyJson = policyJson),
+            setOf("*"),
+            "media playback"
+        )
     }
 
     fun shouldAcceptThirdPartyCookies(level: dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel): Boolean {

@@ -290,8 +290,8 @@ class VeyraWebViewClient(
             if (request != null && !request.isForMainFrame) {
                 val url = request.url?.toString() ?: ""
                 val requestHost = request.url?.host?.lowercase() ?: ""
-                if (url.isNotEmpty() && dev.veyra.tv.browser.media.ExternalMediaLauncher.resolveMediaMimeType(url) != null) {
-                    dev.veyra.tv.browser.media.ExternalMediaLauncher.recordDetectedStream(url)
+                if (url.isNotEmpty()) {
+                    dev.veyra.tv.browser.media.ExternalMediaLauncher.recordIfMediaStream(url)
                 }
 
                 // O(1) fast-path for high-frequency media CDNs and trusted static JS/CSS/thumbnail chunks

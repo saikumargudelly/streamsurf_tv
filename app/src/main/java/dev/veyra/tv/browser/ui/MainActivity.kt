@@ -2618,29 +2618,16 @@ class MainActivity : AppCompatActivity() {
         )
 
         val qualityMode = BrowserPreferences.getVideoQualityMode(this)
-        val capabilityBadge = dev.veyra.tv.browser.media.MediaCapabilityProbe.getCapability(this).formatCapabilityBadge()
         items.add(
             TvSideDrawerController.DrawerItem.Action(
                 iconRes = R.drawable.ic_nav_fullscreen,
                 title = "Video Quality",
-                subtitle = capabilityBadge,
+                subtitle = dev.veyra.tv.browser.media.MediaCapabilityProbe.getCapability(this).formatCapabilityBadge(),
                 badge = qualityMode.label,
                 badgeActive = qualityMode != BrowserPreferences.VideoQualityMode.CAP_1080P,
                 dismissOnClick = false
             ) { handle ->
-                val nextMode = BrowserPreferences.getVideoQualityMode(this).next()
-                BrowserPreferences.setVideoQualityMode(this, nextMode)
-                SecurityPolicy.syncVideoQualityScripts(controller.webView)
-                handle.updateBadge(
-                    nextMode.label,
-                    nextMode != BrowserPreferences.VideoQualityMode.CAP_1080P
-                )
-                showActionHudPill(
-                    message = "Video Quality: ${nextMode.label} (reload to apply)",
-                    actionLabel = "Reload"
-                ) {
-                    controller.reload()
-                }
+                cycleVideoQualityMode(handle, withReloadAction = true)
             }
         )
 
@@ -3730,16 +3717,41 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun launchExternalOrToast(url: String, mime: String? = null) {
+        val launched = dev.veyra.tv.browser.media.ExternalMediaLauncher.openInExternalPlayer(
+            this,
+            url,
+            mime ?: dev.veyra.tv.browser.media.ExternalMediaLauncher.resolveMediaMimeType(url)
+        )
+        if (!launched) {
+            showHudToast(dev.veyra.tv.browser.media.ExternalMediaLauncher.NO_PLAYER_TOAST)
+        }
+    }
+
+    private fun cycleVideoQualityMode(
+        handle: TvSideDrawerController.RowHandle,
+        withReloadAction: Boolean
+    ) {
+        val nextMode = BrowserPreferences.getVideoQualityMode(this).next()
+        BrowserPreferences.setVideoQualityMode(this, nextMode)
+        SecurityPolicy.syncVideoQualityScripts(controller.webView)
+        handle.updateBadge(
+            nextMode.label,
+            nextMode != BrowserPreferences.VideoQualityMode.CAP_1080P
+        )
+        val message = "Video Quality: ${nextMode.label} (reload to apply)"
+        if (withReloadAction) {
+            showActionHudPill(message = message, actionLabel = "Reload") {
+                controller.reload()
+            }
+        } else {
+            showHudToast(message)
+        }
+    }
+
     private fun openCurrentVideoExternally(currentUrl: String, directMediaMime: String?) {
         if (directMediaMime != null && currentUrl.isNotBlank()) {
-            val launched = dev.veyra.tv.browser.media.ExternalMediaLauncher.openInExternalPlayer(
-                this,
-                currentUrl,
-                directMediaMime
-            )
-            if (!launched) {
-                showHudToast(dev.veyra.tv.browser.media.ExternalMediaLauncher.NO_PLAYER_TOAST)
-            }
+            launchExternalOrToast(currentUrl, directMediaMime)
             return
         }
         val wv = controller.webView
@@ -3772,27 +3784,13 @@ class MainActivity : AppCompatActivity() {
                 val buffered = dev.veyra.tv.browser.media.ExternalMediaLauncher.getLatestDetectedStream()
                 if (!buffered.isNullOrBlank()) {
                     showHudToast("Launching detected stream (cookies/headers may be needed)")
-                    val launched = dev.veyra.tv.browser.media.ExternalMediaLauncher.openInExternalPlayer(
-                        this,
-                        buffered,
-                        dev.veyra.tv.browser.media.ExternalMediaLauncher.resolveMediaMimeType(buffered)
-                    )
-                    if (!launched) {
-                        showHudToast(dev.veyra.tv.browser.media.ExternalMediaLauncher.NO_PLAYER_TOAST)
-                    }
+                    launchExternalOrToast(buffered)
                     return@evaluateJavascript
                 }
                 showHudToast("No direct external video URL found on this page")
                 return@evaluateJavascript
             }
-            val launched = dev.veyra.tv.browser.media.ExternalMediaLauncher.openInExternalPlayer(
-                this,
-                candidate,
-                dev.veyra.tv.browser.media.ExternalMediaLauncher.resolveMediaMimeType(candidate)
-            )
-            if (!launched) {
-                showHudToast(dev.veyra.tv.browser.media.ExternalMediaLauncher.NO_PLAYER_TOAST)
-            }
+            launchExternalOrToast(candidate)
         }
     }
 
@@ -3877,14 +3875,7 @@ class MainActivity : AppCompatActivity() {
                     badgeActive = BrowserPreferences.getVideoQualityMode(this) != BrowserPreferences.VideoQualityMode.CAP_1080P,
                     dismissOnClick = false
                 ) { handle ->
-                    val nextMode = BrowserPreferences.getVideoQualityMode(this).next()
-                    BrowserPreferences.setVideoQualityMode(this, nextMode)
-                    SecurityPolicy.syncVideoQualityScripts(controller.webView)
-                    handle.updateBadge(
-                        nextMode.label,
-                        nextMode != BrowserPreferences.VideoQualityMode.CAP_1080P
-                    )
-                    showHudToast("Video Quality: ${nextMode.label} (reload to apply)")
+                    cycleVideoQualityMode(handle, withReloadAction = false)
                 },
                 TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_nav_phone_remote,
