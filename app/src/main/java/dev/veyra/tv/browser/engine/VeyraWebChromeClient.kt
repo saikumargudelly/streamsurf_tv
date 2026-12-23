@@ -20,7 +20,8 @@ class VeyraWebChromeClient(
     private val onTitleReceivedCallback: (title: String?) -> Unit,
     private val onFullscreenStateChanged: (isFullscreen: Boolean) -> Unit,
     private val onFaviconReceivedCallback: ((favicon: android.graphics.Bitmap) -> Unit)? = null,
-    private val onCloseWindowCallback: (() -> Unit)? = null
+    private val onCloseWindowCallback: (() -> Unit)? = null,
+    private val onBlockedPopupCallback: ((targetUrl: String) -> Unit)? = null
 ) : WebChromeClient() {
 
     private var customView: View? = null
@@ -106,23 +107,67 @@ class VeyraWebChromeClient(
         }
 
         if (targetUrl.isNullOrBlank()) {
-            return false
+            val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+            val helper = WebView(view.context).apply {
+                settings.javaScriptEnabled = false
+                settings.domStorageEnabled = false
+            }
+            var handled = false
+            val destroyHelper = Runnable {
+                if (!handled) {
+                    handled = true
+                    try {
+                        helper.stopLoading()
+                        helper.destroy()
+                    } catch (_: Throwable) {}
+                }
+            }
+            helper.webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    w: WebView?,
+                    request: android.webkit.WebResourceRequest?
+                ): Boolean {
+                    val u = request?.url?.toString()
+                    if (!handled) {
+                        handled = true
+                        mainContainer.removeCallbacks(destroyHelper)
+                        try {
+                            helper.stopLoading()
+                            helper.destroy()
+                        } catch (_: Throwable) {}
+                        if (!u.isNullOrBlank()) {
+                            handleExtractedPopupUrl(view, currentUrl, u)
+                        }
+                    }
+                    return true
+                }
+            }
+            mainContainer.postDelayed(destroyHelper, 1500L)
+            transport.webView = helper
+            resultMsg.sendToTarget()
+            return true
         }
+        handleExtractedPopupUrl(view, currentUrl, targetUrl)
+        return false
+    }
+
+    private fun handleExtractedPopupUrl(view: WebView, currentUrl: String?, targetUrl: String) {
         // Always reject non-HTTP(S) hijack schemes (intent://, market://, data:, javascript:, etc.)
         if (!dev.veyra.tv.browser.navigation.UrlHandler.isAllowedScheme(targetUrl)) {
-            return false
+            return
         }
         val shieldActive = dev.veyra.tv.browser.filter.ContentBlocker.isShieldActiveForUrl(currentUrl)
         if (shieldActive && dev.veyra.tv.browser.filter.ContentBlocker.shouldBlockNavigation(targetUrl)) {
-            return false
+            return
         }
 
         // Allow only same-site (eTLD+1) user-gesture links into the single active WebView;
-        // drop cross-origin popunders silently when Shield is active.
+        // notify MainActivity for cross-origin popups when Shield is active.
         if (RedirectGuard.isSameSite(currentUrl, targetUrl) || !shieldActive) {
             view.loadUrl(targetUrl)
+        } else {
+            onBlockedPopupCallback?.invoke(targetUrl)
         }
-        return false
     }
 
     override fun onJsAlert(

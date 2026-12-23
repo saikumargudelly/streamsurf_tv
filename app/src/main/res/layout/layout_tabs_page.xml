@@ -65,6 +65,24 @@
             android:layout_weight="1" />
 
         <TextView
+            android:id="@+id/btnTabsReopenClosed"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_pill_new_tab_dark"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:nextFocusUp="@+id/btnNavPillTabs"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="Reopen Closed"
+            android:textColor="@color/accent_iris"
+            android:textSize="@dimen/tv_text_control_label"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/btnTabsNewTab"
             android:layout_width="wrap_content"
             android:layout_height="34dp"

@@ -29,7 +29,8 @@ object RemoteDialog {
         info: LanRemoteServer.ServerInfo?,
         errorMessage: String?,
         onStopRequested: () -> Unit,
-        onNewQrRequested: (() -> Unit)? = null
+        onNewQrRequested: (() -> Unit)? = null,
+        onRetryRequested: (() -> Unit)? = null
     ): Dialog {
         val density = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
@@ -105,14 +106,25 @@ object RemoteDialog {
             }
 
             val urlText = TextView(context).apply {
-                text = info.url
+                text = "StreamSurf TV · http://${info.host}:${info.port}"
                 setTextColor(ContextCompat.getColor(context, R.color.accent_iris))
-                textSize = 16f
+                textSize = 15f
                 typeface = Typeface.MONOSPACE
                 gravity = Gravity.CENTER
                 setPadding(0, dp(16), 0, dp(4))
             }
             root.addView(urlText)
+
+            if (info.port != LanRemoteServer.DEFAULT_PORT) {
+                val portWarn = TextView(context).apply {
+                    text = "Port ${LanRemoteServer.DEFAULT_PORT} busy — using :${info.port}"
+                    setTextColor(ContextCompat.getColor(context, R.color.semantic_warn))
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(2), 0, dp(4))
+                }
+                root.addView(portWarn)
+            }
 
             val hintText = TextView(context).apply {
                 text = "Press Back to keep running while you browse"
@@ -152,7 +164,7 @@ object RemoteDialog {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                marginEnd = if (info != null) dp(12) else 0
+                marginEnd = if (info != null || onRetryRequested != null) dp(12) else 0
             }
             setOnClickListener {
                 if (info != null) {
@@ -163,7 +175,53 @@ object RemoteDialog {
         }
         btnRow.addView(stopBtn)
 
+        if (info == null && onRetryRequested != null) {
+            val retryBtn = TextView(context).apply {
+                text = "Retry"
+                setTextColor(ContextCompat.getColor(context, R.color.accent_iris))
+                textSize = 15f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                setBackgroundResource(R.drawable.bg_drawer_row_selector)
+                setPadding(dp(24), dp(12), dp(24), dp(12))
+                setOnClickListener {
+                    dialog.dismiss()
+                    onRetryRequested()
+                }
+            }
+            btnRow.addView(retryBtn)
+        }
+
         if (info != null && errorMessage == null) {
+            if (info.port != LanRemoteServer.DEFAULT_PORT && onRetryRequested != null) {
+                val retryPortBtn = TextView(context).apply {
+                    text = "Retry :${LanRemoteServer.DEFAULT_PORT}"
+                    setTextColor(ContextCompat.getColor(context, R.color.semantic_warn))
+                    textSize = 15f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    gravity = Gravity.CENTER
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    setBackgroundResource(R.drawable.bg_drawer_row_selector)
+                    setPadding(dp(18), dp(12), dp(18), dp(12))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        marginEnd = dp(12)
+                    }
+                    setOnClickListener {
+                        dialog.dismiss()
+                        onRetryRequested()
+                    }
+                }
+                btnRow.addView(retryPortBtn)
+            }
+
             if (onNewQrRequested != null) {
                 val newQrBtn = TextView(context).apply {
                     text = "New QR"
@@ -212,7 +270,7 @@ object RemoteDialog {
             ViewGroup.LayoutParams(dp(440), ViewGroup.LayoutParams.WRAP_CONTENT)
         )
         dialog.setOnShowListener {
-            if (info != null && btnRow.childCount > 1) {
+            if (btnRow.childCount > 1) {
                 btnRow.getChildAt(1).requestFocus()
             } else {
                 stopBtn.requestFocus()

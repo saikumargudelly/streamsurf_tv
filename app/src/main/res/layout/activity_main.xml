@@ -1359,6 +1359,24 @@
             android:textColor="@color/text_primary"
             android:textSize="@dimen/tv_text_card_title"
             tools:text="Zoom: 115%" />
+
+        <TextView
+            android:id="@+id/btnHudToastAction"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginStart="12dp"
+            android:background="@drawable/bg_pill_resume_white"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:textColor="@color/bg_canvas"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:text="Undo" />
     </LinearLayout>
 
     <!-- 6. NON-BLOCKING TV CONNECTIVITY STATUS PILL (Above fullscreenContainer, inside 48dp/27dp safe zone) -->

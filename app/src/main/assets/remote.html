@@ -725,6 +725,84 @@
     color: var(--muted);
     line-height: 1.45;
   }
+  /* Quick Sheet */
+  .sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(9, 11, 16, 0.78);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+    z-index: 70;
+    padding: 12px 12px calc(12px + var(--safe-bot));
+  }
+  .sheet-backdrop.open { display: flex; }
+  .sheet {
+    width: 100%;
+    max-width: 500px;
+    max-height: 78dvh;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 20px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    gap: 8px;
+  }
+  .sheet-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sheet-sec {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-top: 4px;
+  }
+  .q-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+  }
+  .q-item.active { border-color: rgba(143, 148, 255, 0.55); background: var(--accent-soft); }
+  .q-main { flex: 1; min-width: 0; }
+  .q-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .q-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .q-close {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--muted);
+    font-size: 15px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .tab-bar-actions { display: flex; gap: 6px; margin-bottom: 4px; }
 </style>
 </head>
 <body>
@@ -744,6 +822,9 @@
       <div class="tv-title" id="tvTitle">Connecting to TV…</div>
     </div>
     <div class="status-pill offline" id="statusPill"><span class="dot"></span><span id="statusText">Syncing</span></div>
+    <button type="button" class="icon-btn" id="btnQuick" aria-label="Quick Launcher and Tabs">
+      <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+    </button>
     <button type="button" class="icon-btn" id="btnSettings" aria-label="Settings">
       <svg class="ico" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
     </button>
@@ -771,6 +852,24 @@
           <svg class="ico" style="width:15px;height:15px" viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M7 9V3h12a2 2 0 0 1 2 2v12h-4"/></svg>Tabs
         </button>
       </div>
+      <div>
+        <div class="pop-row" style="margin-bottom:6px;">
+          <span class="pop-label">TV Input Mode</span>
+        </div>
+        <div class="pop-btns" id="popModeBtns" style="grid-template-columns:1fr 1fr;">
+          <button type="button" class="pop-btn" data-action="mode_dpad">D-Pad</button>
+          <button type="button" class="pop-btn" data-action="mode_pointer">Pointer</button>
+        </div>
+      </div>
+      <div class="pop-row">
+        <span class="pop-label">Site Zoom</span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="pop-btn" style="width:34px;height:30px;" data-action="zoom_out" id="btnZoomOut">-</button>
+          <span class="pop-val" id="popZoomVal">100%</span>
+          <button type="button" class="pop-btn" style="width:34px;height:30px;" data-action="zoom_in" id="btnZoomIn">+</button>
+        </div>
+      </div>
+      <button type="button" class="pop-btn" id="btnCopyUrl" style="width:100%;">Copy TV URL</button>
     </div>
   </header>
 
@@ -876,6 +975,22 @@
   </nav>
 </div>
 
+<!-- Quick Launcher & Tabs Sheet -->
+<div class="sheet-backdrop" id="quickSheet">
+  <div class="sheet" role="dialog" aria-label="Quick Launcher and Tabs">
+    <div class="sheet-head">
+      <div class="seg" role="tablist">
+        <button type="button" id="qTabLauncher" class="active">Launcher</button>
+        <button type="button" id="qTabTabs">Tabs</button>
+      </div>
+      <button type="button" class="icon-btn" id="btnCloseQuick" aria-label="Close">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="quickBody"></div>
+  </div>
+</div>
+
 <!-- 401 Overlay -->
 <div class="expired-overlay" id="expiredOverlay">
   <div class="expired-card">
@@ -925,12 +1040,16 @@
 
   var pollTimer = null;
   var pollDelayMs = 2500;
+  var netFailures = 0;
+  var shownOfflineHint = false;
 
   function setConnState(state) {
     statusPill.className = "status-pill" + (state === "live" ? "" : " " + state);
     if (state === "live") {
       statusText.textContent = "Live";
       pollDelayMs = 2500;
+      netFailures = 0;
+      shownOfflineHint = false;
     } else if (state === "expired") {
       statusText.textContent = "Expired";
       isExpired = true;
@@ -938,8 +1057,13 @@
       try { localStorage.removeItem("ss_token"); } catch(e) {}
       expiredOverlay.classList.add("show");
     } else {
+      netFailures++;
       statusText.textContent = "Offline — retrying";
       pollDelayMs = Math.min(10000, Math.round(pollDelayMs * 1.5));
+      if (netFailures >= 3 && !shownOfflineHint) {
+        shownOfflineHint = true;
+        showToast("Check TV IP / port or re-scan QR", "warn");
+      }
     }
   }
 
@@ -1017,22 +1141,203 @@
     showToast(wantWake ? "Screen awake on" : "Screen awake off");
   });
   document.addEventListener("visibilitychange", function() {
-    if (document.visibilityState === "visible") { syncWakeLock(); pollState(); }
+    if (document.visibilityState === "visible") {
+      syncWakeLock();
+      pollDelayMs = 2500;
+      pollState();
+    }
+  });
+  window.addEventListener("online", function() {
+    pollDelayMs = 2500;
+    netFailures = 0;
+    pollState();
   });
   syncWakeLock();
 
   // Settings popover
   var btnSettings = document.getElementById("btnSettings");
   var popover = document.getElementById("popover");
+  var popZoomVal = document.getElementById("popZoomVal");
+  var btnCopyUrl = document.getElementById("btnCopyUrl");
   btnSettings.addEventListener("click", function(e) {
     e.stopPropagation();
     haptic();
     popover.classList.toggle("open");
+    if (popover.classList.contains("open")) {
+      api("/api/quick", null, "GET").then(function(q) {
+        if (q && typeof q.zoomPercent === "number") popZoomVal.textContent = q.zoomPercent + "%";
+      });
+    }
   });
   document.addEventListener("click", function(e) {
     if (popover.classList.contains("open") && !popover.contains(e.target) && e.target !== btnSettings) {
       popover.classList.remove("open");
     }
+  });
+  btnCopyUrl.addEventListener("click", function() {
+    haptic();
+    var shareUrl = window.location.origin + "/?t=" + token;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(function() {
+        showToast("Copied TV URL");
+      }).catch(function() { fallbackCopy(shareUrl); });
+    } else {
+      fallbackCopy(shareUrl);
+    }
+  });
+  function fallbackCopy(txt) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = txt;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      showToast("Copied TV URL");
+    } catch(e) {
+      showToast("Copy unavailable", "warn");
+    }
+  }
+
+  // Quick Launcher & Tabs Sheet
+  var btnQuick = document.getElementById("btnQuick");
+  var quickSheet = document.getElementById("quickSheet");
+  var btnCloseQuick = document.getElementById("btnCloseQuick");
+  var qTabLauncher = document.getElementById("qTabLauncher");
+  var qTabTabs = document.getElementById("qTabTabs");
+  var quickBody = document.getElementById("quickBody");
+  var quickSubTab = "launcher";
+  var lastQuickData = null;
+
+  function renderQuick() {
+    quickBody.innerHTML = "";
+    var q = lastQuickData || { bookmarks: [], continueWatching: [], tabs: [], canUndoTab: false };
+    if (quickSubTab === "launcher") {
+      if (q.continueWatching && q.continueWatching.length) {
+        var s1 = document.createElement("div");
+        s1.className = "sheet-sec";
+        s1.textContent = "Continue Watching";
+        quickBody.appendChild(s1);
+        q.continueWatching.forEach(function(item) {
+          var b = document.createElement("button");
+          b.type = "button";
+          b.className = "q-item";
+          b.innerHTML = '<div class="q-main"><div class="q-title"></div><div class="q-sub"></div></div>';
+          b.querySelector(".q-title").textContent = item.title || item.url;
+          b.querySelector(".q-sub").textContent = item.site || item.url;
+          b.addEventListener("click", function() {
+            haptic();
+            quickSheet.classList.remove("open");
+            api("/api/navigate", { input: item.url }).then(function() { showToast("Opening on TV"); });
+          });
+          quickBody.appendChild(b);
+        });
+      }
+      var s2 = document.createElement("div");
+      s2.className = "sheet-sec";
+      s2.textContent = "Bookmarks";
+      quickBody.appendChild(s2);
+      if (!q.bookmarks || !q.bookmarks.length) {
+        var emp = document.createElement("div");
+        emp.className = "q-sub";
+        emp.textContent = "No bookmarks yet.";
+        quickBody.appendChild(emp);
+      } else {
+        q.bookmarks.forEach(function(bm) {
+          var b = document.createElement("button");
+          b.type = "button";
+          b.className = "q-item";
+          b.innerHTML = '<div class="q-main"><div class="q-title"></div><div class="q-sub"></div></div>';
+          b.querySelector(".q-title").textContent = bm.title || bm.url;
+          b.querySelector(".q-sub").textContent = bm.url;
+          b.addEventListener("click", function() {
+            haptic();
+            quickSheet.classList.remove("open");
+            api("/api/navigate", { input: bm.url }).then(function() { showToast("Opening on TV"); });
+          });
+          quickBody.appendChild(b);
+        });
+      }
+    } else {
+      var bar = document.createElement("div");
+      bar.className = "tab-bar-actions";
+      var newBtn = document.createElement("button");
+      newBtn.type = "button";
+      newBtn.className = "pop-btn";
+      newBtn.style.flex = "1";
+      newBtn.textContent = "+ New Tab";
+      newBtn.addEventListener("click", function() {
+        haptic();
+        api("/api/tabs", { action: "new" }).then(loadQuick);
+      });
+      bar.appendChild(newBtn);
+      if (q.canUndoTab) {
+        var undoBtn = document.createElement("button");
+        undoBtn.type = "button";
+        undoBtn.className = "pop-btn";
+        undoBtn.style.flex = "1";
+        undoBtn.textContent = "Undo Closed";
+        undoBtn.addEventListener("click", function() {
+          haptic();
+          api("/api/tabs", { action: "undo" }).then(loadQuick);
+        });
+        bar.appendChild(undoBtn);
+      }
+      quickBody.appendChild(bar);
+      (q.tabs || []).forEach(function(t) {
+        var row = document.createElement("div");
+        row.className = "q-item" + (t.active ? " active" : "");
+        row.innerHTML = '<div class="q-main"><div class="q-title"></div><div class="q-sub"></div></div><button type="button" class="q-close" aria-label="Close tab">&times;</button>';
+        row.querySelector(".q-title").textContent = t.title || t.url;
+        row.querySelector(".q-sub").textContent = t.url;
+        row.querySelector(".q-main").addEventListener("click", function() {
+          haptic();
+          quickSheet.classList.remove("open");
+          api("/api/tabs", { action: "switch", id: t.id }).then(function() { showToast("Switched tab"); });
+        });
+        row.querySelector(".q-close").addEventListener("click", function(ev) {
+          ev.stopPropagation();
+          haptic();
+          api("/api/tabs", { action: "close", id: t.id }).then(loadQuick);
+        });
+        quickBody.appendChild(row);
+      });
+    }
+  }
+
+  function loadQuick() {
+    api("/api/quick", null, "GET").then(function(q) {
+      if (q) {
+        lastQuickData = q;
+        if (typeof q.zoomPercent === "number") popZoomVal.textContent = q.zoomPercent + "%";
+        renderQuick();
+      }
+    });
+  }
+
+  btnQuick.addEventListener("click", function() {
+    haptic();
+    quickSheet.classList.add("open");
+    loadQuick();
+  });
+  btnCloseQuick.addEventListener("click", function() { quickSheet.classList.remove("open"); });
+  quickSheet.addEventListener("click", function(e) {
+    if (e.target === quickSheet) quickSheet.classList.remove("open");
+  });
+  qTabLauncher.addEventListener("click", function() {
+    quickSubTab = "launcher";
+    qTabLauncher.classList.add("active");
+    qTabTabs.classList.remove("active");
+    renderQuick();
+  });
+  qTabTabs.addEventListener("click", function() {
+    quickSubTab = "tabs";
+    qTabTabs.classList.add("active");
+    qTabLauncher.classList.remove("active");
+    renderQuick();
   });
 
   // Smart Omnibox: passive TV/URL badge + debounced live mirror (~120ms)
@@ -1141,20 +1446,24 @@
     haptic();
     cancelMirror();
     var raw = omniInput.value;
-    if (isTvTypingMode()) {
-      api("/api/type", { text: raw, submit: true }).then(function(res) {
-        if (!res) return;
-        if (res.target === "none") {
-          navigateUrl(raw);
-        } else {
-          clearOmniLocal();
-          showToast("Submitted");
-          setTimeout(pollState, 180);
-        }
-      });
-    } else {
+    if (!raw.trim()) return;
+    var isExplicitUrl = /^https?:\/\//i.test(raw.trim());
+    if (forceUrl || isExplicitUrl) {
       navigateUrl(raw);
+      return;
     }
+    // Always let the TV re-check live focus (native EditText / WebView / shadowRoot)
+    // before falling back to DuckDuckGo URL navigation.
+    api("/api/type", { text: raw, submit: true, forceNavigate: false }).then(function(res) {
+      if (!res) return;
+      if (res.target === "none") {
+        navigateUrl(raw);
+      } else {
+        clearOmniLocal();
+        showToast("Submitted");
+        setTimeout(pollState, 180);
+      }
+    });
   });
 
   // Action buttons (dock, media, dpad, popover)
@@ -1297,9 +1606,13 @@
   var iconFsExit = document.getElementById("iconFsExit");
   var btnToolbar = document.getElementById("btnToolbar");
   var lastInputFocused = false;
+  var lastTvUrl = "";
 
   function applyState(s) {
     if (!s) return;
+    var newUrl = s.url || "";
+    var urlChanged = lastTvUrl && newUrl && newUrl !== lastTvUrl;
+    lastTvUrl = newUrl;
     if (s.isHome) {
       tvTitleEl.textContent = "TV Home";
     } else if (s.title) {
@@ -1323,7 +1636,11 @@
     if (!tvInputFocused) {
       forceUrl = false;
       cancelMirror();
-    } else if (!wasFocused && document.activeElement !== omniInput) {
+      if (urlChanged && document.activeElement !== omniInput && omniInput.value.length) {
+        omniInput.value = "";
+        btnClearInput.classList.add("hidden");
+      }
+    } else if ((!wasFocused || urlChanged) && document.activeElement !== omniInput) {
       var seed = typeof s.inputText === "string" ? s.inputText : "";
       omniInput.value = seed;
       btnClearInput.classList.toggle("hidden", !seed.length);

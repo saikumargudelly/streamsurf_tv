@@ -34,6 +34,8 @@ object BrowserPreferences {
     private const val KEY_SHIELD_DISABLED_SITES = "pref_shield_disabled_sites"
     private const val KEY_AUTO_OTT_SCRIPTLETS_ENABLED = "pref_auto_ott_scriptlets_enabled"
     private const val KEY_ZOOM_LEVEL = "pref_zoom_level"
+    private const val KEY_SITE_MEMORY = "pref_site_memory_json"
+    private const val MAX_SITE_MEMORY_HOSTS = 100
     private const val KEY_REMOTE_ENABLED = "pref_remote_enabled"
     private const val KEY_REMOTE_TOKEN = "pref_remote_token"
     private const val KEY_REMOTE_PORT = "pref_remote_port"
@@ -940,6 +942,138 @@ object BrowserPreferences {
         val current = getTabs(context).map { it.copy(isActive = it.id == tabId) }
         saveTabs(context, current)
         return current.firstOrNull { it.id == tabId }
+    }
+
+    enum class SiteInputMode {
+        DPAD,
+        POINTER;
+
+        companion object {
+            fun fromName(raw: String?): SiteInputMode? = when (raw?.uppercase()) {
+                "DPAD" -> DPAD
+                "POINTER" -> POINTER
+                // Backward compatibility: previously saved SPATIAL entries fall back to DPAD
+                "SPATIAL" -> DPAD
+                else -> null
+            }
+        }
+    }
+
+    data class SiteMemory(
+        val zoomPercent: Int = 100,
+        val inputMode: SiteInputMode? = null,
+        val autoFullscreen: Boolean = false,
+        val updatedAt: Long = 0L
+    )
+
+    @Volatile
+    private var siteMemoryCache: MutableMap<String, SiteMemory>? = null
+
+    fun normalizeSiteMemoryHost(urlOrHost: String?): String {
+        val host = dev.veyra.tv.browser.navigation.UrlHandler.extractHost(urlOrHost.orEmpty()).trim().lowercase()
+        return if (host.startsWith("www.")) host.removePrefix("www.") else host
+    }
+
+    @Synchronized
+    private fun loadSiteMemoryMap(context: Context): MutableMap<String, SiteMemory> {
+        siteMemoryCache?.let { return it }
+        val map = LinkedHashMap<String, SiteMemory>()
+        val raw = getPrefs(context).getString(KEY_SITE_MEMORY, null)
+        if (!raw.isNullOrBlank()) {
+            try {
+                val root = JSONObject(raw)
+                val keys = root.keys()
+                while (keys.hasNext()) {
+                    val host = keys.next().trim().lowercase()
+                    val obj = root.optJSONObject(host) ?: continue
+                    val zoom = obj.optInt("z", 100).coerceIn(75, 150)
+                    val mode = SiteInputMode.fromName(obj.optString("m", ""))
+                    val autoFs = obj.optBoolean("f", false)
+                    val ts = obj.optLong("t", 0L)
+                    if (host.isNotBlank()) {
+                        map[host] = SiteMemory(zoom, mode, autoFs, ts)
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+        siteMemoryCache = map
+        return map
+    }
+
+    @Synchronized
+    private fun persistSiteMemoryMap(context: Context, map: Map<String, SiteMemory>) {
+        val snapshot = map.entries
+            .sortedByDescending { it.value.updatedAt }
+            .take(MAX_SITE_MEMORY_HOSTS)
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            val root = JSONObject()
+            for ((host, entry) in snapshot) {
+                val obj = JSONObject()
+                obj.put("z", entry.zoomPercent.coerceIn(75, 150))
+                entry.inputMode?.let { obj.put("m", it.name) }
+                if (entry.autoFullscreen) obj.put("f", true)
+                obj.put("t", entry.updatedAt)
+                root.put(host, obj)
+            }
+            getPrefs(appCtx).edit().putString(KEY_SITE_MEMORY, root.toString()).apply()
+        }
+    }
+
+    fun getSiteMemory(context: Context, urlOrHost: String?): SiteMemory? {
+        val host = normalizeSiteMemoryHost(urlOrHost)
+        if (host.isBlank()) return null
+        return synchronized(this) {
+            loadSiteMemoryMap(context)[host]
+        }
+    }
+
+    fun updateSiteMemory(
+        context: Context,
+        urlOrHost: String?,
+        zoomPercent: Int? = null,
+        inputMode: SiteInputMode? = null,
+        clearInputMode: Boolean = false,
+        autoFullscreen: Boolean? = null
+    ): SiteMemory? {
+        val host = normalizeSiteMemoryHost(urlOrHost)
+        if (host.isBlank()) return null
+        return synchronized(this) {
+            val map = loadSiteMemoryMap(context)
+            val prev = map[host] ?: SiteMemory()
+            val nextZoom = (zoomPercent ?: prev.zoomPercent).coerceIn(75, 150)
+            val nextMode = if (clearInputMode) null else (inputMode ?: prev.inputMode)
+            val nextFs = autoFullscreen ?: prev.autoFullscreen
+            if (nextZoom == 100 && nextMode == null && !nextFs) {
+                map.remove(host)
+                persistSiteMemoryMap(context, map)
+                return@synchronized null
+            }
+            val updated = SiteMemory(
+                zoomPercent = nextZoom,
+                inputMode = nextMode,
+                autoFullscreen = nextFs,
+                updatedAt = System.currentTimeMillis()
+            )
+            map[host] = updated
+            if (map.size > MAX_SITE_MEMORY_HOSTS) {
+                val oldest = map.entries.minByOrNull { it.value.updatedAt }?.key
+                if (oldest != null) map.remove(oldest)
+            }
+            persistSiteMemoryMap(context, map)
+            updated
+        }
+    }
+
+    fun resetSiteMemory(context: Context, urlOrHost: String?) {
+        val host = normalizeSiteMemoryHost(urlOrHost)
+        if (host.isBlank()) return
+        synchronized(this) {
+            val map = loadSiteMemoryMap(context)
+            if (map.remove(host) != null) {
+                persistSiteMemoryMap(context, map)
+            }
+        }
     }
 
     private fun extractHostOrTitle(url: String): String {

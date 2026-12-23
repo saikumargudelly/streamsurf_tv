@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -22,7 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class LanRemoteServer(
     private val htmlProvider: () -> String,
-    private val listener: Listener
+    private val listener: Listener,
+    private val onStateChanged: ((running: Boolean, info: ServerInfo?, error: String?) -> Unit)? = null
 ) {
 
     interface Listener {
@@ -32,15 +34,21 @@ class LanRemoteServer(
             onType(text, submit)
             return "web"
         }
+        fun onTypeWithOptions(text: String, submit: Boolean, forceNavigate: Boolean): String {
+            return onTypeWithTarget(text, submit)
+        }
         fun onPointer(dx: Float, dy: Float, click: Boolean, scrollY: Float)
         fun onAction(action: String)
         fun onGetState(): String = DEFAULT_STATE_JSON
+        fun onGetQuick(): String = DEFAULT_QUICK_JSON
+        fun onTabAction(action: String, tabId: String?): Boolean = false
     }
 
     data class ServerInfo(
         val host: String,
         val port: Int,
-        val token: String
+        val token: String,
+        val usingFallbackPort: Boolean = false
     ) {
         val url: String get() = "http://$host:$port/?t=$token"
     }
@@ -62,10 +70,30 @@ class LanRemoteServer(
     var serverInfo: ServerInfo? = null
         private set
 
+    @Volatile
+    var usingFallbackPort: Boolean = false
+        private set
+
+    internal val boundAddress: InetAddress?
+        get() = serverSocket?.inetAddress
+
+    internal val boundReuseAddress: Boolean
+        get() = try {
+            serverSocket?.reuseAddress == true
+        } catch (_: Throwable) {
+            false
+        }
+
     private val running = AtomicBoolean(false)
 
+    fun isActuallyRunning(): Boolean =
+        running.get() &&
+            serverSocket?.isClosed == false &&
+            acceptThread?.isAlive == true &&
+            (serverInfo?.port ?: 0) > 0
+
     val isRunning: Boolean
-        get() = running.get() && serverSocket?.isClosed == false
+        get() = isActuallyRunning()
 
     @Synchronized
     fun start(
@@ -80,10 +108,15 @@ class LanRemoteServer(
             ?: return Result.failure(IllegalStateException("No active Wi-Fi or Ethernet LAN IPv4 address"))
 
         return try {
-            val inetAddr = InetAddress.getByName(host)
-            val socket = bindPreferredPort(inetAddr, preferredPort)
+            val socket = bindPreferredPort(preferredPort)
+            val fallbackUsed = preferredPort in 1024..65535 && socket.localPort != preferredPort
             val token = existingToken?.takeIf { it.length >= 6 } ?: generateToken(6)
-            val info = ServerInfo(host = host, port = socket.localPort, token = token)
+            val info = ServerInfo(
+                host = host,
+                port = socket.localPort,
+                token = token,
+                usingFallbackPort = fallbackUsed
+            )
 
             val pool = Executors.newFixedThreadPool(MAX_WORKERS) { runnable ->
                 Thread(runnable, "LanRemote-Worker").apply { isDaemon = true }
@@ -93,6 +126,7 @@ class LanRemoteServer(
             executor = pool
             sessionToken = token
             serverInfo = info
+            usingFallbackPort = fallbackUsed
             running.set(true)
 
             val thread = Thread({ acceptLoop(socket, pool) }, "LanRemote-Accept").apply {
@@ -101,11 +135,36 @@ class LanRemoteServer(
             acceptThread = thread
             thread.start()
 
+            val warning = if (fallbackUsed) {
+                "Port $preferredPort busy — using fallback port ${info.port}".also {
+                    LOGGER.warning(it)
+                }
+            } else {
+                null
+            }
+            onStateChanged?.invoke(true, info, warning)
+
             Result.success(info)
         } catch (t: Throwable) {
+            LOGGER.warning("LanRemoteServer bind failed: ${t.javaClass.simpleName}: ${t.message}")
             stop()
             Result.failure(t)
         }
+    }
+
+    /**
+     * Updates the advertised LAN IPv4 host on [serverInfo] without closing or rebinding
+     * the live wildcard `0.0.0.0` listening socket.
+     */
+    @Synchronized
+    fun refreshAdvertisedHost(liveIp: String?): ServerInfo? {
+        if (!isActuallyRunning()) return null
+        val current = serverInfo ?: return null
+        val candidate = liveIp?.trim()?.takeIf { it.isNotEmpty() && it != "0.0.0.0" } ?: return current
+        if (current.host == candidate) return current
+        val updated = current.copy(host = candidate)
+        serverInfo = updated
+        return updated
     }
 
     @Synchronized
@@ -113,6 +172,7 @@ class LanRemoteServer(
         running.set(false)
         sessionToken = ""
         serverInfo = null
+        usingFallbackPort = false
 
         val socket = serverSocket
         serverSocket = null
@@ -129,26 +189,63 @@ class LanRemoteServer(
         pool?.shutdownNow()
     }
 
-    private fun bindPreferredPort(inetAddr: InetAddress, preferredPort: Int = DEFAULT_PORT): ServerSocket {
+    private fun bindPreferredPort(preferredPort: Int = DEFAULT_PORT): ServerSocket {
         val port = if (preferredPort in 1024..65535) preferredPort else DEFAULT_PORT
-        return try {
-            ServerSocket(port, 16, inetAddr)
-        } catch (_: Throwable) {
-            ServerSocket(0, 16, inetAddr)
+        for (attempt in 0..1) {
+            var candidate: ServerSocket? = null
+            try {
+                candidate = ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(port), 16)
+                }
+                return candidate
+            } catch (t: Throwable) {
+                try { candidate?.close() } catch (_: Throwable) {}
+                LOGGER.warning("LanRemoteServer bind attempt ${attempt + 1} failed on port $port: ${t.javaClass.simpleName}")
+                if (attempt == 0) {
+                    try { Thread.sleep(60L) } catch (_: InterruptedException) {}
+                }
+            }
+        }
+        return ServerSocket().apply {
+            reuseAddress = true
+            bind(InetSocketAddress(0), 16)
         }
     }
 
     private fun acceptLoop(socket: ServerSocket, pool: ExecutorService) {
-        while (running.get() && !socket.isClosed) {
-            try {
-                val client = socket.accept()
-                client.soTimeout = CLIENT_TIMEOUT_MS
-                client.tcpNoDelay = true
-                pool.execute { handleClient(client) }
-            } catch (_: SocketException) {
-                break
-            } catch (_: Throwable) {
-                if (!running.get() || socket.isClosed) break
+        var unexpectedError: String? = null
+        try {
+            while (running.get() && !socket.isClosed) {
+                try {
+                    val client = socket.accept()
+                    client.soTimeout = CLIENT_TIMEOUT_MS
+                    client.tcpNoDelay = true
+                    pool.execute { handleClient(client) }
+                } catch (_: SocketException) {
+                    if (running.get() && !socket.isClosed) {
+                        unexpectedError = "Remote socket closed unexpectedly"
+                    }
+                    break
+                } catch (t: Throwable) {
+                    if (!running.get() || socket.isClosed) break
+                    unexpectedError = t.message ?: "Remote accept loop error"
+                    break
+                }
+            }
+        } finally {
+            var notifyStop = false
+            synchronized(this) {
+                if (serverSocket === socket && running.compareAndSet(true, false)) {
+                    serverSocket = null
+                    serverInfo = null
+                    usingFallbackPort = false
+                    notifyStop = true
+                }
+            }
+            if (notifyStop) {
+                try { socket.close() } catch (_: Throwable) {}
+                onStateChanged?.invoke(false, null, unexpectedError ?: "Remote server stopped")
             }
         }
     }
@@ -158,69 +255,65 @@ class LanRemoteServer(
             try {
                 val input = BufferedInputStream(sock.getInputStream())
                 val out = sock.getOutputStream()
-                var requestsServed = 0
-                while (running.get() && requestsServed < MAX_KEEPALIVE_REQUESTS) {
-                    val request = parseRequest(input) ?: return
-                    requestsServed++
-                    val clientWantsClose = request.headers["connection"]
-                        ?.equals("close", ignoreCase = true) == true
-                    val keepAlive = !clientWantsClose && requestsServed < MAX_KEEPALIVE_REQUESTS
+                val request = parseRequest(input) ?: return
+                val keepAlive = false
 
-                    if (request.method.equals("OPTIONS", ignoreCase = true)) {
-                        writeResponse(out, 204, "No Content", "text/plain", ByteArray(0), keepAlive)
-                        if (!keepAlive) return
-                        continue
+                if (request.method.equals("OPTIONS", ignoreCase = true)) {
+                    writeResponse(out, 204, "No Content", "text/plain", ByteArray(0), keepAlive)
+                    return
+                }
+
+                when {
+                    request.method == "GET" && (request.path == "/" || request.path == "/index.html") -> {
+                        val html = htmlProvider().replace(TOKEN_PLACEHOLDER, sessionToken)
+                        writeResponse(
+                            out,
+                            200,
+                            "OK",
+                            "text/html; charset=utf-8",
+                            html.toByteArray(StandardCharsets.UTF_8),
+                            keepAlive
+                        )
                     }
-
-                    when {
-                        request.method == "GET" && (request.path == "/" || request.path == "/index.html") -> {
-                            val html = htmlProvider().replace(TOKEN_PLACEHOLDER, sessionToken)
-                            writeResponse(
-                                out,
-                                200,
-                                "OK",
-                                "text/html; charset=utf-8",
-                                html.toByteArray(StandardCharsets.UTF_8),
-                                keepAlive
-                            )
-                        }
-                        request.method == "GET" && request.path == "/manifest.json" -> {
-                            writeResponse(
-                                out,
-                                200,
-                                "OK",
-                                "application/manifest+json; charset=utf-8",
-                                MANIFEST_JSON_BYTES,
-                                keepAlive
-                            )
-                        }
-                        request.method == "GET" && request.path == "/icon.svg" -> {
-                            writeResponse(
-                                out,
-                                200,
-                                "OK",
-                                "image/svg+xml; charset=utf-8",
-                                ICON_SVG_BYTES,
-                                keepAlive
-                            )
-                        }
-                        request.path.startsWith("/api/") -> {
-                            if (!isAuthorized(request)) {
-                                writeJson(out, 401, "Unauthorized", """{"ok":false,"error":"unauthorized"}""", keepAlive)
-                            } else if (request.path == "/api/state" && request.method == "GET") {
-                                writeJson(out, 200, "OK", listener.onGetState(), keepAlive)
-                            } else if (request.method != "POST") {
-                                writeJson(out, 405, "Method Not Allowed", """{"ok":false,"error":"method_not_allowed"}""", keepAlive)
-                            } else {
-                                handleApiRequest(request.path, request.body, out, keepAlive)
-                            }
-                        }
-                        else -> {
-                            writeJson(out, 404, "Not Found", """{"ok":false,"error":"not_found"}""", keepAlive)
+                    request.method == "GET" && request.path == "/manifest.json" -> {
+                        writeResponse(
+                            out,
+                            200,
+                            "OK",
+                            "application/manifest+json; charset=utf-8",
+                            MANIFEST_JSON_BYTES,
+                            keepAlive
+                        )
+                    }
+                    request.method == "GET" && request.path == "/icon.svg" -> {
+                        writeResponse(
+                            out,
+                            200,
+                            "OK",
+                            "image/svg+xml; charset=utf-8",
+                            ICON_SVG_BYTES,
+                            keepAlive
+                        )
+                    }
+                    request.path.startsWith("/api/") -> {
+                        if (!isAuthorized(request)) {
+                            writeJson(out, 401, "Unauthorized", """{"ok":false,"error":"unauthorized"}""", keepAlive)
+                        } else if (request.path == "/api/ping" && request.method == "GET") {
+                            val port = serverInfo?.port ?: 0
+                            writeJson(out, 200, "OK", """{"ok":true,"port":$port}""", keepAlive)
+                        } else if (request.path == "/api/state" && request.method == "GET") {
+                            writeJson(out, 200, "OK", listener.onGetState(), keepAlive)
+                        } else if (request.path == "/api/quick" && request.method == "GET") {
+                            writeJson(out, 200, "OK", listener.onGetQuick(), keepAlive)
+                        } else if (request.method != "POST") {
+                            writeJson(out, 405, "Method Not Allowed", """{"ok":false,"error":"method_not_allowed"}""", keepAlive)
+                        } else {
+                            handleApiRequest(request.path, request.body, out, keepAlive)
                         }
                     }
-
-                    if (!keepAlive) return
+                    else -> {
+                        writeJson(out, 404, "Not Found", """{"ok":false,"error":"not_found"}""", keepAlive)
+                    }
                 }
             } catch (_: Throwable) {
                 // Ignore client disconnect / malformed payload errors
@@ -249,7 +342,8 @@ class LanRemoteServer(
             "/api/type" -> {
                 val text = json.optString("text", "")
                 val submit = json.optBoolean("submit", false)
-                val target = listener.onTypeWithTarget(text, submit)
+                val forceNavigate = json.optBoolean("forceNavigate", false)
+                val target = listener.onTypeWithOptions(text, submit, forceNavigate)
                 writeJson(out, 200, "OK", """{"ok":true,"target":"$target"}""", keepAlive)
             }
             "/api/pointer" -> {
@@ -268,6 +362,16 @@ class LanRemoteServer(
                 }
                 listener.onAction(action)
                 writeJson(out, 200, "OK", """{"ok":true}""", keepAlive)
+            }
+            "/api/tabs" -> {
+                val action = json.optString("action", "").trim().lowercase()
+                if (action !in ALLOWED_TAB_ACTIONS) {
+                    writeJson(out, 400, "Bad Request", """{"ok":false,"error":"unknown_tab_action"}""", keepAlive)
+                    return
+                }
+                val tabId = json.optString("id", "").takeIf { it.isNotBlank() }
+                val ok = listener.onTabAction(action, tabId)
+                writeJson(out, 200, "OK", """{"ok":$ok}""", keepAlive)
             }
             else -> {
                 writeJson(out, 404, "Not Found", """{"ok":false,"error":"not_found"}""", keepAlive)
@@ -407,10 +511,7 @@ class LanRemoteServer(
             append("Cache-Control: no-store, no-cache, must-revalidate\r\n")
             append("Pragma: no-cache\r\n")
             append("Expires: 0\r\n")
-            append("Connection: ").append(if (keepAlive) "keep-alive" else "close").append("\r\n")
-            if (keepAlive) {
-                append("Keep-Alive: timeout=5, max=").append(MAX_KEEPALIVE_REQUESTS).append("\r\n")
-            }
+            append("Connection: close\r\n")
             append("X-Content-Type-Options: nosniff\r\n")
             append("\r\n")
         }
@@ -421,22 +522,52 @@ class LanRemoteServer(
         out.flush()
     }
 
+    enum class SubmitDecision {
+        IN_PAGE_SUBMIT,
+        NAVIGATE
+    }
+
     companion object {
         const val DEFAULT_PORT = 8765
         const val TOKEN_PLACEHOLDER = "{{SESSION_TOKEN}}"
-        private const val MAX_WORKERS = 3
-        private const val MAX_KEEPALIVE_REQUESTS = 128
+        private val LOGGER = java.util.logging.Logger.getLogger("LanRemoteServer")
+
+        fun isExplicitHttpUrl(rawInput: String): Boolean {
+            val lower = rawInput.trim().lowercase()
+            return lower.startsWith("http://") || lower.startsWith("https://")
+        }
+
+        /**
+         * Pure routing helper for Phone Remote omnibox submission.
+         * Prefers live TV input submission unless [forceNavigate] is set or input is an explicit URL.
+         */
+        fun resolveSubmitDecision(
+            rawInput: String,
+            forceNavigate: Boolean,
+            hasActiveTvInput: Boolean,
+            wasMirroringToWebInput: Boolean
+        ): SubmitDecision {
+            if (forceNavigate) return SubmitDecision.NAVIGATE
+            if (isExplicitHttpUrl(rawInput)) return SubmitDecision.NAVIGATE
+            if (hasActiveTvInput || wasMirroringToWebInput) return SubmitDecision.IN_PAGE_SUBMIT
+            return SubmitDecision.NAVIGATE
+        }
+        private const val MAX_WORKERS = 4
         private const val CLIENT_TIMEOUT_MS = 5_000
         private const val MAX_HEADER_BYTES = 16 * 1024
         private const val MAX_BODY_BYTES = 32 * 1024
         private const val TOKEN_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         private const val DEFAULT_STATE_JSON =
             """{"title":"","url":"","isHome":true,"toolbarOpen":false,"fullscreen":false,"playing":false,"muted":false,"inputFocused":false,"inputTarget":"none","inputText":""}"""
+        private const val DEFAULT_QUICK_JSON =
+            """{"bookmarks":[],"continueWatching":[],"tabs":[],"inputMode":"POINTER","zoomPercent":100,"canUndoTab":false}"""
+        private val ALLOWED_TAB_ACTIONS = setOf("switch", "close", "new", "undo")
         private val ALLOWED_ACTIONS = setOf(
             "back", "forward", "home", "reload", "toolbar", "tabs",
             "play_pause", "seek_back", "seek_fwd", "mute", "fullscreen",
             "vol_up", "vol_down",
-            "dpad_up", "dpad_down", "dpad_left", "dpad_right", "dpad_center"
+            "dpad_up", "dpad_down", "dpad_left", "dpad_right", "dpad_center",
+            "mode_dpad", "mode_pointer", "zoom_in", "zoom_out"
         )
         private val MANIFEST_JSON_BYTES = """{"name":"StreamSurf Remote","short_name":"StreamSurf","display":"standalone","orientation":"portrait","theme_color":"#090B10","background_color":"#090B10","start_url":"/","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}"""
             .toByteArray(StandardCharsets.UTF_8)

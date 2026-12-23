@@ -74,6 +74,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var zapperController: ElementZapperController
     private lateinit var networkMonitor: NetworkMonitor
     private var lanRemoteServer: LanRemoteServer? = null
+    private var remoteNsdAdvertiser: dev.veyra.tv.browser.remote.RemoteNsdAdvertiser? = null
+    private var remoteWifiLock: android.net.wifi.WifiManager.WifiLock? = null
     private var activeRemoteDialog: android.app.Dialog? = null
     private var networkBannerAutoHideRunnable: Runnable? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -89,10 +91,18 @@ class MainActivity : AppCompatActivity() {
     private var historyAdapter: TvHistoryAdapter? = null
     private var tabsPageView: View? = null
     private var tvTabsCountView: TextView? = null
+    private var btnTabsReopenClosedView: TextView? = null
     private var btnTabsNewTabView: TextView? = null
     private var btnTabsCloseAllView: TextView? = null
     private var rvTabCardsView: RecyclerView? = null
     private var tabsAdapter: TvTabsAdapter? = null
+
+    private data class ClosedTabEntry(
+        val url: String,
+        val title: String,
+        val closedAtMs: Long
+    )
+    private val closedTabsRing = ArrayDeque<ClosedTabEntry>(3)
     private val errorRetryTracker = dev.veyra.tv.browser.engine.WebErrorRetryTracker()
     private var pendingErrorRetryRunnable: Runnable? = null
     private var currentFailedUrl: String? = null
@@ -157,6 +167,7 @@ class MainActivity : AppCompatActivity() {
     }
     private var consumedActionDownKey: Int = KeyEvent.KEYCODE_UNKNOWN
     private var pointerOverrideHost: String? = null
+    private var currentInputMode: BrowserPreferences.SiteInputMode = BrowserPreferences.SiteInputMode.POINTER
     private var pendingReleaseUpdate: GitHubUpdateChecker.ReleaseInfo? = null
     private var isDownloadingUpdate: Boolean = false
     private var isActivityResumed: Boolean = false
@@ -220,6 +231,8 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var remoteVideoMuted: Boolean = false
     @Volatile private var remoteInputFocused: Boolean = false
     @Volatile private var remoteInputText: String = ""
+    @Volatile private var remoteWasMirroringWebInput: Boolean = false
+    @Volatile private var lastMirroredWebUrl: String? = null
     private var lastRemoteProbeMs: Long = 0L
 
     fun showNavToolbar() = showToolbar(autoHide = true)
@@ -592,6 +605,15 @@ class MainActivity : AppCompatActivity() {
             },
             onCloseWindowCallback = {
                 showHomeScreen()
+            },
+            onBlockedPopupCallback = { targetUrl ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        showActionHudPill("Blocked popup", "Open", 5_000L) {
+                            loadWebPage(targetUrl)
+                        }
+                    }
+                }
             }
         )
 
@@ -622,6 +644,7 @@ class MainActivity : AppCompatActivity() {
                     binding.tvCurrentUrl.text = url
                     updateToolbarNavigationState()
                     controller.applyZoom()
+                    applyPerSitePageMemoryOnLoad(url)
                     updateBookmarkButtonState(url)
                     updateLastVisited(url, controller.webView?.title)
                 }
@@ -1405,6 +1428,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showHudToast(message: String) {
+        binding.btnHudToastAction.visibility = View.GONE
+        binding.btnHudToastAction.setOnClickListener(null)
         binding.tvZoomToastText.text = message
         binding.zoomToastOverlay.visibility = View.VISIBLE
         binding.zoomToastOverlay.alpha = 1f
@@ -1420,6 +1445,58 @@ class MainActivity : AppCompatActivity() {
         }
         zoomOverlayRunnable = runnable
         binding.zoomToastOverlay.postDelayed(runnable, 1400)
+    }
+
+    private fun showActionHudPill(
+        message: String,
+        actionLabel: String,
+        durationMs: Long = 5_000L,
+        onAction: () -> Unit
+    ) {
+        binding.tvZoomToastText.text = message
+        binding.btnHudToastAction.text = actionLabel
+        binding.btnHudToastAction.visibility = View.VISIBLE
+        binding.btnHudToastAction.setOnClickListener {
+            zoomOverlayRunnable?.let { binding.zoomToastOverlay.removeCallbacks(it) }
+            binding.zoomToastOverlay.visibility = View.GONE
+            binding.btnHudToastAction.visibility = View.GONE
+            onAction()
+        }
+        binding.zoomToastOverlay.visibility = View.VISIBLE
+        binding.zoomToastOverlay.alpha = 1f
+        binding.zoomToastOverlay.bringToFront()
+
+        zoomOverlayRunnable?.let { binding.zoomToastOverlay.removeCallbacks(it) }
+        val runnable = Runnable {
+            binding.zoomToastOverlay.animate()
+                .alpha(0f)
+                .setDuration(250)
+                .withEndAction {
+                    binding.zoomToastOverlay.visibility = View.GONE
+                    binding.btnHudToastAction.visibility = View.GONE
+                }
+                .start()
+        }
+        zoomOverlayRunnable = runnable
+        binding.zoomToastOverlay.postDelayed(runnable, durationMs)
+    }
+
+    private fun pushClosedTab(url: String, title: String) {
+        if (url.isBlank() || url == "about:blank") return
+        if (closedTabsRing.size >= 3) {
+            closedTabsRing.removeFirst()
+        }
+        closedTabsRing.addLast(ClosedTabEntry(url = url, title = title.ifBlank { UrlHandler.extractDisplayHost(url) }, closedAtMs = System.currentTimeMillis()))
+    }
+
+    private fun reopenLastClosedTab(): TabSession? {
+        val entry = if (closedTabsRing.isNotEmpty()) closedTabsRing.removeLast() else return null
+        val restored = BrowserPreferences.addTab(this, entry.url, entry.title)
+        if (isTabsPageVisible()) {
+            renderTabsPage()
+        }
+        loadWebPage(restored.url)
+        return restored
     }
 
     private fun toggleFullscreenVideoPlayPause() {
@@ -1765,6 +1842,10 @@ class MainActivity : AppCompatActivity() {
         dev.veyra.tv.browser.filter.FilterListUpdater.retryIfPending(applicationContext) {
             (ContentBlocker.engine as? dev.veyra.tv.browser.filter.FilterListAdBlockingEngine)
                 ?.reloadRulesAsync(applicationContext)
+        }
+
+        if (BrowserPreferences.isRemoteEnabled(this) && lanRemoteServer?.isActuallyRunning() != true) {
+            startLanRemoteServer(showDialog = false, rotateToken = false)
         }
 
         if (binding.browserContainer.visibility == View.VISIBLE) {
@@ -2170,8 +2251,14 @@ class MainActivity : AppCompatActivity() {
         if (binding.browserContainer.visibility == View.VISIBLE) {
             controller.onResume()
         }
-        if (BrowserPreferences.isRemoteEnabled(this) && lanRemoteServer?.isRunning != true) {
-            startLanRemoteServer(showDialog = false, rotateToken = false)
+        if (BrowserPreferences.isRemoteEnabled(this) && lanRemoteServer?.isActuallyRunning() != true) {
+            if (LanRemoteServer.resolveLanIpv4() != null) {
+                startLanRemoteServer(showDialog = false, rotateToken = false)
+            } else {
+                updateRemoteIndicator(false)
+            }
+        } else {
+            updateRemoteIndicator(lanRemoteServer?.isActuallyRunning() == true)
         }
     }
 
@@ -2412,6 +2499,89 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        if (host.isNotBlank()) {
+            val siteMem = BrowserPreferences.getSiteMemory(this, currentUrl)
+            val effectiveMode = siteMem?.inputMode ?: currentInputMode
+            fun formatModeLabel(m: BrowserPreferences.SiteInputMode): String = when (m) {
+                BrowserPreferences.SiteInputMode.DPAD -> "D-Pad"
+                BrowserPreferences.SiteInputMode.POINTER -> "Pointer"
+            }
+            items.add(
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_ref_pointer,
+                    title = "Input Mode",
+                    badge = formatModeLabel(effectiveMode),
+                    badgeActive = effectiveMode != BrowserPreferences.SiteInputMode.DPAD,
+                    dismissOnClick = false
+                ) { handle ->
+                    val nextMode = when (currentInputMode) {
+                        BrowserPreferences.SiteInputMode.DPAD -> BrowserPreferences.SiteInputMode.POINTER
+                        BrowserPreferences.SiteInputMode.POINTER -> BrowserPreferences.SiteInputMode.DPAD
+                    }
+                    applyInputMode(nextMode, persistForCurrentSite = true, showToast = true)
+                    handle.updateBadge(
+                        formatModeLabel(nextMode),
+                        nextMode != BrowserPreferences.SiteInputMode.DPAD
+                    )
+                }
+            )
+            items.add(
+                TvSideDrawerController.DrawerItem.Stepper(
+                    iconRes = R.drawable.ic_nav_zoom_in,
+                    title = "Site Zoom ($host)",
+                    initialBadge = "${siteMem?.zoomPercent ?: 100}%",
+                    badgeActive = (siteMem?.zoomPercent ?: 100) != 100,
+                    onDecrement = { handle ->
+                        val cur = BrowserPreferences.getSiteMemory(this, currentUrl)?.zoomPercent ?: 100
+                        val next = (cur - 5).coerceIn(75, 150)
+                        BrowserPreferences.updateSiteMemory(this, currentUrl, zoomPercent = next)
+                        applySiteZoomCss(next)
+                        handle.updateBadge("$next%", next != 100)
+                    },
+                    onIncrement = { handle ->
+                        val cur = BrowserPreferences.getSiteMemory(this, currentUrl)?.zoomPercent ?: 100
+                        val next = (cur + 5).coerceIn(75, 150)
+                        BrowserPreferences.updateSiteMemory(this, currentUrl, zoomPercent = next)
+                        applySiteZoomCss(next)
+                        handle.updateBadge("$next%", next != 100)
+                    },
+                    onConfirm = { handle ->
+                        BrowserPreferences.updateSiteMemory(this, currentUrl, zoomPercent = 100)
+                        applySiteZoomCss(100)
+                        handle.updateBadge("100%", false)
+                    }
+                )
+            )
+            items.add(
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_nav_fullscreen,
+                    title = "Auto-Fullscreen",
+                    badge = if (siteMem?.autoFullscreen == true) "ON" else "OFF",
+                    badgeActive = siteMem?.autoFullscreen == true,
+                    dismissOnClick = false
+                ) { handle ->
+                    val nextFs = !(BrowserPreferences.getSiteMemory(this, currentUrl)?.autoFullscreen ?: false)
+                    BrowserPreferences.updateSiteMemory(this, currentUrl, autoFullscreen = nextFs)
+                    handle.updateBadge(if (nextFs) "ON" else "OFF", nextFs)
+                    showHudToast(if (nextFs) "Auto-Fullscreen ON for $host" else "Auto-Fullscreen OFF for $host")
+                }
+            )
+            items.add(
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_nav_reload,
+                    title = "Reset Site Settings",
+                    dismissOnClick = false
+                ) {
+                    BrowserPreferences.resetSiteMemory(this, currentUrl)
+                    applySiteZoomCss(100)
+                    pointerOverrideHost = null
+                    applyAutoPointerModeForUrl(currentUrl)
+                    showHudToast("Reset site settings for $host")
+                    dismissBrowserMenu()
+                }
+            )
+        }
+
         items.addAll(listOf(
                 TvSideDrawerController.DrawerItem.Stepper(
                     iconRes = R.drawable.ic_nav_zoom_in,
@@ -2451,8 +2621,8 @@ class MainActivity : AppCompatActivity() {
                 TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_nav_phone_remote,
                     title = "Phone Remote",
-                    badge = if (lanRemoteServer?.isRunning == true) "ON" else "OFF",
-                    badgeActive = lanRemoteServer?.isRunning == true
+                    badge = if (lanRemoteServer?.isActuallyRunning() == true) "ON" else "OFF",
+                    badgeActive = lanRemoteServer?.isActuallyRunning() == true
                 ) {
                     openPhoneRemoteDialog()
                 },
@@ -2486,16 +2656,35 @@ class MainActivity : AppCompatActivity() {
         activeRemoteDialog = null
 
         val existing = lanRemoteServer
-        if (existing != null && existing.isRunning) {
-            updateRemoteIndicator(true)
-            activeRemoteDialog = RemoteDialog.show(
-                context = this,
-                info = existing.serverInfo,
-                errorMessage = null,
-                onStopRequested = { stopLanRemoteServer(clearPersistence = true) },
-                onNewQrRequested = { rotatePhoneRemoteToken() }
-            )
-            return
+        if (existing != null) {
+            val liveIp = LanRemoteServer.resolveLanIpv4()
+            if (existing.isActuallyRunning()) {
+                val info = if (liveIp != null && liveIp != existing.serverInfo?.host) {
+                    existing.refreshAdvertisedHost(liveIp)
+                } else {
+                    existing.serverInfo
+                }
+                updateRemoteIndicator(true)
+                activeRemoteDialog = RemoteDialog.show(
+                    context = this,
+                    info = info,
+                    errorMessage = null,
+                    onStopRequested = { stopLanRemoteServer(clearPersistence = true) },
+                    onNewQrRequested = { rotatePhoneRemoteToken() },
+                    onRetryRequested = {
+                        stopLanRemoteServer(clearPersistence = false)
+                        startLanRemoteServer(
+                            showDialog = true,
+                            rotateToken = false,
+                            preferredPortOverride = LanRemoteServer.DEFAULT_PORT
+                        )
+                    }
+                )
+                return
+            } else {
+                // Instance exists but socket died; cleanly rebind
+                stopLanRemoteServer(clearPersistence = false)
+            }
         }
 
         startLanRemoteServer(showDialog = true, rotateToken = false)
@@ -2528,6 +2717,10 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 override fun onTypeWithTarget(text: String, submit: Boolean): String {
+                    return onTypeWithOptions(text, submit, forceNavigate = false)
+                }
+
+                override fun onTypeWithOptions(text: String, submit: Boolean, forceNavigate: Boolean): String {
                     val result = java.util.concurrent.atomic.AtomicReference("none")
                     val latch = java.util.concurrent.CountDownLatch(1)
                     runOnUiThread {
@@ -2539,14 +2732,43 @@ class MainActivity : AppCompatActivity() {
                         if (binding.browserContainer.visibility == View.VISIBLE && isNavToolbarVisible) {
                             hideToolbar()
                         }
+                        val decision = LanRemoteServer.resolveSubmitDecision(
+                            rawInput = text,
+                            forceNavigate = forceNavigate,
+                            hasActiveTvInput = activeNativeEditText() != null || remoteInputFocused,
+                            wasMirroringToWebInput = isRemoteMirroringCurrentWebPage()
+                        )
+                        if (submit && forceNavigate) {
+                            remoteWasMirroringWebInput = false
+                            lastMirroredWebUrl = null
+                            result.set("none")
+                            latch.countDown()
+                            return@runOnUiThread
+                        }
+                        if (submit && decision == LanRemoteServer.SubmitDecision.NAVIGATE &&
+                            LanRemoteServer.isExplicitHttpUrl(text)
+                        ) {
+                            remoteWasMirroringWebInput = false
+                            lastMirroredWebUrl = null
+                            result.set("none")
+                            latch.countDown()
+                            return@runOnUiThread
+                        }
                         injectRemoteText(text, submit) { target ->
                             result.set(target)
                             latch.countDown()
                         }
                     }
-                    try {
-                        latch.await(450L, java.util.concurrent.TimeUnit.MILLISECONDS)
-                    } catch (_: InterruptedException) {}
+                    val completed = try {
+                        latch.await(1_200L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    } catch (_: InterruptedException) {
+                        false
+                    }
+                    if (!completed && !forceNavigate && !LanRemoteServer.isExplicitHttpUrl(text) &&
+                        (remoteInputFocused || isRemoteMirroringCurrentWebPage())
+                    ) {
+                        return "web"
+                    }
                     return result.get()
                 }
 
@@ -2588,25 +2810,57 @@ class MainActivity : AppCompatActivity() {
                 override fun onGetState(): String {
                     return buildRemoteStateJson()
                 }
+
+                override fun onGetQuick(): String {
+                    return buildRemoteQuickJson()
+                }
+
+                override fun onTabAction(action: String, tabId: String?): Boolean {
+                    return handleRemoteTabAction(action, tabId)
+                }
+            },
+            onStateChanged = { running, _, _ ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val active = running && lanRemoteServer?.isActuallyRunning() == true
+                        if (!active) {
+                            releaseRemoteWifiLock()
+                        }
+                        updateRemoteIndicator(active)
+                    }
+                }
             }
         )
     }
 
-    private fun startLanRemoteServer(showDialog: Boolean, rotateToken: Boolean) {
+    private fun startLanRemoteServer(
+        showDialog: Boolean,
+        rotateToken: Boolean,
+        preferredPortOverride: Int? = null
+    ) {
         val existing = lanRemoteServer
         val server = existing ?: createLanRemoteServer().also { lanRemoteServer = it }
-        val preferredPort = BrowserPreferences.getRemoteLastPort(this)
+        val preferredPort = preferredPortOverride ?: BrowserPreferences.getRemoteLastPort(this)
         val persistedToken = if (rotateToken) null else BrowserPreferences.getRemoteSessionToken(this)
 
         Thread({
             val result = server.start(preferredPort = preferredPort, existingToken = persistedToken)
             runOnUiThread {
                 if (isFinishing || isDestroyed) {
+                    releaseRemoteWifiLock()
                     server.stop()
                     return@runOnUiThread
                 }
                 result.onSuccess { info ->
+                    if (lanRemoteServer?.isActuallyRunning() == true) {
+                        acquireRemoteWifiLock()
+                    } else {
+                        releaseRemoteWifiLock()
+                    }
                     BrowserPreferences.saveRemoteSession(this, enabled = true, token = info.token, port = info.port)
+                    (remoteNsdAdvertiser ?: dev.veyra.tv.browser.remote.RemoteNsdAdvertiser(this).also {
+                        remoteNsdAdvertiser = it
+                    }).register(info.port)
                     updateRemoteIndicator(true)
                     if (showDialog) {
                         activeRemoteDialog = RemoteDialog.show(
@@ -2614,13 +2868,21 @@ class MainActivity : AppCompatActivity() {
                             info = info,
                             errorMessage = null,
                             onStopRequested = { stopLanRemoteServer(clearPersistence = true) },
-                            onNewQrRequested = { rotatePhoneRemoteToken() }
+                            onNewQrRequested = { rotatePhoneRemoteToken() },
+                            onRetryRequested = {
+                                stopLanRemoteServer(clearPersistence = false)
+                                startLanRemoteServer(
+                                    showDialog = true,
+                                    rotateToken = false,
+                                    preferredPortOverride = LanRemoteServer.DEFAULT_PORT
+                                )
+                            }
                         ).also { dialog ->
                             dialog.setOnDismissListener {
                                 if (activeRemoteDialog === dialog) {
                                     activeRemoteDialog = null
                                 }
-                                if (lanRemoteServer?.isRunning == true &&
+                                if (lanRemoteServer?.isActuallyRunning() == true &&
                                     binding.browserContainer.visibility == View.VISIBLE
                                 ) {
                                     hideNavToolbar()
@@ -2629,18 +2891,52 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }.onFailure { err ->
+                    releaseRemoteWifiLock()
                     updateRemoteIndicator(false)
                     if (showDialog) {
                         activeRemoteDialog = RemoteDialog.show(
                             context = this,
                             info = null,
                             errorMessage = err.message ?: "No Wi-Fi/Ethernet LAN connection detected.",
-                            onStopRequested = {}
+                            onStopRequested = {},
+                            onRetryRequested = { startLanRemoteServer(showDialog = true, rotateToken = false) }
                         )
                     }
                 }
             }
         }, "LanRemote-Start").apply { isDaemon = true }.start()
+    }
+
+    private fun acquireRemoteWifiLock() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return
+        try {
+            val lock = remoteWifiLock ?: run {
+                val wm = applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+                    ?: return
+                wm.createWifiLock(
+                    android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
+                    "StreamSurf:LanRemote"
+                ).apply {
+                    setReferenceCounted(false)
+                    remoteWifiLock = this
+                }
+            }
+            if (!lock.isHeld) {
+                lock.acquire()
+            }
+        } catch (_: Throwable) {
+            // Keep remote usable even if WifiLock acquisition fails on restricted boxes
+        }
+    }
+
+    private fun releaseRemoteWifiLock() {
+        try {
+            val lock = remoteWifiLock
+            if (lock != null && lock.isHeld) {
+                lock.release()
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     private fun dismissRemoteDialogIfShowing() {
@@ -2654,8 +2950,10 @@ class MainActivity : AppCompatActivity() {
     private fun stopLanRemoteServer(clearPersistence: Boolean = true) {
         activeRemoteDialog?.dismiss()
         activeRemoteDialog = null
+        remoteNsdAdvertiser?.unregister()
         lanRemoteServer?.stop()
         lanRemoteServer = null
+        releaseRemoteWifiLock()
         if (clearPersistence) {
             BrowserPreferences.clearRemoteSession(this)
         }
@@ -2663,10 +2961,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateRemoteIndicator(active: Boolean) {
+        val actuallyRunning = active && lanRemoteServer?.isActuallyRunning() == true
         if (::binding.isInitialized) {
-            binding.dotRemoteActive.visibility = if (active) View.VISIBLE else View.GONE
+            binding.dotRemoteActive.visibility = if (actuallyRunning) View.VISIBLE else View.GONE
             val tint = ColorStateList.valueOf(
-                ContextCompat.getColor(this, if (active) R.color.semantic_live else R.color.icon_default)
+                ContextCompat.getColor(this, if (actuallyRunning) R.color.semantic_live else R.color.icon_default)
             )
             binding.btnNavPhoneRemote.imageTintList = tint
             binding.btnTopPhoneRemote.imageTintList = tint
@@ -2702,6 +3001,108 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildRemoteQuickJson(): String {
+        val fallback = """{"bookmarks":[],"continueWatching":[],"tabs":[],"inputMode":"POINTER","zoomPercent":100,"canUndoTab":false}"""
+        val out = java.util.concurrent.atomic.AtomicReference(fallback)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        runOnUiThread {
+            try {
+                if (!isFinishing && !isDestroyed) {
+                    val bookmarksArr = org.json.JSONArray()
+                    BrowserPreferences.getBookmarks(this).take(12).forEach { bm ->
+                        bookmarksArr.put(org.json.JSONObject().apply {
+                            put("title", bm.title.ifBlank { UrlHandler.extractDisplayHost(bm.url) })
+                            put("url", bm.url)
+                        })
+                    }
+                    val cwArr = org.json.JSONArray()
+                    BrowserPreferences.getContinueWatchingItems(this).take(8).forEach { item ->
+                        cwArr.put(org.json.JSONObject().apply {
+                            put("title", item.cleanedTitle.ifBlank { item.domain })
+                            put("url", item.url)
+                            put("site", item.domain)
+                        })
+                    }
+                    val tabsArr = org.json.JSONArray()
+                    BrowserPreferences.getTabs(this).forEach { tab ->
+                        tabsArr.put(org.json.JSONObject().apply {
+                            put("id", tab.id)
+                            put("title", tab.title.ifBlank { UrlHandler.extractDisplayHost(tab.url) })
+                            put("url", tab.url)
+                            put("active", tab.isActive)
+                        })
+                    }
+                    val currentUrl = controller.webView?.url
+                    val siteZoom = BrowserPreferences.getSiteMemory(this, currentUrl)?.zoomPercent ?: 100
+                    val json = org.json.JSONObject().apply {
+                        put("bookmarks", bookmarksArr)
+                        put("continueWatching", cwArr)
+                        put("tabs", tabsArr)
+                        put("inputMode", currentInputMode.name)
+                        put("zoomPercent", siteZoom)
+                        put("canUndoTab", closedTabsRing.isNotEmpty())
+                    }
+                    out.set(json.toString())
+                }
+            } catch (_: Throwable) {
+            } finally {
+                latch.countDown()
+            }
+        }
+        try {
+            latch.await(300L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {}
+        return out.get()
+    }
+
+    private fun handleRemoteTabAction(action: String, tabId: String?): Boolean {
+        val result = java.util.concurrent.atomic.AtomicBoolean(false)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        runOnUiThread {
+            try {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                dismissRemoteDialogIfShowing()
+                when (action) {
+                    "switch" -> {
+                        val target = tabId?.let { BrowserPreferences.setActiveTab(this, it) }
+                        if (target != null) {
+                            loadWebPage(target.url)
+                            result.set(true)
+                        }
+                    }
+                    "close" -> {
+                        val tabs = BrowserPreferences.getTabs(this)
+                        val target = tabId?.let { id -> tabs.firstOrNull { it.id == id } }
+                        if (target != null) {
+                            pushClosedTab(target.url, target.title)
+                            val remaining = BrowserPreferences.closeTab(this, target.id)
+                            if (isTabsPageVisible()) renderTabsPage()
+                            if (target.isActive && remaining.isNotEmpty()) {
+                                loadWebPage(remaining.firstOrNull { it.isActive }?.url ?: remaining.first().url)
+                            }
+                            result.set(true)
+                        }
+                    }
+                    "new" -> {
+                        val newTab = BrowserPreferences.addTab(this, "https://www.google.com", "New Tab")
+                        loadWebPage(newTab.url)
+                        result.set(true)
+                    }
+                    "undo" -> {
+                        result.set(reopenLastClosedTab() != null)
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                latch.countDown()
+            }
+        }
+        try {
+            latch.await(350L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {}
+        return result.get()
+    }
+
     private fun buildRemoteStateJson(): String {
         val fallback = """{"title":"","url":"","isHome":true,"toolbarOpen":false,"fullscreen":false,"playing":false,"muted":false,"inputFocused":false,"inputTarget":"none","inputText":""}"""
         val out = java.util.concurrent.atomic.AtomicReference(fallback)
@@ -2727,6 +3128,8 @@ class MainActivity : AppCompatActivity() {
                         remoteVideoMuted = false
                         remoteInputFocused = false
                         remoteInputText = ""
+                        remoteWasMirroringWebInput = false
+                        lastMirroredWebUrl = null
                         inputFocused = false
                         inputTarget = "none"
                         inputText = ""
@@ -2779,12 +3182,17 @@ class MainActivity : AppCompatActivity() {
                             if (cd && cd.activeElement) a = cd.activeElement;
                         } catch(e) {}
                     }
+                    var tag = a && a.tagName ? a.tagName.toUpperCase() : '';
                     var t = a && a.getAttribute ? (a.getAttribute('type') || '').toLowerCase() : '';
-                    var f = !!(a && (a.tagName==='INPUT' || a.tagName==='TEXTAREA' || a.isContentEditable) &&
-                        (a.tagName!=='INPUT' || (t!=='button'&&t!=='submit'&&t!=='checkbox'&&t!=='radio'&&t!=='range'&&t!=='file')));
+                    var role = a && a.getAttribute ? (a.getAttribute('role') || '').toLowerCase() : '';
+                    var ce = !!(a && (a.isContentEditable || (a.getAttribute && (a.getAttribute('contenteditable') === '' || a.getAttribute('contenteditable') === 'true'))));
+                    var f = !!(a && (
+                        (tag === 'INPUT' && t !== 'button' && t !== 'submit' && t !== 'checkbox' && t !== 'radio' && t !== 'range' && t !== 'file') ||
+                        tag === 'TEXTAREA' || ce || role === 'searchbox' || role === 'textbox'
+                    ));
                     var txt = '';
                     if (f && t !== 'password') {
-                        txt = (a.isContentEditable ? (a.textContent || '') : (a.value || '')).slice(0, 200);
+                        txt = (ce ? (a.textContent || '') : (a.value || '')).slice(0, 200);
                     }
                     var vs = document.getElementsByTagName('video');
                     var v = null;
@@ -2815,6 +3223,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isRemoteMirroringCurrentWebPage(): Boolean {
+        if (!remoteWasMirroringWebInput) return false
+        val current = controller.currentUrl?.takeIf { it.isNotBlank() } ?: return false
+        val last = lastMirroredWebUrl ?: return false
+        return UrlHandler.extractHost(current).equals(UrlHandler.extractHost(last), ignoreCase = true)
+    }
+
     private fun injectRemoteText(
         text: String,
         submit: Boolean,
@@ -2843,11 +3258,24 @@ class MainActivity : AppCompatActivity() {
             onComplete("none")
             return
         }
+        val wasMirroringSamePage = isRemoteMirroringCurrentWebPage()
         val escapedText = org.json.JSONObject.quote(text)
         val submitFlag = if (submit) "true" else "false"
+        val allowLastEditable = if (wasMirroringSamePage) "true" else "false"
         val js = """
             (function() {
                 try {
+                    function isEditable(el) {
+                        if (!el || !el.tagName) return false;
+                        var tag = el.tagName.toUpperCase();
+                        var t = el.getAttribute ? (el.getAttribute('type') || '').toLowerCase() : '';
+                        var role = el.getAttribute ? (el.getAttribute('role') || '').toLowerCase() : '';
+                        var ce = !!(el.isContentEditable || (el.getAttribute && (el.getAttribute('contenteditable') === '' || el.getAttribute('contenteditable') === 'true')));
+                        if (tag === 'INPUT') {
+                            return t !== 'button' && t !== 'submit' && t !== 'checkbox' && t !== 'radio' && t !== 'range' && t !== 'file' && t !== 'color' && t !== 'hidden' && t !== 'image' && t !== 'reset';
+                        }
+                        return tag === 'TEXTAREA' || ce || role === 'searchbox' || role === 'textbox';
+                    }
                     function findActiveEditable(doc) {
                         if (!doc) return null;
                         var el = doc.activeElement;
@@ -2858,39 +3286,50 @@ class MainActivity : AppCompatActivity() {
                                 if (inner) return inner;
                             } catch(e) {}
                         }
-                        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) {
-                            var t = (el.getAttribute && (el.getAttribute('type') || '')).toLowerCase();
-                            if (el.tagName !== 'INPUT' || (t !== 'button' && t !== 'submit' && t !== 'checkbox' && t !== 'radio' && t !== 'range' && t !== 'file')) {
-                                return el;
-                            }
-                        }
+                        if (isEditable(el)) return el;
                         return null;
                     }
                     var el = findActiveEditable(document);
+                    if (!el && $allowLastEditable && window.__veyraLastRemoteInput && window.__veyraLastRemoteInput.isConnected && isEditable(window.__veyraLastRemoteInput)) {
+                        el = window.__veyraLastRemoteInput;
+                    }
                     if (!el) return 'none';
-                    el.focus();
+                    window.__veyraLastRemoteInput = el;
+                    if (document.activeElement !== el && typeof el.focus === 'function') {
+                        try { el.focus({ preventScroll: true }); } catch(e) { el.focus(); }
+                    }
                     var val = $escapedText;
-                    if (el.isContentEditable) {
+                    var tag = el.tagName ? el.tagName.toUpperCase() : '';
+                    var ce = !!(el.isContentEditable || (el.getAttribute && (el.getAttribute('contenteditable') === '' || el.getAttribute('contenteditable') === 'true')));
+                    if (ce) {
                         el.textContent = val;
-                    } else {
-                        var proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+                    } else if (tag === 'TEXTAREA' || tag === 'INPUT') {
+                        var proto = tag === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
                         var setter = Object.getOwnPropertyDescriptor(proto, 'value');
                         if (setter && setter.set) {
                             setter.set.call(el, val);
                         } else {
                             el.value = val;
                         }
+                    } else {
+                        el.textContent = val;
                     }
                     el.dispatchEvent(new Event('input', { bubbles: true }));
                     el.dispatchEvent(new Event('change', { bubbles: true }));
                     if ($submitFlag) {
-                        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
-                        el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
-                        if (el.form) {
-                            if (typeof el.form.requestSubmit === 'function') {
-                                el.form.requestSubmit();
-                            } else if (typeof el.form.submit === 'function') {
-                                el.form.submit();
+                        var kd = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+                        var notCancelled = el.dispatchEvent(kd);
+                        var ku = new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+                        el.dispatchEvent(ku);
+                        if (notCancelled) {
+                            if (el.form) {
+                                if (typeof el.form.requestSubmit === 'function') {
+                                    el.form.requestSubmit();
+                                } else if (typeof el.form.submit === 'function') {
+                                    el.form.submit();
+                                }
+                            } else {
+                                return 'web_key';
                             }
                         }
                     }
@@ -2901,9 +3340,44 @@ class MainActivity : AppCompatActivity() {
             })();
         """.trimIndent()
         wv.evaluateJavascript(js) { res ->
-            val target = res?.trim('"') ?: "none"
-            remoteInputFocused = (target == "web")
-            onComplete(if (target == "web") "web" else "none")
+            val rawTarget = res?.trim('"') ?: "none"
+            when (rawTarget) {
+                "web_key" -> {
+                    wv.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                    wv.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                    remoteInputFocused = true
+                    if (submit) {
+                        remoteWasMirroringWebInput = false
+                        lastMirroredWebUrl = null
+                    } else {
+                        remoteWasMirroringWebInput = true
+                        lastMirroredWebUrl = controller.currentUrl
+                    }
+                    onComplete("web")
+                }
+                "web" -> {
+                    remoteInputFocused = true
+                    if (submit) {
+                        remoteWasMirroringWebInput = false
+                        lastMirroredWebUrl = null
+                    } else {
+                        remoteWasMirroringWebInput = true
+                        lastMirroredWebUrl = controller.currentUrl
+                    }
+                    onComplete("web")
+                }
+                else -> {
+                    if (submit && wasMirroringSamePage) {
+                        // Hotstar / SPA live-filtered box may have closed after typing; never fall back to DuckDuckGo
+                        remoteWasMirroringWebInput = false
+                        lastMirroredWebUrl = null
+                        onComplete("web")
+                    } else {
+                        remoteInputFocused = false
+                        onComplete("none")
+                    }
+                }
+            }
         }
     }
 
@@ -3060,6 +3534,28 @@ class MainActivity : AppCompatActivity() {
             "dpad_left" -> dispatchRemoteKey(KeyEvent.KEYCODE_DPAD_LEFT)
             "dpad_right" -> dispatchRemoteKey(KeyEvent.KEYCODE_DPAD_RIGHT)
             "dpad_center" -> dispatchRemoteKey(KeyEvent.KEYCODE_DPAD_CENTER)
+            "mode_dpad" -> applyInputMode(BrowserPreferences.SiteInputMode.DPAD, persistForCurrentSite = true, showToast = true)
+            "mode_pointer" -> applyInputMode(BrowserPreferences.SiteInputMode.POINTER, persistForCurrentSite = true, showToast = true)
+            "zoom_in" -> {
+                val url = controller.webView?.url
+                if (!url.isNullOrBlank() && url != "about:blank") {
+                    val cur = BrowserPreferences.getSiteMemory(this, url)?.zoomPercent ?: 100
+                    val next = (cur + 10).coerceIn(75, 150)
+                    BrowserPreferences.updateSiteMemory(this, url, zoomPercent = next)
+                    applySiteZoomCss(next)
+                    showHudToast("Site Zoom: $next%")
+                }
+            }
+            "zoom_out" -> {
+                val url = controller.webView?.url
+                if (!url.isNullOrBlank() && url != "about:blank") {
+                    val cur = BrowserPreferences.getSiteMemory(this, url)?.zoomPercent ?: 100
+                    val next = (cur - 10).coerceIn(75, 150)
+                    BrowserPreferences.updateSiteMemory(this, url, zoomPercent = next)
+                    applySiteZoomCss(next)
+                    showHudToast("Site Zoom: $next%")
+                }
+            }
         }
     }
 
@@ -3208,8 +3704,8 @@ class MainActivity : AppCompatActivity() {
                 TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_nav_phone_remote,
                     title = "Phone Remote",
-                    badge = if (lanRemoteServer?.isRunning == true) "ON" else "OFF",
-                    badgeActive = lanRemoteServer?.isRunning == true
+                    badge = if (lanRemoteServer?.isActuallyRunning() == true) "ON" else "OFF",
+                    badgeActive = lanRemoteServer?.isActuallyRunning() == true
                 ) {
                     openPhoneRemoteDialog()
                 },
@@ -3453,19 +3949,104 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyAutoPointerModeForUrl(url: String) {
         if (url.isBlank() || url == "about:blank") return
+        val savedMode = BrowserPreferences.getSiteMemory(this, url)?.inputMode
+        if (savedMode != null) {
+            pointerOverrideHost = null
+            applyInputMode(savedMode, persistForCurrentSite = false, showToast = false)
+            return
+        }
         val host = UrlHandler.extractHost(url).lowercase()
         if (host.isNotBlank() && host == pointerOverrideHost) {
             updatePointerStatusUI(pointerController.isPointerModeActive)
             return
         }
         pointerOverrideHost = null
-        val desiredPointer = !isTvAppUrl(url)
-        if (pointerController.isPointerModeActive != desiredPointer) {
-            pointerController.setPointerMode(desiredPointer)
+        val desiredMode = if (isTvAppUrl(url)) {
+            BrowserPreferences.SiteInputMode.DPAD
+        } else {
+            BrowserPreferences.SiteInputMode.POINTER
+        }
+        applyInputMode(desiredMode, persistForCurrentSite = false, showToast = false)
+    }
+
+    private fun applyInputMode(
+        mode: BrowserPreferences.SiteInputMode,
+        persistForCurrentSite: Boolean,
+        showToast: Boolean
+    ) {
+        currentInputMode = mode
+        when (mode) {
+            BrowserPreferences.SiteInputMode.POINTER -> {
+                if (!pointerController.isPointerModeActive) {
+                    pointerController.setPointerMode(true)
+                }
+            }
+            BrowserPreferences.SiteInputMode.DPAD -> {
+                if (pointerController.isPointerModeActive) {
+                    pointerController.setPointerMode(false)
+                }
+                if (binding.browserContainer.visibility == View.VISIBLE) {
+                    restoreNonCursorFocus()
+                }
+            }
         }
         updatePointerStatusUI(pointerController.isPointerModeActive)
-        if (!desiredPointer && binding.browserContainer.visibility == View.VISIBLE) {
-            restoreNonCursorFocus()
+        if (persistForCurrentSite) {
+            val currentUrl = controller.webView?.url
+            if (!currentUrl.isNullOrBlank() && currentUrl != "about:blank") {
+                BrowserPreferences.updateSiteMemory(this, currentUrl, inputMode = mode)
+            }
+        }
+        if (showToast) {
+            val label = when (mode) {
+                BrowserPreferences.SiteInputMode.DPAD -> "Input Mode: Native D-Pad"
+                BrowserPreferences.SiteInputMode.POINTER -> "Input Mode: Virtual Pointer"
+            }
+            showHudToast(label)
+        }
+    }
+
+    private fun applySiteZoomCss(zoomPercent: Int) {
+        val wv = controller.webView ?: return
+        val js = if (zoomPercent == 100) {
+            "(function(){try{document.documentElement.style.zoom='';}catch(e){}})();"
+        } else {
+            "(function(){try{document.documentElement.style.zoom='${zoomPercent.coerceIn(75, 150)}%';}catch(e){}})();"
+        }
+        wv.evaluateJavascript(js, null)
+    }
+
+    private fun applyPerSitePageMemoryOnLoad(url: String) {
+        val siteMem = BrowserPreferences.getSiteMemory(this, url)
+        if (siteMem != null && siteMem.zoomPercent != 100) {
+            applySiteZoomCss(siteMem.zoomPercent)
+        }
+        if (siteMem?.autoFullscreen == true) {
+            val fsJs = """
+                (function(){
+                    try {
+                        if (window.__veyraAutoFsHooked) return;
+                        window.__veyraAutoFsHooked = true;
+                        var triggered = false;
+                        document.addEventListener('play', function(e) {
+                            if (triggered) return;
+                            var v = e && e.target;
+                            if (!v || v.tagName !== 'VIDEO') return;
+                            if (document.fullscreenElement || document.webkitFullscreenElement) return;
+                            triggered = true;
+                            var target = v.closest('.html5-video-player, #movie_player, [class*="player"], [data-testid*="player"]') || v;
+                            if (target.requestFullscreen) {
+                                Promise.resolve(target.requestFullscreen()).catch(function() {
+                                    if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+                                });
+                            } else if (v.webkitEnterFullscreen) {
+                                v.webkitEnterFullscreen();
+                            }
+                        }, true);
+                    } catch(e) {}
+                })();
+            """.trimIndent()
+            controller.webView?.evaluateJavascript(fsJs, null)
         }
     }
 
@@ -3491,6 +4072,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun togglePointerMode() {
         val active = pointerController.togglePointerMode()
+        currentInputMode = if (active) {
+            BrowserPreferences.SiteInputMode.POINTER
+        } else {
+            BrowserPreferences.SiteInputMode.DPAD
+        }
         if (binding.browserContainer.visibility == View.VISIBLE) {
             val currentHost = UrlHandler.extractHost(controller.webView?.url ?: "").lowercase()
             pointerOverrideHost = currentHost.takeIf { it.isNotBlank() }
@@ -3648,6 +4234,7 @@ class MainActivity : AppCompatActivity() {
         val inflated = binding.stubTabsPage.inflate()
         tabsPageView = inflated
         tvTabsCountView = inflated.findViewById(R.id.tvTabsCount)
+        btnTabsReopenClosedView = inflated.findViewById(R.id.btnTabsReopenClosed)
         btnTabsNewTabView = inflated.findViewById(R.id.btnTabsNewTab)
         btnTabsCloseAllView = inflated.findViewById(R.id.btnTabsCloseAll)
         rvTabCardsView = inflated.findViewById(R.id.rvTabCards)
@@ -3669,6 +4256,12 @@ class MainActivity : AppCompatActivity() {
             itemAnimator = null
         }
 
+        btnTabsReopenClosedView?.let { btn ->
+            TvMotionHelper.attachTvFocusAnimation(btn, scaleFactor = 1.05f, elevationDp = 0f)
+            btn.setOnClickListener {
+                reopenLastClosedTab()
+            }
+        }
         btnTabsNewTabView?.let { btn ->
             TvMotionHelper.attachTvFocusAnimation(btn, scaleFactor = 1.05f, elevationDp = 0f)
             btn.setOnClickListener {
@@ -3704,9 +4297,13 @@ class MainActivity : AppCompatActivity() {
                     title = "Close Tab",
                     isDestructive = true
                 ) {
+                    pushClosedTab(tab.url, tab.title)
                     BrowserPreferences.closeTab(this, tab.id)
                     renderTabsPage()
-                    showHudToast("Tab closed")
+                    val label = tab.title.ifBlank { UrlHandler.extractDisplayHost(tab.url) }.take(22)
+                    showActionHudPill("Closed $label", "Undo", 5_000L) {
+                        reopenLastClosedTab()
+                    }
                 }
             )
         )
@@ -3792,6 +4389,7 @@ class MainActivity : AppCompatActivity() {
         val tabs = BrowserPreferences.getTabs(this)
         updateTabsPillLabel()
         tvTabsCountView?.text = "${tabs.size} ${if (tabs.size == 1) "open tab" else "open tabs"}"
+        btnTabsReopenClosedView?.visibility = if (closedTabsRing.isNotEmpty()) View.VISIBLE else View.GONE
 
         val activeIdx = tabs.indexOfFirst { it.isActive }.let { if (it >= 0) it else 0 }
         tabsAdapter?.submitList(tabs) {
