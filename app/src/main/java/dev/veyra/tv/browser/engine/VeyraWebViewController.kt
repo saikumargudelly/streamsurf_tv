@@ -516,6 +516,9 @@ class VeyraWebViewController(
      */
     fun parkIdleWebView(isStillOnHome: () -> Boolean) {
         if (webView == null || !isStillOnHome()) return
+        if (dev.veyra.tv.browser.BuildConfig.DEBUG) {
+            android.util.Log.i("VeyraPark", "parkIdleWebView destroying idle WebView")
+        }
         try {
             destroyWebView(isDeadProcess = false)
         } catch (_: Throwable) {}

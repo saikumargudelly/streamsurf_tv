@@ -176,8 +176,7 @@ object TvMotionHelper {
 
     /**
      * Subtle focus pulse for toolbar navigation buttons.
-     * Uses .withLayer() to promote the button to a hardware layer during the transform so the
-     * GPU composites the scale in a single draw call — identical to attachTvFocusAnimation().
+     * Animates scaleX/scaleY directly without transient hardware-layer FBO promotion.
      */
     fun attachToolbarFocusAnimation(view: View) {
         view.setOnFocusChangeListener { v, hasFocus ->
@@ -189,7 +188,6 @@ object TvMotionHelper {
                     .scaleY(1.06f)
                     .setDuration(110L)
                     .setInterpolator(TV_INTERPOLATOR)
-                    .withLayer() // GPU-accelerated layer promotion during transform
                     .start()
             } else {
                 v.animate()
@@ -197,7 +195,6 @@ object TvMotionHelper {
                     .scaleY(1.0f)
                     .setDuration(110L)
                     .setInterpolator(TV_INTERPOLATOR)
-                    .withLayer()
                     .withEndAction { v.z = 0f }
                     .start()
             }

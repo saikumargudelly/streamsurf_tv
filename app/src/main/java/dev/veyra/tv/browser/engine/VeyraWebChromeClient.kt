@@ -108,18 +108,55 @@ class VeyraWebChromeClient(
 
         if (targetUrl.isNullOrBlank()) {
             val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-            val helper = WebView(view.context).apply {
-                settings.javaScriptEnabled = false
-                settings.domStorageEnabled = false
+            val helper = try {
+                WebView(view.context).apply {
+                    settings.javaScriptEnabled = false
+                    settings.domStorageEnabled = false
+                }
+            } catch (t: Throwable) {
+                if (dev.veyra.tv.browser.BuildConfig.DEBUG) {
+                    android.util.Log.w("VeyraPopup", "helper WebView alloc failed: ${t.message}")
+                }
+                return false
+            }
+            if (dev.veyra.tv.browser.BuildConfig.DEBUG) {
+                android.util.Log.i(
+                    "VeyraPopup",
+                    "onCreateWindow helper allocated (gesture=$isUserGesture, hitType=${hit.type}, from=$currentUrl)"
+                )
             }
             var handled = false
-            val destroyHelper = Runnable {
-                if (!handled) {
-                    handled = true
-                    try {
-                        helper.stopLoading()
-                        helper.destroy()
-                    } catch (_: Throwable) {}
+            var destroyed = false
+            val destroyHelper = object : Runnable {
+                override fun run() {
+                    if (destroyed) return
+                    destroyed = true
+                    mainContainer.removeCallbacks(this)
+                    if (!handled && dev.veyra.tv.browser.BuildConfig.DEBUG) {
+                        android.util.Log.i("VeyraPopup", "helper timed out after 1500ms")
+                    }
+                    try { helper.stopLoading() } catch (_: Throwable) {}
+                    try { helper.webViewClient = android.webkit.WebViewClient() } catch (_: Throwable) {}
+                    try { helper.webChromeClient = null } catch (_: Throwable) {}
+                    try { helper.removeAllViews() } catch (_: Throwable) {}
+                    try { helper.destroy() } catch (_: Throwable) {}
+                    if (dev.veyra.tv.browser.BuildConfig.DEBUG) {
+                        android.util.Log.i("VeyraPopup", "helper destroyed (handled=$handled)")
+                    }
+                }
+            }
+            fun handoffAndDestroyDeferred(source: String, url: String?) {
+                if (handled) return
+                handled = true
+                if (dev.veyra.tv.browser.BuildConfig.DEBUG) {
+                    android.util.Log.i("VeyraPopup", "$source url=$url")
+                }
+                mainContainer.removeCallbacks(destroyHelper)
+                mainContainer.post {
+                    if (!url.isNullOrBlank() && url != "about:blank") {
+                        handleExtractedPopupUrl(view, currentUrl, url)
+                    }
+                    destroyHelper.run()
                 }
             }
             helper.webViewClient = object : android.webkit.WebViewClient() {
@@ -127,25 +164,33 @@ class VeyraWebChromeClient(
                     w: WebView?,
                     request: android.webkit.WebResourceRequest?
                 ): Boolean {
-                    val u = request?.url?.toString()
-                    if (!handled) {
-                        handled = true
-                        mainContainer.removeCallbacks(destroyHelper)
-                        try {
-                            helper.stopLoading()
-                            helper.destroy()
-                        } catch (_: Throwable) {}
-                        if (!u.isNullOrBlank()) {
-                            handleExtractedPopupUrl(view, currentUrl, u)
-                        }
-                    }
+                    handoffAndDestroyDeferred("shouldOverrideUrlLoading", request?.url?.toString())
                     return true
+                }
+
+                override fun onPageStarted(
+                    w: WebView?,
+                    url: String?,
+                    favicon: android.graphics.Bitmap?
+                ) {
+                    handoffAndDestroyDeferred("onPageStarted", url)
                 }
             }
             mainContainer.postDelayed(destroyHelper, 1500L)
-            transport.webView = helper
-            resultMsg.sendToTarget()
-            return true
+            return try {
+                transport.webView = helper
+                resultMsg.sendToTarget()
+                true
+            } catch (t: Throwable) {
+                if (dev.veyra.tv.browser.BuildConfig.DEBUG) {
+                    android.util.Log.w("VeyraPopup", "resultMsg.sendToTarget failed: ${t.message}")
+                }
+                mainContainer.post(destroyHelper)
+                false
+            }
+        }
+        if (dev.veyra.tv.browser.BuildConfig.DEBUG) {
+            android.util.Log.i("VeyraPopup", "onCreateWindow fast-path url=$targetUrl (hitType=${hit.type})")
         }
         handleExtractedPopupUrl(view, currentUrl, targetUrl)
         return false

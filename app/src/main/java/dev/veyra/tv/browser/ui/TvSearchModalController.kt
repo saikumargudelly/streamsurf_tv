@@ -110,7 +110,6 @@ class TvSearchModalController(
             .translationY(0f)
             .setDuration(160L)
             .setInterpolator(DecelerateInterpolator(1.6f))
-            .withLayer()
             .start()
 
         etInput.post {

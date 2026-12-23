@@ -270,7 +270,6 @@ class MainActivity : AppCompatActivity() {
             .alpha(1f)
             .setDuration(140L)
             .setInterpolator(android.view.animation.DecelerateInterpolator())
-            .apply { if (binding.browserContainer.visibility == View.VISIBLE) withLayer() }
             .start()
 
         if (binding.browserContainer.visibility == View.VISIBLE) {
@@ -325,7 +324,6 @@ class MainActivity : AppCompatActivity() {
             .translationY(-hideDistance)
             .alpha(0f)
             .setDuration(120L)
-            .withLayer()
             .withEndAction {
                 if (!isNavToolbarVisible) {
                     binding.navToolbar.visibility = View.GONE
@@ -1108,7 +1106,6 @@ class MainActivity : AppCompatActivity() {
             .scaleY(1.0f)
             .setDuration(180L)
             .setInterpolator(android.view.animation.DecelerateInterpolator())
-            .withLayer()
             .start()
         binding.tvCurrentUrl.text = resolved
         updateBookmarkButtonState(resolved)
@@ -1187,7 +1184,6 @@ class MainActivity : AppCompatActivity() {
             .alpha(1f)
             .setDuration(180L)
             .setInterpolator(android.view.animation.DecelerateInterpolator())
-            .withLayer()
             .start()
         showHomePage()
         handler.removeCallbacks(revealWebViewFallbackRunnable)
@@ -4156,7 +4152,6 @@ class MainActivity : AppCompatActivity() {
                 .translationX(outOffset)
                 .setDuration(150L)
                 .setInterpolator(interp)
-                .withLayer()
                 .withEndAction {
                     outgoing.visibility = View.GONE
                     outgoing.alpha = 1f
@@ -4176,7 +4171,6 @@ class MainActivity : AppCompatActivity() {
             .translationX(0f)
             .setDuration(150L)
             .setInterpolator(interp)
-            .withLayer()
             .start()
 
         activeNavTabIndex = targetIndex

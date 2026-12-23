@@ -358,7 +358,6 @@ class TvSideDrawerController(
                 .alpha(1f)
                 .setDuration(160L)
                 .setInterpolator(DecelerateInterpolator(1.6f))
-                .withLayer()
                 .start()
         }
         requestDefaultFocus()
