@@ -22,8 +22,21 @@ object BrowserPreferences {
         AGGRESSIVE
     }
 
+    enum class VideoQualityMode(val label: String) {
+        AUTO("Auto"),
+        CAP_1080P("1080p Cap"),
+        FORCE_4K_EXPERIMENTAL("4K Experimental");
+
+        fun next(): VideoQualityMode = when (this) {
+            AUTO -> CAP_1080P
+            CAP_1080P -> FORCE_4K_EXPERIMENTAL
+            FORCE_4K_EXPERIMENTAL -> AUTO
+        }
+    }
+
     private const val KEY_CONTENT_BLOCKER_ENABLED = "pref_content_blocker_enabled"
     private const val KEY_SHIELD_LEVEL = "pref_shield_level"
+    private const val KEY_VIDEO_QUALITY_MODE = "pref_video_quality_mode"
     private const val KEY_HTTPS_FIRST_ENABLED = "pref_https_first_enabled"
     private const val KEY_SPONSORBLOCK_ENABLED = "pref_sponsorblock_enabled"
     private const val KEY_CUSTOM_COSMETIC_RULES = "pref_custom_cosmetic_rules_json"
@@ -231,6 +244,15 @@ object BrowserPreferences {
 
     fun setShieldLevel(context: Context, level: ShieldLevel) {
         getPrefs(context).edit().putString(KEY_SHIELD_LEVEL, level.name).apply()
+    }
+
+    fun getVideoQualityMode(context: Context): VideoQualityMode {
+        val raw = getPrefs(context).getString(KEY_VIDEO_QUALITY_MODE, VideoQualityMode.AUTO.name)
+        return VideoQualityMode.entries.firstOrNull { it.name == raw } ?: VideoQualityMode.AUTO
+    }
+
+    fun setVideoQualityMode(context: Context, mode: VideoQualityMode) {
+        getPrefs(context).edit().putString(KEY_VIDEO_QUALITY_MODE, mode.name).apply()
     }
 
     fun isHttpsFirstEnabled(context: Context): Boolean {

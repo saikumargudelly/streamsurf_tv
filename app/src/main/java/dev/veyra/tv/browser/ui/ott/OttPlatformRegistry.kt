@@ -13,14 +13,16 @@ enum class OttPlatform(
     val displayName: String,
     @DrawableRes val iconResId: Int,
     val defaultUrl: String,
-    val domains: List<String>
+    val domains: List<String>,
+    val nativePackages: List<String> = emptyList()
 ) {
     YOUTUBE(
         id = "youtube",
         displayName = "YouTube",
         iconResId = R.drawable.ic_ott_youtube,
         defaultUrl = "https://www.youtube.com/tv",
-        domains = listOf("youtube.com", "youtu.be")
+        domains = listOf("youtube.com", "youtu.be"),
+        nativePackages = listOf("com.google.android.youtube.tv")
     ),
     PRIME_VIDEO(
         id = "prime_video",
@@ -35,7 +37,8 @@ enum class OttPlatform(
             "amazon.com/gp/video",
             "amazon.in/gp/video",
             "amazonprime.com"
-        )
+        ),
+        nativePackages = listOf("com.amazon.amazonvideo.livingroom")
     ),
     HOTSTAR(
         id = "hotstar",
@@ -48,35 +51,40 @@ enum class OttPlatform(
             "jiohotstar.com",
             "jiohotstar.in",
             "disneyplus.com"
-        )
+        ),
+        nativePackages = listOf("in.startv.hotstar")
     ),
     NETFLIX(
         id = "netflix",
         displayName = "Netflix",
         iconResId = R.drawable.ic_ott_netflix,
         defaultUrl = "https://www.netflix.com",
-        domains = listOf("netflix.com")
+        domains = listOf("netflix.com"),
+        nativePackages = listOf("com.netflix.ninja")
     ),
     SONYLIV(
         id = "sonyliv",
         displayName = "Sony LIV",
         iconResId = R.drawable.ic_ott_sonyliv,
         defaultUrl = "https://www.sonyliv.com",
-        domains = listOf("sonyliv.com")
+        domains = listOf("sonyliv.com"),
+        nativePackages = listOf("com.sonyliv")
     ),
     ZEE5(
         id = "zee5",
         displayName = "ZEE5",
         iconResId = R.drawable.ic_ott_zee5,
         defaultUrl = "https://www.zee5.com",
-        domains = listOf("zee5.com")
+        domains = listOf("zee5.com"),
+        nativePackages = listOf("com.graymatrix.did")
     ),
     JIOCINEMA(
         id = "jiocinema",
         displayName = "JioCinema",
         iconResId = R.drawable.ic_ott_jiocinema,
         defaultUrl = "https://www.jiocinema.com",
-        domains = listOf("jiocinema.com")
+        domains = listOf("jiocinema.com"),
+        nativePackages = listOf("com.jio.media.stb.ondemand")
     ),
     APPLE_TV(
         id = "apple_tv",
@@ -87,7 +95,8 @@ enum class OttPlatform(
             "tv.apple.com",
             "apple.com/tv",
             "apple.com/apple-tv-plus"
-        )
+        ),
+        nativePackages = listOf("com.apple.atve.androidtv.appletv")
     )
 }
 

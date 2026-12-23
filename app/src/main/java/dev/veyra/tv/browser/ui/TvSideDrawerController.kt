@@ -39,6 +39,7 @@ class TvSideDrawerController(
         data class Action(
             @DrawableRes val iconRes: Int,
             val title: String,
+            val subtitle: String? = null,
             val badge: String? = null,
             val badgeActive: Boolean = false,
             val isDestructive: Boolean = false,
@@ -444,8 +445,16 @@ class TvSideDrawerController(
             is DrawerItem.Action -> item.title
             is DrawerItem.Stepper -> item.title
         }
-        val labelView = TextView(activity).apply {
+        val subtitleText = (item as? DrawerItem.Action)?.subtitle?.takeIf { it.isNotBlank() }
+        val textStack = LinearLayout(activity).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            orientation = LinearLayout.VERTICAL
+        }
+        val labelView = TextView(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
             text = titleText
             textSize = 16f
             fontFamilyFallbackCheck(this)
@@ -458,7 +467,24 @@ class TvSideDrawerController(
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        row.addView(labelView)
+        textStack.addView(labelView)
+        if (subtitleText != null) {
+            val subView = TextView(activity).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = (2 * density).toInt()
+                }
+                text = subtitleText
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(activity, R.color.text_secondary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            textStack.addView(subView)
+        }
+        row.addView(textStack)
 
         val badgeView = TextView(activity).apply {
             val padH = (10 * density).toInt()

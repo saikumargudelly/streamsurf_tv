@@ -794,6 +794,12 @@ class MainActivity : AppCompatActivity() {
         )
         val streamingTiles = streamingTileUrls.map { it.first }
         streamingTileUrls.forEach { (tile, url) ->
+            val platform = dev.veyra.tv.browser.ui.ott.OttPlatformRegistry.findByUrl(url)
+            if (platform != null) {
+                tile.setOnLongClickListener {
+                    showOttTileOptionsDrawer(platform, url)
+                }
+            }
             TvMotionHelper.attachTvFocusAnimation(
                 tile,
                 parentHorizontalScroll = binding.scrollShelfStreaming,
@@ -2578,6 +2584,66 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        val activeOttPlatform = dev.veyra.tv.browser.ui.ott.OttPlatformRegistry.findByUrl(currentUrl)
+        if (activeOttPlatform != null) {
+            val nativeIntent = dev.veyra.tv.browser.media.ExternalMediaLauncher.resolveNativeOttLaunchIntent(this, activeOttPlatform)
+            if (nativeIntent != null) {
+                items.add(
+                    TvSideDrawerController.DrawerItem.Action(
+                        iconRes = activeOttPlatform.iconResId,
+                        title = "Open in ${activeOttPlatform.displayName} App",
+                        badge = "4K/HDR",
+                        badgeActive = true
+                    ) {
+                        try {
+                            startActivity(nativeIntent)
+                        } catch (_: Throwable) {
+                            showHudToast("Unable to launch ${activeOttPlatform.displayName} app")
+                        }
+                    }
+                )
+            }
+        }
+
+        val directMediaMime = dev.veyra.tv.browser.media.ExternalMediaLauncher.resolveMediaMimeType(currentUrl)
+        items.add(
+            TvSideDrawerController.DrawerItem.Action(
+                iconRes = R.drawable.ic_ref_play,
+                title = "Open Video Externally",
+                badge = if (directMediaMime != null) "Direct" else "Player",
+                badgeActive = directMediaMime != null
+            ) {
+                openCurrentVideoExternally(currentUrl, directMediaMime)
+            }
+        )
+
+        val qualityMode = BrowserPreferences.getVideoQualityMode(this)
+        val capabilityBadge = dev.veyra.tv.browser.media.MediaCapabilityProbe.getCapability(this).formatCapabilityBadge()
+        items.add(
+            TvSideDrawerController.DrawerItem.Action(
+                iconRes = R.drawable.ic_nav_fullscreen,
+                title = "Video Quality",
+                subtitle = capabilityBadge,
+                badge = qualityMode.label,
+                badgeActive = qualityMode != BrowserPreferences.VideoQualityMode.CAP_1080P,
+                dismissOnClick = false
+            ) { handle ->
+                val nextMode = BrowserPreferences.getVideoQualityMode(this).next()
+                BrowserPreferences.setVideoQualityMode(this, nextMode)
+                SecurityPolicy.syncVideoQualityScripts(controller.webView)
+                handle.updateBadge(
+                    nextMode.label,
+                    nextMode != BrowserPreferences.VideoQualityMode.CAP_1080P
+                )
+                showActionHudPill(
+                    message = "Video Quality: ${nextMode.label} (reload to apply)",
+                    actionLabel = "Reload"
+                ) {
+                    controller.reload()
+                }
+            }
+        )
+
         items.addAll(listOf(
                 TvSideDrawerController.DrawerItem.Stepper(
                     iconRes = R.drawable.ic_nav_zoom_in,
@@ -3624,6 +3690,112 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun showOttTileOptionsDrawer(
+        platform: dev.veyra.tv.browser.ui.ott.OttPlatform,
+        url: String
+    ): Boolean {
+        val nativeIntent = dev.veyra.tv.browser.media.ExternalMediaLauncher.resolveNativeOttLaunchIntent(this, platform)
+        val items = mutableListOf<TvSideDrawerController.DrawerItem>()
+        if (nativeIntent != null) {
+            items.add(
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = platform.iconResId,
+                    title = "Open in ${platform.displayName} App",
+                    subtitle = "Native L1 / HDR playback",
+                    badge = "App",
+                    badgeActive = true
+                ) {
+                    try {
+                        startActivity(nativeIntent)
+                    } catch (_: Throwable) {
+                        showHudToast("Unable to launch ${platform.displayName} app")
+                    }
+                }
+            )
+        }
+        items.add(
+            TvSideDrawerController.DrawerItem.Action(
+                iconRes = R.drawable.ic_ref_globe,
+                title = "Open in Browser",
+                badge = "Web"
+            ) {
+                loadWebPage(url)
+            }
+        )
+        sideDrawerController.showMenu(
+            title = platform.displayName,
+            subtitle = if (nativeIntent != null) "Choose playback app" else "Native app not installed",
+            items = items
+        )
+        return true
+    }
+
+    private fun openCurrentVideoExternally(currentUrl: String, directMediaMime: String?) {
+        if (directMediaMime != null && currentUrl.isNotBlank()) {
+            val launched = dev.veyra.tv.browser.media.ExternalMediaLauncher.openInExternalPlayer(
+                this,
+                currentUrl,
+                directMediaMime
+            )
+            if (!launched) {
+                showHudToast(dev.veyra.tv.browser.media.ExternalMediaLauncher.NO_PLAYER_TOAST)
+            }
+            return
+        }
+        val wv = controller.webView
+        if (wv == null) {
+            showHudToast(dev.veyra.tv.browser.media.ExternalMediaLauncher.NO_PLAYER_TOAST)
+            return
+        }
+        val probeJs = """
+            (function() {
+                var v = document.querySelector('video');
+                var src = '';
+                if (v) {
+                    src = v.currentSrc || v.src || '';
+                    if (!src) {
+                        var s = v.querySelector('source[src]');
+                        if (s) src = s.src || '';
+                    }
+                }
+                if (src && /^https?:\/\//i.test(src)) return src;
+                return '';
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(probeJs) { raw ->
+            val candidate = raw
+                ?.trim()
+                ?.removeSurrounding("\"")
+                ?.replace("\\/", "/")
+                ?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+            if (candidate.isNullOrBlank()) {
+                val buffered = dev.veyra.tv.browser.media.ExternalMediaLauncher.getLatestDetectedStream()
+                if (!buffered.isNullOrBlank()) {
+                    showHudToast("Launching detected stream (cookies/headers may be needed)")
+                    val launched = dev.veyra.tv.browser.media.ExternalMediaLauncher.openInExternalPlayer(
+                        this,
+                        buffered,
+                        dev.veyra.tv.browser.media.ExternalMediaLauncher.resolveMediaMimeType(buffered)
+                    )
+                    if (!launched) {
+                        showHudToast(dev.veyra.tv.browser.media.ExternalMediaLauncher.NO_PLAYER_TOAST)
+                    }
+                    return@evaluateJavascript
+                }
+                showHudToast("No direct external video URL found on this page")
+                return@evaluateJavascript
+            }
+            val launched = dev.veyra.tv.browser.media.ExternalMediaLauncher.openInExternalPlayer(
+                this,
+                candidate,
+                dev.veyra.tv.browser.media.ExternalMediaLauncher.resolveMediaMimeType(candidate)
+            )
+            if (!launched) {
+                showHudToast(dev.veyra.tv.browser.media.ExternalMediaLauncher.NO_PLAYER_TOAST)
+            }
+        }
+    }
+
     private fun showHomeSettingsDialog() {
         val cacheSize = CacheManager.formatSize(CacheManager.measureTotalCacheBytes(this))
 
@@ -3696,6 +3868,23 @@ class MainActivity : AppCompatActivity() {
                             null
                         )
                     }
+                },
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_nav_fullscreen,
+                    title = "Video Quality",
+                    subtitle = dev.veyra.tv.browser.media.MediaCapabilityProbe.getCapability(this).formatCapabilityBadge(),
+                    badge = BrowserPreferences.getVideoQualityMode(this).label,
+                    badgeActive = BrowserPreferences.getVideoQualityMode(this) != BrowserPreferences.VideoQualityMode.CAP_1080P,
+                    dismissOnClick = false
+                ) { handle ->
+                    val nextMode = BrowserPreferences.getVideoQualityMode(this).next()
+                    BrowserPreferences.setVideoQualityMode(this, nextMode)
+                    SecurityPolicy.syncVideoQualityScripts(controller.webView)
+                    handle.updateBadge(
+                        nextMode.label,
+                        nextMode != BrowserPreferences.VideoQualityMode.CAP_1080P
+                    )
+                    showHudToast("Video Quality: ${nextMode.label} (reload to apply)")
                 },
                 TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_nav_phone_remote,

@@ -1460,30 +1460,9 @@ object SecurityPolicy {
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
 
         // 6. Early document-start injection for desktop spoofing, OTT DRM capability hints & popup shield
-        val shouldCap1080p = shouldCapDisplayTo1080p(webView.context)
-        val shouldBlockAv1 = !hasHardwareAv1Decoder() || isLowRamDevice(webView.context)
         documentStartScriptsRegistered = false
+        syncVideoQualityScripts(webView)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            if (shouldCap1080p) {
-                try {
-                    WebViewCompat.addDocumentStartJavaScript(
-                        webView,
-                        CAP_1080P_DPR_SCRIPT.trimIndent(),
-                        setOf("https://*.youtube.com", "https://youtube.com")
-                    )
-                } catch (t: Throwable) {
-                    android.util.Log.w("SecurityPolicy", "Failed to register 1080p DPR script: ${t.message}")
-                }
-            }
-            try {
-                WebViewCompat.addDocumentStartJavaScript(
-                    webView,
-                    buildMediaPlaybackScript(blockAv1 = shouldBlockAv1),
-                    setOf("*")
-                )
-            } catch (t: Throwable) {
-                android.util.Log.w("SecurityPolicy", "Failed to register media playback script: ${t.message}")
-            }
             try {
                 WebViewCompat.addDocumentStartJavaScript(
                     webView,
@@ -1560,38 +1539,107 @@ object SecurityPolicy {
      * never on high-frequency rendering or navigation callbacks.
      */
     /**
-     * Builds a single idempotent document-start script combining AV1 codec guard (when needed),
-     * single-decoder-slot cleanup, fullscreen auto-resume, and Continue Watching playback tracking
-     * so `<video>` events are observed once per frame.
+     * Builds a single idempotent document-start script combining profile-aware codec gating
+     * (8-bit vs 10-bit, 8K clamp, HW max 4K fps, bitrate ceiling, H.264 Hi10P, HDR queries),
+     * single-decoder-slot cleanup, fullscreen auto-resume, and Continue Watching tracking.
+     *
+     * Note (Web Worker limitation): `WebViewCompat.addDocumentStartJavaScript` injects only into
+     * `page` and `iframe` documents — it does NOT inject into dedicated `Worker`, `SharedWorker`,
+     * or `ServiceWorker` contexts. Players running MSE/ABR logic inside a worker may bypass these
+     * JS `decodingInfo` / `isTypeSupported` checks.
      */
-    private fun buildMediaPlaybackScript(blockAv1: Boolean): String = """
+    internal fun buildCodecPolicyJson(
+        mode: dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode,
+        cap: dev.veyra.tv.browser.media.DeviceMediaCapability
+    ): String {
+        val avc = cap.videoProfile(dev.veyra.tv.browser.media.MediaCapabilityProbe.MIME_AVC)
+        val hevc = cap.videoProfile(dev.veyra.tv.browser.media.MediaCapabilityProbe.MIME_HEVC)
+        val vp9 = cap.videoProfile(dev.veyra.tv.browser.media.MediaCapabilityProbe.MIME_VP9)
+        val av1 = cap.videoProfile(dev.veyra.tv.browser.media.MediaCapabilityProbe.MIME_AV1)
+        val blockAv1All = shouldBlockAv1(mode, cap)
+        val blockAv1_10Bit = blockAv1All || (av1?.supports10Bit != true)
+        val hwMaxW = if (cap.isPhysical8k) 7680 else 3840
+        val hwMaxH = if (cap.isPhysical8k) 4320 else 2160
+        val avcMax4kFps = avc?.maxFpsAt4k ?: 30
+        val avcHi10p = avc?.supportsHi10p == true
+        val hevc10 = hevc?.supports10Bit == true
+        val vp9_10 = vp9?.supports10Bit == true
+        val maxBitrate = listOfNotNull(
+            avc?.maxBitrateBps,
+            hevc?.maxBitrateBps,
+            vp9?.maxBitrateBps,
+            av1?.maxBitrateBps
+        ).maxOrNull() ?: 0L
+        val hdr10Supported = (hevc?.supportsHdr10 == true) || (vp9?.supportsHdr10 == true) || (av1?.supportsHdr10 == true)
+        val hdr10PlusSupported = (hevc?.supportsHdr10Plus == true) || (vp9?.supportsHdr10Plus == true) || (av1?.supportsHdr10Plus == true)
+        val hlgSupported = hdr10Supported || (hevc?.supports10Bit == true) || (vp9?.supports10Bit == true)
+        val spoofScreen = mode == dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode.FORCE_4K_EXPERIMENTAL &&
+            cap.isPhysical4k && cap.physicalWidth > 0 && cap.physicalHeight > 0
+        val physW = cap.physicalWidth
+        val physH = cap.physicalHeight
+        val av1P2 = false
+        return """{"blockAv1":$blockAv1All,"blockAv1_10":$blockAv1_10Bit,"av1P2":$av1P2,"hwMaxW":$hwMaxW,"hwMaxH":$hwMaxH,"avcMax4kFps":$avcMax4kFps,"avcHi10p":$avcHi10p,"hevc10":$hevc10,"vp9_10":$vp9_10,"maxBitrate":$maxBitrate,"hdr10":$hdr10Supported,"hdr10Plus":$hdr10PlusSupported,"hlg":$hlgSupported,"spoofScreen":$spoofScreen,"physW":$physW,"physH":$physH}"""
+    }
+
+    private fun buildMediaPlaybackScript(blockAv1: Boolean, policyJson: String = "{\"blockAv1\":$blockAv1,\"blockAv1_10\":$blockAv1,\"av1P2\":false,\"hwMaxW\":3840,\"hwMaxH\":2160,\"avcMax4kFps\":30,\"avcHi10p\":false,\"hevc10\":true,\"vp9_10\":true,\"maxBitrate\":0,\"hdr10\":true,\"hdr10Plus\":false,\"hlg\":true,\"spoofScreen\":false,\"physW\":0,\"physH\":0}"): String = """
         (function() {
             try {
                 if (window.__veyraMediaPlaybackInit) return;
                 window.__veyraMediaPlaybackInit = true;
 
-                // 1. Optional AV1 software-decoder guard on devices without HW AV1 or low-RAM TVs
-                if ($blockAv1) {
-                    var isAv1 = function(type) {
-                        return typeof type === 'string' && /av01|av1/i.test(type);
+                // 1. Profile-aware codec guard driven by MediaCapabilityProbe (page/iframe only; not workers)
+                var P = $policyJson;
+                var isAv1 = function(type) { return typeof type === 'string' && /av01|av1/i.test(type); };
+                var isAv1_10 = function(type) { return typeof type === 'string' && /av01\.[012]\.\d+[MH]\.(10|12)(?:\.[0-9.]+)?/i.test(type); };
+                var isAv1_p2 = function(type) { return typeof type === 'string' && /av01\.2\./i.test(type); };
+                var isHi10p = function(type) { return typeof type === 'string' && /avc1\.6e/i.test(type); };
+                if (P.spoofScreen && P.physW > 0 && P.physH > 0) {
+                    try {
+                        var dpr = window.devicePixelRatio || 1;
+                        var effW = Math.round(P.physW / dpr);
+                        var effH = Math.round(P.physH / dpr);
+                        Object.defineProperty(window.screen, 'width', { get: function() { return effW; }, configurable: true });
+                        Object.defineProperty(window.screen, 'height', { get: function() { return effH; }, configurable: true });
+                    } catch (e) {}
+                }
+                if (window.MediaSource && typeof MediaSource.isTypeSupported === 'function') {
+                    var origIsTypeSupported = MediaSource.isTypeSupported.bind(MediaSource);
+                    MediaSource.isTypeSupported = function(type) {
+                        if (P.blockAv1 && isAv1(type)) return false;
+                        if (P.blockAv1_10 && (isAv1_10(type) || isAv1_p2(type))) return false;
+                        return origIsTypeSupported(type);
                     };
-                    if (window.MediaSource && typeof MediaSource.isTypeSupported === 'function') {
-                        var origIsTypeSupported = MediaSource.isTypeSupported.bind(MediaSource);
-                        MediaSource.isTypeSupported = function(type) {
-                            if (isAv1(type)) return false;
-                            return origIsTypeSupported(type);
-                        };
-                    }
-                    if (navigator.mediaCapabilities && typeof navigator.mediaCapabilities.decodingInfo === 'function') {
-                        var origDecodingInfo = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
-                        navigator.mediaCapabilities.decodingInfo = function(config) {
-                            var contentType = config && config.video && config.video.contentType;
-                            if (isAv1(contentType)) {
-                                return Promise.resolve({ supported: false, smooth: false, powerEfficient: false });
+                }
+                if (navigator.mediaCapabilities && typeof navigator.mediaCapabilities.decodingInfo === 'function') {
+                    var origDecodingInfo = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
+                    navigator.mediaCapabilities.decodingInfo = function(config) {
+                        var v = config && config.video;
+                        var ct = v && v.contentType ? String(v.contentType) : '';
+                        if ((P.blockAv1 && isAv1(ct)) || (P.blockAv1_10 && (isAv1_10(ct) || isAv1_p2(ct)))) {
+                            return Promise.resolve({ supported: false, smooth: false, powerEfficient: false });
+                        }
+                        var clamp = false;
+                        if (v) {
+                            if (v.width && v.height && (v.width > P.hwMaxW || v.height > P.hwMaxH)) clamp = true;
+                            if (/avc1\./i.test(ct) && v.width >= 3840 && v.height >= 2160 && v.framerate && P.avcMax4kFps > 0 && v.framerate > P.avcMax4kFps) clamp = true;
+                            if (P.maxBitrate > 0 && v.bitrate && v.bitrate > P.maxBitrate) clamp = true;
+                            if (!P.avcHi10p && isHi10p(ct)) clamp = true;
+                            if (!P.av1P2 && isAv1_p2(ct)) clamp = true;
+                            if (v.hdrMetadataType === 'smpteSt2094-40' && !P.hdr10Plus) clamp = true;
+                            if (v.transferFunction === 'hlg' && !P.hlg) clamp = true;
+                            if ((v.transferFunction === 'pq' || v.hdrMetadataType === 'smpteSt2086') && !P.hdr10) clamp = true;
+                        }
+                        return origDecodingInfo(config).then(function(res) {
+                            if (!res) return res;
+                            if (!res.supported) {
+                                return Object.assign({}, res, { smooth: false, powerEfficient: false });
                             }
-                            return origDecodingInfo(config);
-                        };
-                    }
+                            if (clamp) {
+                                return Object.assign({}, res, { smooth: false, powerEfficient: false });
+                            }
+                            return res;
+                        });
+                    };
                 }
 
                 // 2. Continue Watching state + Single-Decoder-Slot + Fullscreen Auto-Resume
@@ -1774,29 +1822,6 @@ object SecurityPolicy {
         })();
     """.trimIndent()
 
-    private fun isLowRamDevice(context: Context): Boolean {
-        val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        return am?.isLowRamDevice == true
-    }
-
-    private fun hasHardwareAv1Decoder(): Boolean {
-        return try {
-            val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-            for (info in infos) {
-                if (info.isEncoder) continue
-                val name = info.name.lowercase()
-                if (name.startsWith("omx.google.") || name.startsWith("c2.android.")) continue
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.isSoftwareOnly) continue
-                if (info.supportedTypes.any { it.equals("video/av01", ignoreCase = true) }) {
-                    return true
-                }
-            }
-            false
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
     private const val CAP_1080P_DPR_SCRIPT = """
         (function() {
             try {
@@ -1818,6 +1843,149 @@ object SecurityPolicy {
     @Volatile private var lastShieldScriptWebViewHash: Int = 0
     @Volatile private var lastShieldScriptEnabled: Boolean? = null
     @Volatile private var lastShieldScriptLevel: dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel? = null
+
+    private var dprScriptHandler: androidx.webkit.ScriptHandler? = null
+    private var mediaPlaybackScriptHandler: androidx.webkit.ScriptHandler? = null
+    private var blurGuardScriptHandler: androidx.webkit.ScriptHandler? = null
+    @Volatile private var lastQualityWebViewHash: Int = 0
+    @Volatile private var lastQualityCap1080p: Boolean? = null
+    @Volatile private var lastQualityBlockAv1: Boolean? = null
+    @Volatile private var lastQualityMode: dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode? = null
+
+    private const val TWO_HALF_GIB_BYTES = 2684354560L
+
+    fun shouldEnableVideoActiveBlurGuard(
+        mode: dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode,
+        cap: dev.veyra.tv.browser.media.DeviceMediaCapability
+    ): Boolean {
+        return mode != dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode.CAP_1080P &&
+            cap.totalMemBytes > 0L && cap.totalMemBytes <= TWO_HALF_GIB_BYTES
+    }
+
+    private const val VIDEO_ACTIVE_BLUR_GUARD_SCRIPT = """
+        (function() {
+            try {
+                if (window.__veyraBlurGuardInit) return;
+                window.__veyraBlurGuardInit = true;
+                var styleId = 'veyra-video-active-noblur';
+                function ensureStyle() {
+                    if (document.getElementById(styleId)) return;
+                    var root = document.head || document.documentElement;
+                    if (!root) return;
+                    var s = document.createElement('style');
+                    s.id = styleId;
+                    s.textContent = 'html[data-veyra-video-active="1"] *:not(video) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }';
+                    root.appendChild(s);
+                }
+                var pending = false;
+                function update() {
+                    pending = false;
+                    ensureStyle();
+                    var vw = window.innerWidth || 1;
+                    var vh = window.innerHeight || 1;
+                    var vpArea = vw * vh;
+                    var fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+                    var active = false;
+                    var vids = document.querySelectorAll('video');
+                    for (var i = 0; i < vids.length; i++) {
+                        var v = vids[i];
+                        if (v.paused || v.ended) continue;
+                        var r = v.getBoundingClientRect();
+                        if (fs || (r.width * r.height) >= vpArea * 0.4) {
+                            active = true;
+                            break;
+                        }
+                    }
+                    if (active) {
+                        document.documentElement.setAttribute('data-veyra-video-active', '1');
+                    } else {
+                        document.documentElement.removeAttribute('data-veyra-video-active');
+                    }
+                }
+                function schedule() {
+                    if (pending) return;
+                    pending = true;
+                    setTimeout(update, 150);
+                }
+                ['play', 'pause', 'ended'].forEach(function(ev) {
+                    document.addEventListener(ev, schedule, true);
+                });
+                ['fullscreenchange', 'webkitfullscreenchange', 'resize'].forEach(function(ev) {
+                    window.addEventListener(ev, schedule, true);
+                });
+                if (window.ResizeObserver) {
+                    var ro = new ResizeObserver(schedule);
+                    ro.observe(document.documentElement);
+                }
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', schedule, { once: true });
+                } else {
+                    schedule();
+                }
+            } catch (e) {}
+        })();
+    """
+
+    fun syncVideoQualityScripts(webView: WebView?) {
+        if (webView == null) return
+        val mode = dev.veyra.tv.browser.storage.BrowserPreferences.getVideoQualityMode(webView.context)
+        val cap = dev.veyra.tv.browser.media.MediaCapabilityProbe.getCapability(webView.context)
+        val cap1080p = shouldCapDisplayTo1080p(mode, cap)
+        val blockAv1 = shouldBlockAv1(mode, cap)
+        val blurGuard = shouldEnableVideoActiveBlurGuard(mode, cap)
+        val wvHash = System.identityHashCode(webView)
+        if (lastQualityWebViewHash == wvHash &&
+            lastQualityCap1080p == cap1080p &&
+            lastQualityBlockAv1 == blockAv1 &&
+            lastQualityMode == mode
+        ) {
+            return
+        }
+        try { dprScriptHandler?.remove() } catch (_: Throwable) {}
+        dprScriptHandler = null
+        try { mediaPlaybackScriptHandler?.remove() } catch (_: Throwable) {}
+        mediaPlaybackScriptHandler = null
+        try { blurGuardScriptHandler?.remove() } catch (_: Throwable) {}
+        blurGuardScriptHandler = null
+        lastQualityWebViewHash = wvHash
+        lastQualityCap1080p = cap1080p
+        lastQualityBlockAv1 = blockAv1
+        lastQualityMode = mode
+
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        if (blurGuard) {
+            try {
+                blurGuardScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    VIDEO_ACTIVE_BLUR_GUARD_SCRIPT.trimIndent(),
+                    setOf("*")
+                )
+            } catch (t: Throwable) {
+                android.util.Log.w("SecurityPolicy", "Failed to register blur guard script: ${t.message}")
+            }
+        }
+        if (cap1080p) {
+            try {
+                dprScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    CAP_1080P_DPR_SCRIPT.trimIndent(),
+                    setOf("https://*.youtube.com", "https://youtube.com")
+                )
+            } catch (t: Throwable) {
+                android.util.Log.w("SecurityPolicy", "Failed to register 1080p DPR script: ${t.message}")
+            }
+        }
+        try {
+            val policyJson = buildCodecPolicyJson(mode, cap)
+            mediaPlaybackScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                webView,
+                buildMediaPlaybackScript(blockAv1 = blockAv1, policyJson = policyJson),
+                setOf("*")
+            )
+        } catch (t: Throwable) {
+            android.util.Log.w("SecurityPolicy", "Failed to register media playback script: ${t.message}")
+        }
+    }
 
     fun shouldAcceptThirdPartyCookies(level: dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel): Boolean {
         return level != dev.veyra.tv.browser.storage.BrowserPreferences.ShieldLevel.AGGRESSIVE
@@ -1899,11 +2067,31 @@ object SecurityPolicy {
     @Volatile
     private var serviceWorkerConfigured = false
 
+    fun shouldCapDisplayTo1080p(
+        mode: dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode,
+        capability: dev.veyra.tv.browser.media.DeviceMediaCapability
+    ): Boolean {
+        return when (mode) {
+            dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode.CAP_1080P -> true
+            dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode.FORCE_4K_EXPERIMENTAL -> false
+            dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode.AUTO ->
+                capability.isLowRamDevice || !capability.isPhysical4k || !capability.hasAnyHw4kCodec
+        }
+    }
+
+    fun shouldBlockAv1(
+        mode: dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode,
+        capability: dev.veyra.tv.browser.media.DeviceMediaCapability
+    ): Boolean {
+        if (!capability.hwAv14k) return true
+        return capability.isLowRamDevice &&
+            mode != dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode.FORCE_4K_EXPERIMENTAL
+    }
+
     fun shouldCapDisplayTo1080p(context: Context): Boolean {
-        val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        if (am?.isLowRamDevice == true) return true
-        val dm = context.resources.displayMetrics
-        return maxOf(dm.widthPixels, dm.heightPixels) <= 1920
+        val mode = dev.veyra.tv.browser.storage.BrowserPreferences.getVideoQualityMode(context)
+        val cap = dev.veyra.tv.browser.media.MediaCapabilityProbe.getCapability(context)
+        return shouldCapDisplayTo1080p(mode, cap)
     }
 
     private fun configureServiceWorkerBlocker() {
