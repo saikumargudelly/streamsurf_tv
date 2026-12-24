@@ -31,22 +31,6 @@
         <package android:name="com.sonyliv" />
         <package android:name="com.graymatrix.did" />
         <package android:name="com.apple.atve.androidtv.appletv" />
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:mimeType="video/*" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:mimeType="application/vnd.apple.mpegurl" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:mimeType="application/x-mpegURL" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:mimeType="application/dash+xml" />
-        </intent>
     </queries>
 
     <application

@@ -2,19 +2,15 @@ package dev.veyra.tv.browser.media
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import dev.veyra.tv.browser.ui.ott.OttPlatform
 
 /**
- * Helpers for Track A native playback handoff:
- * - Launching direct media streams (.mp4, .mkv, .m3u8, .mpd) in an external video player
+ * Helpers for Track A native playback:
+ * - Bounded ring-buffer capture for direct media streams (.mp4, .mkv, .m3u8, .mpd) and subtitles (.vtt, .srt)
  * - Launching installed native OTT TV apps (e.g. Netflix, Prime Video) for Widevine L1 / HDR
  */
 object ExternalMediaLauncher {
 
-    const val NO_PLAYER_TOAST = "No external player installed (install Just Player or VLC)"
     private const val MAX_DETECTED_STREAMS_PER_TAB = 12
     private const val MAX_DETECTED_SUBTITLES_PER_TAB = 8
     private const val MAX_TRACKED_TABS = 16
@@ -188,84 +184,6 @@ object ExternalMediaLauncher {
             pathOnly.endsWith(".m3u8") -> "application/vnd.apple.mpegurl"
             pathOnly.endsWith(".mpd") -> "application/dash+xml"
             else -> null
-        }
-    }
-
-    /**
-     * Launches [url] in an external video player using ACTION_VIEW.
-     * Uses a chooser only when multiple non-browser handlers match.
-     * Returns true if a handler was launched, false if no compatible external player is installed.
-     */
-    @Suppress("DEPRECATION")
-    fun openInExternalPlayer(
-        context: Context,
-        url: String,
-        explicitMimeType: String? = null
-    ): Boolean {
-        val mime = explicitMimeType?.takeIf { it.isNotBlank() } ?: resolveMediaMimeType(url) ?: "video/*"
-        val uri = try {
-            Uri.parse(url)
-        } catch (_: Throwable) {
-            return false
-        }
-        val scheme = uri.scheme?.lowercase()
-        if (scheme != "http" && scheme != "https") return false
-
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mime)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-
-        val pm = context.packageManager
-        val selfPkg = context.packageName
-        val matches = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.queryIntentActivities(
-                    intent,
-                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
-                )
-            } else {
-                pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            }
-        } catch (_: Throwable) {
-            emptyList()
-        }.filter { info ->
-            val pkg = info.activityInfo?.packageName
-            pkg != null && pkg != selfPkg
-        }
-
-        if (matches.isEmpty()) {
-            // Double-check resolveActivity as a fallback
-            val resolved = try {
-                intent.resolveActivity(pm)
-            } catch (_: Throwable) {
-                null
-            }
-            if (resolved == null || resolved.packageName == selfPkg) {
-                return false
-            }
-            return try {
-                context.startActivity(intent)
-                true
-            } catch (_: Throwable) {
-                false
-            }
-        }
-
-        return try {
-            if (matches.size == 1) {
-                val target = matches[0].activityInfo
-                intent.setClassName(target.packageName, target.name)
-                context.startActivity(intent)
-            } else {
-                val chooser = Intent.createChooser(intent, "Open video with").apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(chooser)
-            }
-            true
-        } catch (_: Throwable) {
-            false
         }
     }
 

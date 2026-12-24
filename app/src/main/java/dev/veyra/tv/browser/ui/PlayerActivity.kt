@@ -138,13 +138,11 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnAudio: Button
     private lateinit var btnSpeed: Button
     private lateinit var btnAspect: Button
-    private lateinit var btnExternalPlayer: Button
     private lateinit var trackPicker: LinearLayout
     private lateinit var trackPickerTitle: TextView
     private lateinit var trackList: LinearLayout
     private lateinit var errorOverlay: LinearLayout
     private lateinit var errorMessage: TextView
-    private lateinit var errorExternalBtn: Button
     private lateinit var errorCloseBtn: Button
 
     private var player: ExoPlayer? = null
@@ -200,7 +198,6 @@ class PlayerActivity : AppCompatActivity() {
         if (safeUrl == null) {
             Log.w(TAG, "Rejected invalid stream URL scheme")
             showError("Unsupported or invalid stream URL.")
-            errorExternalBtn.visibility = View.GONE
             return
         }
         validatedUrl = safeUrl
@@ -242,13 +239,11 @@ class PlayerActivity : AppCompatActivity() {
         btnAudio = findViewById(R.id.btnAudio)
         btnSpeed = findViewById(R.id.btnSpeed)
         btnAspect = findViewById(R.id.btnAspect)
-        btnExternalPlayer = findViewById(R.id.btnExternalPlayer)
         trackPicker = findViewById(R.id.playerTrackPicker)
         trackPickerTitle = findViewById(R.id.playerTrackPickerTitle)
         trackList = findViewById(R.id.playerTrackList)
         errorOverlay = findViewById(R.id.playerErrorOverlay)
         errorMessage = findViewById(R.id.playerErrorMessage)
-        errorExternalBtn = findViewById(R.id.playerErrorExternalBtn)
         errorCloseBtn = findViewById(R.id.playerErrorCloseBtn)
 
         playerRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -272,8 +267,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun setupButtons(safeUrl: String) {
         listOf(
             btnPlayPause, btnRewind, btnForward, btnSubtitles,
-            btnQuality, btnAudio, btnSpeed, btnAspect, btnExternalPlayer,
-            errorExternalBtn, errorCloseBtn
+            btnQuality, btnAudio, btnSpeed, btnAspect,
+            errorCloseBtn
         ).forEach { attachFocusAnimation(it) }
 
         seekBar.setOnFocusChangeListener { _, hasFocus ->
@@ -320,15 +315,6 @@ class PlayerActivity : AppCompatActivity() {
             applySurfaceAspectSize(force = true)
             updateStatusPill(player?.currentTracks)
             showOverlayTemporarily()
-        }
-        btnExternalPlayer.setOnClickListener {
-            maybeSaveContinueWatching(force = true)
-            ExternalMediaLauncher.openInExternalPlayer(this, safeUrl, mimeHint)
-            finish()
-        }
-        errorExternalBtn.setOnClickListener {
-            ExternalMediaLauncher.openInExternalPlayer(this, safeUrl, mimeHint)
-            finish()
         }
         errorCloseBtn.setOnClickListener { finish() }
 
@@ -1027,7 +1013,7 @@ class PlayerActivity : AppCompatActivity() {
         errorOverlay.visibility = View.VISIBLE
         overlay.visibility = View.GONE
         trackPicker.visibility = View.GONE
-        errorExternalBtn.requestFocus()
+        errorCloseBtn.requestFocus()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

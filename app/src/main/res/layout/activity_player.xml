@@ -317,22 +317,6 @@
                 android:textColor="@color/player_button_text"
                 android:textSize="12sp" />
 
-            <Button
-                android:id="@+id/btnExternalPlayer"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_player_button"
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:minWidth="68dp"
-                android:nextFocusUp="@+id/playerSeekBar"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="External"
-                android:textAllCaps="false"
-                android:textColor="@color/player_button_text"
-                android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
 
@@ -421,25 +405,15 @@
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/playerErrorExternalBtn"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_player_button"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:text="Open in External Player"
-                android:textAllCaps="false"
-                android:textColor="@color/player_button_text" />
-
-            <Button
                 android:id="@+id/playerErrorCloseBtn"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
                 android:background="@drawable/bg_player_button"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:text="Close"
+                android:focusable="true"
+                android:focusableInTouchMode="false"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:text="Return to Browser"
                 android:textAllCaps="false"
                 android:textColor="@color/player_button_text" />
         </LinearLayout>

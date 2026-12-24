@@ -2662,16 +2662,6 @@ class MainActivity : AppCompatActivity() {
                 openCurrentVideoInBuiltInPlayer(currentUrl, directMediaMime)
             }
         )
-        items.add(
-            TvSideDrawerController.DrawerItem.Action(
-                iconRes = R.drawable.ic_ref_play,
-                title = "Open Video Externally",
-                badge = if (directMediaMime != null) "Direct" else "Player",
-                badgeActive = directMediaMime != null
-            ) {
-                openCurrentVideoExternally(currentUrl, directMediaMime)
-            }
-        )
 
         val qualityMode = BrowserPreferences.getVideoQualityMode(this)
         items.add(
@@ -3773,17 +3763,6 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    private fun launchExternalOrToast(url: String, mime: String? = null) {
-        val launched = dev.veyra.tv.browser.media.ExternalMediaLauncher.openInExternalPlayer(
-            this,
-            url,
-            mime ?: dev.veyra.tv.browser.media.ExternalMediaLauncher.resolveMediaMimeType(url)
-        )
-        if (!launched) {
-            showHudToast(dev.veyra.tv.browser.media.ExternalMediaLauncher.NO_PLAYER_TOAST)
-        }
-    }
-
     private fun cycleVideoQualityMode(
         handle: TvSideDrawerController.RowHandle,
         withReloadAction: Boolean
@@ -3931,51 +3910,6 @@ class MainActivity : AppCompatActivity() {
                 startPositionMs = curMs,
                 durationMs = durMs
             )
-        }
-    }
-
-    private fun openCurrentVideoExternally(currentUrl: String, directMediaMime: String?) {
-        if (directMediaMime != null && currentUrl.isNotBlank()) {
-            launchExternalOrToast(currentUrl, directMediaMime)
-            return
-        }
-        val wv = controller.webView
-        if (wv == null) {
-            showHudToast(dev.veyra.tv.browser.media.ExternalMediaLauncher.NO_PLAYER_TOAST)
-            return
-        }
-        val probeJs = """
-            (function() {
-                var v = document.querySelector('video');
-                var src = '';
-                if (v) {
-                    src = v.currentSrc || v.src || '';
-                    if (!src) {
-                        var s = v.querySelector('source[src]');
-                        if (s) src = s.src || '';
-                    }
-                }
-                if (src && /^https?:\/\//i.test(src)) return src;
-                return '';
-            })();
-        """.trimIndent()
-        wv.evaluateJavascript(probeJs) { raw ->
-            val candidate = raw
-                ?.trim()
-                ?.removeSurrounding("\"")
-                ?.replace("\\/", "/")
-                ?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
-            if (candidate.isNullOrBlank()) {
-                val buffered = dev.veyra.tv.browser.media.ExternalMediaLauncher.getLatestDetectedStream()
-                if (!buffered.isNullOrBlank()) {
-                    showHudToast("Launching detected stream (cookies/headers may be needed)")
-                    launchExternalOrToast(buffered)
-                    return@evaluateJavascript
-                }
-                showHudToast("No direct external video URL found on this page")
-                return@evaluateJavascript
-            }
-            launchExternalOrToast(candidate)
         }
     }
 
