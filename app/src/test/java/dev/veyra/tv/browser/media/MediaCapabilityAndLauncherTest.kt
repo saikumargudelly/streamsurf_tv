@@ -170,7 +170,8 @@ class MediaCapabilityAndLauncherTest {
         ExternalMediaLauncher.recordDetectedStream("https://cdn.example.com/master.m3u8", "tab1")
         assertEquals("https://cdn.example.com/master.m3u8", ExternalMediaLauncher.getLatestDetectedStream("tab1"))
         ExternalMediaLauncher.recordDetectedStream("https://cdn.example.com/movie.mp4", "tab1")
-        assertEquals("https://cdn.example.com/movie.mp4", ExternalMediaLauncher.getLatestDetectedStream("tab1"))
+        // Master playlist remains highest priority over a plain progressive .mp4
+        assertEquals("https://cdn.example.com/master.m3u8", ExternalMediaLauncher.getLatestDetectedStream("tab1"))
         ExternalMediaLauncher.clearDetectedStreams("tab1")
         assertNull(ExternalMediaLauncher.getLatestDetectedStream("tab1"))
     }

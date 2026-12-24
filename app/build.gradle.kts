@@ -36,7 +36,7 @@ val hasReleaseSigning = releaseStoreFile?.exists() == true &&
 
 android {
     namespace = "dev.veyra.tv.browser"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "dev.veyra.tv.browser"
@@ -118,6 +118,11 @@ dependencies {
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+
+    // Lean Media3 playback stack (no media3-ui, no media3-session, no FFmpeg/AV1 bloat)
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.2")
+    implementation("androidx.media3:media3-exoplayer-dash:1.11.2")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
