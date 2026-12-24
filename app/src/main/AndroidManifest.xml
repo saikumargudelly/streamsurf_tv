@@ -93,6 +93,14 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.PlayerActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:hardwareAccelerated="true"
+            android:theme="@style/Theme.VeyraTV.Player"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -103,6 +103,22 @@ class MainActivity : AppCompatActivity() {
         val closedAtMs: Long
     )
     private val closedTabsRing = ArrayDeque<ClosedTabEntry>(3)
+    private val playerActivityLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val wv = controller.webView
+        wv?.resumeTimers()
+        wv?.onResume()
+        if (result.resultCode != RESULT_OK) return@registerForActivityResult
+        val finalPosMs = result.data?.getLongExtra(PlayerActivity.EXTRA_FINAL_POSITION_MS, -1L) ?: -1L
+        if (finalPosMs > 0L && wv != null) {
+            val sec = finalPosMs / 1000.0
+            wv.evaluateJavascript(
+                "(function(){var v=document.querySelector('video');if(!v)return;try{v.currentTime=$sec;v.dispatchEvent(new Event('timeupdate'));}catch(e){}})();",
+                null
+            )
+        }
+    }
     private val errorRetryTracker = dev.veyra.tv.browser.engine.WebErrorRetryTracker()
     private var pendingErrorRetryRunnable: Runnable? = null
     private var currentFailedUrl: String? = null
@@ -2609,6 +2625,16 @@ class MainActivity : AppCompatActivity() {
         items.add(
             TvSideDrawerController.DrawerItem.Action(
                 iconRes = R.drawable.ic_ref_play,
+                title = "Play in Built-in 4K Player",
+                badge = if (directMediaMime != null) "4K" else "Native",
+                badgeActive = true
+            ) {
+                openCurrentVideoInBuiltInPlayer(currentUrl, directMediaMime)
+            }
+        )
+        items.add(
+            TvSideDrawerController.DrawerItem.Action(
+                iconRes = R.drawable.ic_ref_play,
                 title = "Open Video Externally",
                 badge = if (directMediaMime != null) "Direct" else "Player",
                 badgeActive = directMediaMime != null
@@ -3746,6 +3772,96 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             showHudToast(message)
+        }
+    }
+
+    private fun launchBuiltInPlayer(
+        streamUrl: String,
+        pageUrl: String?,
+        mime: String? = null,
+        startPositionMs: Long = 0L,
+        durationMs: Long = 0L
+    ) {
+        val safeUrl = dev.veyra.tv.browser.media.MediaPlayerHelper.validateStreamUrl(streamUrl)
+        if (safeUrl == null) {
+            showHudToast("Unsupported stream URL for built-in player")
+            return
+        }
+        val title = controller.webView?.title?.takeIf { it.isNotBlank() }
+        val ua = controller.webView?.settings?.userAgentString
+        val audioFallback = dev.veyra.tv.browser.media.ExternalMediaLauncher.findAudioFallbackUrl(safeUrl)
+        val intent = PlayerActivity.createIntent(
+            context = this,
+            streamUrl = safeUrl,
+            title = title,
+            referer = pageUrl?.takeIf { it.startsWith("http", ignoreCase = true) },
+            userAgent = ua,
+            mimeType = mime ?: dev.veyra.tv.browser.media.MediaPlayerHelper.resolveMimeTypeHint(safeUrl),
+            audioFallbackUrl = audioFallback,
+            startPositionMs = startPositionMs,
+            durationMs = durationMs
+        )
+        // Pause WebView during native 4K playback to cut GPU/compositor memory pressure without losing state
+        controller.webView?.onPause()
+        playerActivityLauncher.launch(intent)
+    }
+
+    private fun openCurrentVideoInBuiltInPlayer(currentUrl: String, directMediaMime: String?) {
+        if (directMediaMime != null && currentUrl.isNotBlank()) {
+            launchBuiltInPlayer(currentUrl, currentUrl, directMediaMime)
+            return
+        }
+        val wv = controller.webView
+        if (wv == null) {
+            showHudToast("No direct stream URL detected (MSE/extensionless streams need external player)")
+            return
+        }
+        val probeJs = """
+            (function() {
+                var v = document.querySelector('video');
+                var src = '';
+                var cur = 0;
+                var dur = 0;
+                if (v) {
+                    src = v.currentSrc || v.src || '';
+                    if (!src) {
+                        var s = v.querySelector('source[src]');
+                        if (s) src = s.src || '';
+                    }
+                    cur = isFinite(v.currentTime) ? Math.floor(v.currentTime * 1000) : 0;
+                    dur = isFinite(v.duration) ? Math.floor(v.duration * 1000) : 0;
+                }
+                if (!src || !/^https?:\/\//i.test(src)) src = '';
+                return JSON.stringify({ src: src, cur: cur, dur: dur });
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(probeJs) { raw ->
+            var candidate = ""
+            var curMs = 0L
+            var durMs = 0L
+            try {
+                val unquoted = org.json.JSONTokener(raw ?: "{}").nextValue()
+                val obj = when (unquoted) {
+                    is org.json.JSONObject -> unquoted
+                    is String -> org.json.JSONObject(unquoted)
+                    else -> org.json.JSONObject()
+                }
+                candidate = obj.optString("src", "")
+                curMs = obj.optLong("cur", 0L)
+                durMs = obj.optLong("dur", 0L)
+            } catch (_: Throwable) {
+                // fallback to buffered candidates below
+            }
+            if (candidate.isBlank()) {
+                val buffered = dev.veyra.tv.browser.media.ExternalMediaLauncher.getLatestDetectedStream()
+                if (!buffered.isNullOrBlank()) {
+                    launchBuiltInPlayer(buffered, currentUrl, startPositionMs = curMs, durationMs = durMs)
+                    return@evaluateJavascript
+                }
+                showHudToast("No direct stream URL detected (MSE/extensionless manifests aren't direct URLs)")
+                return@evaluateJavascript
+            }
+            launchBuiltInPlayer(candidate, currentUrl, startPositionMs = curMs, durationMs = durMs)
         }
     }
 

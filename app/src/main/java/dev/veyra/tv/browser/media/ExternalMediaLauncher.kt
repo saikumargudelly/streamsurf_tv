@@ -49,10 +49,53 @@ object ExternalMediaLauncher {
         }
     }
 
-    fun getLatestDetectedStream(tabKey: String = "default"): String? {
-        val deque = detectedStreams[tabKey] ?: return null
-        return synchronized(deque) { deque.lastOrNull() }
+    fun getStreamCandidates(tabKey: String = "default"): List<String> {
+        val deque = detectedStreams[tabKey] ?: return emptyList()
+        return synchronized(deque) {
+            deque.descendingIterator().asSequence().toList()
+        }.sortedByDescending { streamPriorityScore(it) }
     }
+
+    /**
+     * Ranks detected stream URLs so master/multivariant playlists are strongly preferred
+     * over video-only, audio-only, subtitle, or chunklist sub-playlists.
+     */
+    private fun streamPriorityScore(url: String): Int {
+        val name = url.substringBefore('#').substringBefore('?').substringAfterLast('/').lowercase()
+        val isSubOrAudio = name.contains("audio") || name.contains("subtitle") ||
+            name.contains("caption") || name.startsWith("sub_") || name.startsWith("subs_")
+        if (isSubOrAudio) return 0
+        val isVariant = name.startsWith("video_") || name.contains("chunklist") ||
+            name.contains("_720p") || name.contains("_1080p") || name.contains("_1440p") ||
+            name.contains("_1600p") || name.contains("_2160p") || name.contains("_4k") ||
+            name.contains("-720p") || name.contains("-1080p") || name.contains("-1440p") ||
+            name.contains("-1600p") || name.contains("-2160p") || name.contains("-4k")
+        if (isVariant) return 2
+        val isMaster = name.contains("master") || name.contains("index") ||
+            name.contains("playlist") || name.contains("manifest")
+        if (isMaster) return 5
+        return 3
+    }
+
+    /**
+     * Finds a matching `audio_*` `.m3u8` from the same directory prefix as [videoUrl], if present.
+     */
+    fun findAudioFallbackUrl(videoUrl: String, tabKey: String = "default"): String? {
+        val prefix = MediaPlayerHelper.directoryPrefix(videoUrl) ?: return null
+        val deque = detectedStreams[tabKey] ?: return null
+        return synchronized(deque) {
+            deque.descendingIterator().asSequence().firstOrNull { candidate ->
+                if (candidate == videoUrl) return@firstOrNull false
+                val cPrefix = MediaPlayerHelper.directoryPrefix(candidate) ?: return@firstOrNull false
+                if (cPrefix != prefix) return@firstOrNull false
+                val name = candidate.substringBefore('#').substringBefore('?').substringAfterLast('/').lowercase()
+                name.contains("audio") && name.endsWith(".m3u8")
+            }
+        }
+    }
+
+    fun getLatestDetectedStream(tabKey: String = "default"): String? =
+        getStreamCandidates(tabKey).firstOrNull()
 
     /**
      * Maps a direct media URL path extension to its canonical MIME type, or null if not a direct
