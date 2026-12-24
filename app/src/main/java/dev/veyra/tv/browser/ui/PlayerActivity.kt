@@ -16,9 +16,11 @@ import android.view.Surface
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.webkit.CookieManager
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
@@ -122,7 +124,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var surfaceView: SurfaceView
     private lateinit var subtitleText: TextView
     private lateinit var bufferingView: ProgressBar
-    private lateinit var statusPill: TextView
+    private lateinit var topScrim: LinearLayout
+    private lateinit var metaChips: LinearLayout
     private lateinit var overlay: LinearLayout
     private lateinit var titleView: TextView
     private lateinit var stateLabel: TextView
@@ -130,20 +133,27 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var seekBar: SeekBar
     private lateinit var timeLabel: TextView
     private lateinit var remainingLabel: TextView
-    private lateinit var btnPlayPause: Button
-    private lateinit var btnRewind: Button
-    private lateinit var btnForward: Button
-    private lateinit var btnSubtitles: Button
-    private lateinit var btnQuality: Button
-    private lateinit var btnAudio: Button
-    private lateinit var btnSpeed: Button
-    private lateinit var btnAspect: Button
+    private lateinit var btnPlayPause: ImageButton
+    private lateinit var btnRewind: ImageButton
+    private lateinit var btnForward: ImageButton
+    private lateinit var btnSubtitles: ImageButton
+    private lateinit var btnQuality: ImageButton
+    private lateinit var btnAudio: ImageButton
+    private lateinit var btnSpeed: ImageButton
+    private lateinit var btnAspect: ImageButton
+    private lateinit var labelSubtitles: TextView
+    private lateinit var labelQuality: TextView
+    private lateinit var labelAudio: TextView
+    private lateinit var labelSpeed: TextView
+    private lateinit var labelAspect: TextView
     private lateinit var trackPicker: LinearLayout
     private lateinit var trackPickerTitle: TextView
     private lateinit var trackList: LinearLayout
     private lateinit var errorOverlay: LinearLayout
     private lateinit var errorMessage: TextView
+    private lateinit var errorRetryBtn: Button
     private lateinit var errorCloseBtn: Button
+    private val focusInterpolator = DecelerateInterpolator(1.6f)
 
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
@@ -171,7 +181,7 @@ class PlayerActivity : AppCompatActivity() {
     private val hideOverlayRunnable = Runnable {
         if (errorOverlay.visibility != View.VISIBLE && trackPicker.visibility != View.VISIBLE) {
             overlay.visibility = View.GONE
-            statusPill.visibility = View.GONE
+            topScrim.visibility = View.GONE
         }
     }
     private val progressUpdateRunnable = object : Runnable {
@@ -223,7 +233,8 @@ class PlayerActivity : AppCompatActivity() {
         surfaceView = findViewById(R.id.playerSurfaceView)
         subtitleText = findViewById(R.id.playerSubtitleText)
         bufferingView = findViewById(R.id.playerBuffering)
-        statusPill = findViewById(R.id.playerStatusPill)
+        topScrim = findViewById(R.id.playerTopScrim)
+        metaChips = findViewById(R.id.playerMetaChips)
         overlay = findViewById(R.id.playerOverlay)
         titleView = findViewById(R.id.playerTitle)
         stateLabel = findViewById(R.id.playerStateLabel)
@@ -239,11 +250,17 @@ class PlayerActivity : AppCompatActivity() {
         btnAudio = findViewById(R.id.btnAudio)
         btnSpeed = findViewById(R.id.btnSpeed)
         btnAspect = findViewById(R.id.btnAspect)
+        labelSubtitles = findViewById(R.id.labelSubtitles)
+        labelQuality = findViewById(R.id.labelQuality)
+        labelAudio = findViewById(R.id.labelAudio)
+        labelSpeed = findViewById(R.id.labelSpeed)
+        labelAspect = findViewById(R.id.labelAspect)
         trackPicker = findViewById(R.id.playerTrackPicker)
         trackPickerTitle = findViewById(R.id.playerTrackPickerTitle)
         trackList = findViewById(R.id.playerTrackList)
         errorOverlay = findViewById(R.id.playerErrorOverlay)
         errorMessage = findViewById(R.id.playerErrorMessage)
+        errorRetryBtn = findViewById(R.id.playerErrorRetryBtn)
         errorCloseBtn = findViewById(R.id.playerErrorCloseBtn)
 
         playerRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -251,25 +268,34 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun attachFocusAnimation(view: View) {
+    private fun attachFocusAnimation(view: View, focusScale: Float = 1.08f, label: TextView? = null) {
         view.setOnFocusChangeListener { v, hasFocus ->
-            val targetScale = if (hasFocus) 1.08f else 1.0f
-            val targetElevation = if (hasFocus) 8f else 0f
             v.animate()
-                .scaleX(targetScale)
-                .scaleY(targetScale)
-                .translationZ(targetElevation)
-                .setDuration(100L)
+                .scaleX(if (hasFocus) focusScale else 1.0f)
+                .scaleY(if (hasFocus) focusScale else 1.0f)
+                .translationZ(if (hasFocus) 8f else 0f)
+                .setDuration(120L)
+                .setInterpolator(focusInterpolator)
                 .start()
+            label?.animate()
+                ?.alpha(if (hasFocus) 1.0f else 0.45f)
+                ?.setDuration(120L)
+                ?.start()
         }
     }
 
     private fun setupButtons(safeUrl: String) {
-        listOf(
-            btnPlayPause, btnRewind, btnForward, btnSubtitles,
-            btnQuality, btnAudio, btnSpeed, btnAspect,
-            errorCloseBtn
-        ).forEach { attachFocusAnimation(it) }
+        listOf(btnPlayPause, btnRewind, btnForward).forEach {
+            attachFocusAnimation(it, focusScale = 1.12f)
+        }
+        attachFocusAnimation(btnSubtitles, focusScale = 1.08f, label = labelSubtitles)
+        attachFocusAnimation(btnQuality, focusScale = 1.08f, label = labelQuality)
+        attachFocusAnimation(btnAudio, focusScale = 1.08f, label = labelAudio)
+        attachFocusAnimation(btnSpeed, focusScale = 1.08f, label = labelSpeed)
+        attachFocusAnimation(btnAspect, focusScale = 1.08f, label = labelAspect)
+        listOf(errorRetryBtn, errorCloseBtn).forEach {
+            attachFocusAnimation(it, focusScale = 1.06f)
+        }
 
         seekBar.setOnFocusChangeListener { _, hasFocus ->
             seekBarRow.isSelected = hasFocus
@@ -306,14 +332,26 @@ class PlayerActivity : AppCompatActivity() {
         }
         btnAspect.setOnClickListener {
             aspectMode = aspectMode.next()
-            btnAspect.text = aspectMode.label
-            player?.videoScalingMode = if (aspectMode == MediaPlayerHelper.AspectMode.ZOOM) {
+            val isZoom = aspectMode == MediaPlayerHelper.AspectMode.ZOOM
+            labelAspect.text = aspectMode.label
+            btnAspect.setImageResource(if (isZoom) R.drawable.ic_player_zoom else R.drawable.ic_player_fit)
+            btnAspect.isSelected = isZoom
+            player?.videoScalingMode = if (isZoom) {
                 C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
             } else {
                 C.VIDEO_SCALING_MODE_SCALE_TO_FIT
             }
             applySurfaceAspectSize(force = true)
             updateStatusPill(player?.currentTracks)
+            showOverlayTemporarily()
+        }
+        errorRetryBtn.setOnClickListener {
+            errorOverlay.visibility = View.GONE
+            player?.let {
+                isPrepared = true
+                it.prepare()
+                it.play()
+            }
             showOverlayTemporarily()
         }
         errorCloseBtn.setOnClickListener { finish() }
@@ -617,7 +655,7 @@ class PlayerActivity : AppCompatActivity() {
                 Player.STATE_READY -> if (playing) "PLAYING" else "PAUSED"
                 else -> "IDLE"
             }
-            btnPlayPause.text = if (playing) "Pause" else "Play"
+            btnPlayPause.setImageResource(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play)
             if (playbackState == Player.STATE_READY) {
                 updateStatusPill(player?.currentTracks)
                 handler.removeCallbacks(progressUpdateRunnable)
@@ -628,7 +666,7 @@ class PlayerActivity : AppCompatActivity() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             stateLabel.text = if (isPlaying) "PLAYING" else "PAUSED"
-            btnPlayPause.text = if (isPlaying) "Pause" else "Play"
+            btnPlayPause.setImageResource(if (isPlaying) R.drawable.ic_player_pause else R.drawable.ic_player_play)
             if (isPlaying) {
                 handler.removeCallbacks(progressUpdateRunnable)
                 handler.post(progressUpdateRunnable)
@@ -776,16 +814,38 @@ class PlayerActivity : AppCompatActivity() {
         val w = if (currentVideoWidth > 0) currentVideoWidth else (vFormat?.width ?: 0)
         val h = if (currentVideoHeight > 0) currentVideoHeight else (vFormat?.height ?: 0)
         val aspect = MediaPlayerHelper.formatAspectLabel(w, h, currentPixelRatio)
-        val parts = ArrayList<String>(6)
-        if (w > 0 && h > 0) parts.add("${w}x${h}")
-        if (aspect.isNotEmpty()) parts.add(aspect)
-        parts.add(aspectMode.label.uppercase())
+        val chips = ArrayList<String>(6)
+        if (w > 0 && h > 0) chips.add("${w}×${h}")
+        if (aspect.isNotEmpty()) chips.add(aspect)
+        chips.add(aspectMode.label.uppercase())
         val vCodec = MediaPlayerHelper.formatVideoCodecLabel(vFormat?.sampleMimeType, vFormat?.codecs)
-        if (vCodec.isNotEmpty()) parts.add(vCodec)
+        if (vCodec.isNotEmpty()) chips.add(vCodec)
         val aCodec = MediaPlayerHelper.formatAudioCodecLabel(aFormat?.sampleMimeType, aFormat?.channelCount ?: 0)
-        if (aCodec.isNotEmpty()) parts.add(aCodec)
-        parts.add(MediaPlayerHelper.formatDynamicRangeLabel(isHdr, isDv))
-        statusPill.text = parts.joinToString(" · ")
+        if (aCodec.isNotEmpty()) chips.add(aCodec)
+        chips.add(MediaPlayerHelper.formatDynamicRangeLabel(isHdr, isDv))
+
+        metaChips.removeAllViews()
+        val density = resources.displayMetrics.density
+        val padH = (8 * density).toInt()
+        val padV = (3 * density).toInt()
+        val marginEnd = (6 * density).toInt()
+        for (chipText in chips) {
+            val tv = TextView(this).apply {
+                text = chipText
+                textSize = 11f
+                setTextColor(0xFFD6D8FF.toInt())
+                background = ContextCompat.getDrawable(this@PlayerActivity, R.drawable.bg_player_meta_chip)
+                setPadding(padH, padV, padH, padV)
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { this.marginEnd = marginEnd }
+            metaChips.addView(tv, lp)
+        }
+        val resLabel = MediaPlayerHelper.formatResolutionLabel(w, h)
+        val hasVideoOverride = player?.trackSelectionParameters?.overrides?.keys?.any { it.type == C.TRACK_TYPE_VIDEO } == true
+        labelQuality.text = if (hasVideoOverride && resLabel.isNotEmpty()) resLabel else "Auto"
     }
 
     private fun openPicker(mode: PickerMode) {
@@ -819,22 +879,28 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun addPickerRow(label: String, selected: Boolean, onClick: () -> Unit) {
         val btn = Button(this).apply {
-            text = if (selected) "✓  $label" else "    $label"
+            text = label
             isAllCaps = false
             textSize = 13f
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            setPadding(22, 12, 22, 12)
+            setPadding(24, 14, 24, 14)
             background = ContextCompat.getDrawable(this@PlayerActivity, R.drawable.bg_player_picker_row)
             setTextColor(ContextCompat.getColorStateList(this@PlayerActivity, R.color.player_button_text))
             isSelected = selected
             isFocusable = true
             isFocusableInTouchMode = false
+            if (selected) {
+                val check = ContextCompat.getDrawable(this@PlayerActivity, R.drawable.ic_player_check)?.mutate()
+                check?.setTintList(ContextCompat.getColorStateList(this@PlayerActivity, R.color.player_icon_tint))
+                setCompoundDrawablesWithIntrinsicBounds(null, null, check, null)
+                compoundDrawablePadding = 12
+            }
             setOnClickListener {
                 onClick()
                 closePicker()
             }
         }
-        attachFocusAnimation(btn)
+        attachFocusAnimation(btn, focusScale = 1.03f)
         trackList.addView(
             btn,
             LinearLayout.LayoutParams(
@@ -857,7 +923,8 @@ class PlayerActivity : AppCompatActivity() {
                     addPickerRow(MediaPlayerHelper.formatSpeedLabel(speed), selected) {
                         currentSpeed = speed
                         p.setPlaybackSpeed(speed)
-                        btnSpeed.text = MediaPlayerHelper.formatSpeedLabel(speed)
+                        labelSpeed.text = MediaPlayerHelper.formatSpeedLabel(speed)
+                        btnSpeed.isSelected = kotlin.math.abs(speed - 1.0f) >= 0.01f
                         updateMediaSessionState()
                     }
                 }
@@ -870,6 +937,7 @@ class PlayerActivity : AppCompatActivity() {
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                         .build()
                     subtitleText.visibility = View.GONE
+                    btnSubtitles.isSelected = false
                 }
                 for (group in tracks.groups) {
                     if (group.type != C.TRACK_TYPE_TEXT) continue
@@ -883,6 +951,7 @@ class PlayerActivity : AppCompatActivity() {
                                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
                                 .build()
+                            btnSubtitles.isSelected = true
                         }
                     }
                 }
@@ -997,7 +1066,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun showOverlayTemporarily() {
         val wasHidden = overlay.visibility != View.VISIBLE
         overlay.visibility = View.VISIBLE
-        statusPill.visibility = View.VISIBLE
+        topScrim.visibility = View.VISIBLE
         updateProgressUi()
         if (wasHidden && currentFocus == null) {
             btnPlayPause.requestFocus()
@@ -1012,8 +1081,9 @@ class PlayerActivity : AppCompatActivity() {
         errorMessage.text = msg
         errorOverlay.visibility = View.VISIBLE
         overlay.visibility = View.GONE
+        topScrim.visibility = View.GONE
         trackPicker.visibility = View.GONE
-        errorCloseBtn.requestFocus()
+        errorRetryBtn.requestFocus()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1027,7 +1097,7 @@ class PlayerActivity : AppCompatActivity() {
                         }
                         overlay.visibility == View.VISIBLE && errorOverlay.visibility != View.VISIBLE -> {
                             overlay.visibility = View.GONE
-                            statusPill.visibility = View.GONE
+                            topScrim.visibility = View.GONE
                             return true
                         }
                     }

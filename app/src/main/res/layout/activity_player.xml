@@ -6,14 +6,14 @@
     android:background="@android:color/black"
     android:keepScreenOn="true">
 
-    <!-- Raw SurfaceView centered on black root for exact FIT/ZOOM/STRETCH aspect ratio -->
+    <!-- Raw SurfaceView centered on black root for exact FIT/ZOOM aspect ratio -->
     <SurfaceView
         android:id="@+id/playerSurfaceView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_gravity="center" />
 
-    <!-- Lightweight native subtitle renderer in full-screen root so letterbox bars hold cues cleanly -->
+    <!-- Native subtitle renderer in full-screen root so letterbox bars hold cues cleanly -->
     <TextView
         android:id="@+id/playerSubtitleText"
         android:layout_width="wrap_content"
@@ -22,17 +22,17 @@
         android:layout_marginStart="64dp"
         android:layout_marginEnd="64dp"
         android:layout_marginBottom="48dp"
-        android:background="#A6000000"
+        android:background="#A607080F"
         android:gravity="center"
-        android:paddingStart="14dp"
+        android:paddingStart="16dp"
         android:paddingTop="6dp"
-        android:paddingEnd="14dp"
+        android:paddingEnd="16dp"
         android:paddingBottom="6dp"
         android:shadowColor="#FF000000"
         android:shadowDx="0"
         android:shadowDy="2"
         android:shadowRadius="4"
-        android:textColor="#FFFFFF"
+        android:textColor="#F5F6FA"
         android:textSize="20sp"
         android:visibility="gone" />
 
@@ -44,82 +44,93 @@
         android:layout_height="48dp"
         android:layout_gravity="center"
         android:indeterminate="true"
+        android:indeterminateTint="#8F94FF"
         android:visibility="gone" />
 
-    <!-- Lightweight status pill (WxH · Aspect · Mode · Codec · Audio · HDR/SDR) -->
-    <TextView
-        android:id="@+id/playerStatusPill"
-        android:layout_width="wrap_content"
+    <!-- Top Cinema Header (frameless vertical scrim) -->
+    <LinearLayout
+        android:id="@+id/playerTopScrim"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_marginTop="27dp"
-        android:layout_marginEnd="48dp"
-        android:background="#CC111318"
-        android:paddingStart="12dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="6dp"
-        android:text="SDR"
-        android:textColor="#F2F4F8"
-        android:textSize="13sp"
-        android:visibility="gone" />
+        android:layout_gravity="top"
+        android:background="@drawable/scrim_player_top"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="48dp"
+        android:paddingTop="28dp"
+        android:paddingEnd="48dp"
+        android:paddingBottom="44dp"
+        android:visibility="gone">
 
-    <!-- Bottom D-pad control overlay (auto-hides after 6s idle) -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/playerTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#F2F4FF"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/playerMetaChips"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/playerStateLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:background="@drawable/bg_player_meta_chip"
+            android:paddingStart="10dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp"
+            android:text="PLAYING"
+            android:textColor="#D6D8FF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Bottom Cinema Control Deck (frameless vertical scrim, auto-hides after 7s idle) -->
     <LinearLayout
         android:id="@+id/playerOverlay"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="#E00B0D12"
+        android:background="@drawable/scrim_player_bottom"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:orientation="vertical"
         android:paddingStart="48dp"
-        android:paddingTop="14dp"
+        android:paddingTop="56dp"
         android:paddingEnd="48dp"
-        android:paddingBottom="24dp"
+        android:paddingBottom="28dp"
         android:visibility="gone">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/playerTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="#FFFFFF"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/playerStateLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:text="PLAYING"
-                android:textColor="#8AB4F8"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Highlightable timeline row with focusable SeekBar -->
+        <!-- Row 1: Full-width timeline -->
         <LinearLayout
             android:id="@+id/playerSeekBarRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_player_picker_row"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:orientation="vertical"
-            android:paddingStart="10dp"
-            android:paddingTop="4dp"
-            android:paddingEnd="10dp"
-            android:paddingBottom="4dp">
+            android:paddingStart="4dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="4dp"
+            android:paddingBottom="6dp">
 
             <SeekBar
                 android:id="@+id/playerSeekBar"
@@ -128,28 +139,34 @@
                 android:focusable="true"
                 android:focusableInTouchMode="false"
                 android:max="1000"
+                android:maxHeight="6dp"
+                android:minHeight="6dp"
                 android:nextFocusDown="@+id/btnPlayPause"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
                 android:progress="0"
-                android:progressBackgroundTint="#40FFFFFF"
-                android:progressTint="#8AB4F8"
+                android:progressDrawable="@drawable/player_seekbar_progress"
                 android:secondaryProgress="0"
-                android:secondaryProgressTint="#80FFFFFF"
-                android:thumbTint="#FFFFFF" />
+                android:splitTrack="false"
+                android:thumb="@drawable/player_seekbar_thumb" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp">
 
             <TextView
                 android:id="@+id/playerTimeLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
                 android:text="00:00 / 00:00"
-                android:textColor="#E2E6EE"
+                android:textColor="#F2F4FF"
                 android:textSize="13sp" />
 
             <View
@@ -161,185 +178,284 @@
                 android:id="@+id/playerRemainingLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
                 android:text="-00:00"
-                android:textColor="#A7B0C0"
+                android:textColor="#9AA2C2"
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Clean D-pad-focusable transport & tool buttons -->
+        <!-- Row 2: 3-zone control strip -->
         <LinearLayout
             android:id="@+id/playerControlsRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:clipChildren="false"
             android:clipToPadding="false"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <Button
-                android:id="@+id/btnPlayPause"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:background="@drawable/bg_player_button"
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:minWidth="76dp"
-                android:nextFocusUp="@+id/playerSeekBar"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="Pause"
-                android:textAllCaps="false"
-                android:textColor="@color/player_button_text"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <Button
+            <!-- Left transport group -->
+            <ImageButton
                 android:id="@+id/btnRewind"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_player_button"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_player_icon_btn"
+                android:contentDescription="Rewind 10 seconds"
                 android:focusable="true"
                 android:focusableInTouchMode="false"
-                android:minWidth="56dp"
+                android:nextFocusRight="@+id/btnPlayPause"
                 android:nextFocusUp="@+id/playerSeekBar"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="-10s"
-                android:textAllCaps="false"
-                android:textColor="@color/player_button_text"
-                android:textSize="12sp" />
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_player_replay_10"
+                android:tint="@color/player_icon_tint" />
 
-            <Button
-                android:id="@+id/btnForward"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_player_button"
+            <ImageButton
+                android:id="@+id/btnPlayPause"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/bg_player_hero_btn"
+                android:contentDescription="Play or Pause"
                 android:focusable="true"
                 android:focusableInTouchMode="false"
-                android:minWidth="56dp"
+                android:nextFocusLeft="@+id/btnRewind"
+                android:nextFocusRight="@+id/btnForward"
                 android:nextFocusUp="@+id/playerSeekBar"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="+10s"
-                android:textAllCaps="false"
-                android:textColor="@color/player_button_text"
-                android:textSize="12sp" />
+                android:padding="15dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_player_pause"
+                android:tint="@color/player_icon_tint" />
+
+            <ImageButton
+                android:id="@+id/btnForward"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/bg_player_icon_btn"
+                android:contentDescription="Forward 10 seconds"
+                android:focusable="true"
+                android:focusableInTouchMode="false"
+                android:nextFocusLeft="@+id/btnPlayPause"
+                android:nextFocusRight="@+id/btnSubtitles"
+                android:nextFocusUp="@+id/playerSeekBar"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_player_forward_10"
+                android:tint="@color/player_icon_tint" />
 
             <View
                 android:layout_width="0dp"
                 android:layout_height="0dp"
                 android:layout_weight="1" />
 
-            <Button
-                android:id="@+id/btnSubtitles"
+            <!-- Right utility group (borderless icons + quiet micro-labels) -->
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:background="@drawable/bg_player_button"
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:minWidth="48dp"
-                android:nextFocusUp="@+id/playerSeekBar"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="CC"
-                android:textAllCaps="false"
-                android:textColor="@color/player_button_text"
-                android:textSize="12sp" />
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
 
-            <Button
-                android:id="@+id/btnQuality"
+                <ImageButton
+                    android:id="@+id/btnSubtitles"
+                    android:layout_width="46dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_player_icon_btn"
+                    android:contentDescription="Subtitles"
+                    android:focusable="true"
+                    android:focusableInTouchMode="false"
+                    android:nextFocusLeft="@+id/btnForward"
+                    android:nextFocusRight="@+id/btnQuality"
+                    android:nextFocusUp="@+id/playerSeekBar"
+                    android:padding="9dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_player_cc"
+                    android:tint="@color/player_icon_tint" />
+
+                <TextView
+                    android:id="@+id/labelSubtitles"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:alpha="0.45"
+                    android:text="CC"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_player_button"
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:minWidth="64dp"
-                android:nextFocusUp="@+id/playerSeekBar"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="Quality"
-                android:textAllCaps="false"
-                android:textColor="@color/player_button_text"
-                android:textSize="12sp" />
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
 
-            <Button
-                android:id="@+id/btnAudio"
+                <ImageButton
+                    android:id="@+id/btnQuality"
+                    android:layout_width="46dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_player_icon_btn"
+                    android:contentDescription="Quality"
+                    android:focusable="true"
+                    android:focusableInTouchMode="false"
+                    android:nextFocusLeft="@+id/btnSubtitles"
+                    android:nextFocusRight="@+id/btnAudio"
+                    android:nextFocusUp="@+id/playerSeekBar"
+                    android:padding="9dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_player_quality"
+                    android:tint="@color/player_icon_tint" />
+
+                <TextView
+                    android:id="@+id/labelQuality"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:alpha="0.45"
+                    android:text="Auto"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_player_button"
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:minWidth="56dp"
-                android:nextFocusUp="@+id/playerSeekBar"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="Audio"
-                android:textAllCaps="false"
-                android:textColor="@color/player_button_text"
-                android:textSize="12sp" />
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
 
-            <Button
-                android:id="@+id/btnSpeed"
+                <ImageButton
+                    android:id="@+id/btnAudio"
+                    android:layout_width="46dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_player_icon_btn"
+                    android:contentDescription="Audio"
+                    android:focusable="true"
+                    android:focusableInTouchMode="false"
+                    android:nextFocusLeft="@+id/btnQuality"
+                    android:nextFocusRight="@+id/btnSpeed"
+                    android:nextFocusUp="@+id/playerSeekBar"
+                    android:padding="9dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_player_audio"
+                    android:tint="@color/player_icon_tint" />
+
+                <TextView
+                    android:id="@+id/labelAudio"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:alpha="0.45"
+                    android:text="Audio"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_player_button"
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:minWidth="54dp"
-                android:nextFocusUp="@+id/playerSeekBar"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="1.0×"
-                android:textAllCaps="false"
-                android:textColor="@color/player_button_text"
-                android:textSize="12sp" />
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
 
-            <Button
-                android:id="@+id/btnAspect"
+                <ImageButton
+                    android:id="@+id/btnSpeed"
+                    android:layout_width="46dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_player_icon_btn"
+                    android:contentDescription="Playback Speed"
+                    android:focusable="true"
+                    android:focusableInTouchMode="false"
+                    android:nextFocusLeft="@+id/btnAudio"
+                    android:nextFocusRight="@+id/btnAspect"
+                    android:nextFocusUp="@+id/playerSeekBar"
+                    android:padding="9dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_player_speed"
+                    android:tint="@color/player_icon_tint" />
+
+                <TextView
+                    android:id="@+id/labelSpeed"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:alpha="0.45"
+                    android:fontFeatureSettings="tnum"
+                    android:text="1.0×"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_player_button"
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:minWidth="52dp"
-                android:nextFocusUp="@+id/playerSeekBar"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="Fit"
-                android:textAllCaps="false"
-                android:textColor="@color/player_button_text"
-                android:textSize="12sp" />
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
 
+                <ImageButton
+                    android:id="@+id/btnAspect"
+                    android:layout_width="46dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_player_icon_btn"
+                    android:contentDescription="Aspect Ratio"
+                    android:focusable="true"
+                    android:focusableInTouchMode="false"
+                    android:nextFocusLeft="@+id/btnSpeed"
+                    android:nextFocusUp="@+id/playerSeekBar"
+                    android:padding="9dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_player_fit"
+                    android:tint="@color/player_icon_tint" />
+
+                <TextView
+                    android:id="@+id/labelAspect"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:alpha="0.45"
+                    android:text="Fit"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Lightweight selectable Track / Subtitle / Speed picker panel -->
+    <!-- Floating dark Track / Subtitle / Speed picker panel anchored bottom-right -->
     <LinearLayout
         android:id="@+id/playerTrackPicker"
-        android:layout_width="460dp"
+        android:layout_width="360dp"
         android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:background="#F2141720"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="48dp"
+        android:layout_marginBottom="118dp"
+        android:background="@drawable/bg_player_picker_panel"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:orientation="vertical"
-        android:padding="20dp"
+        android:padding="18dp"
         android:visibility="gone">
 
         <TextView
             android:id="@+id/playerTrackPickerTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:text="Tracks"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textColor="#F2F4FF"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <ScrollView
@@ -348,7 +464,7 @@
             android:layout_marginTop="10dp"
             android:clipChildren="false"
             android:clipToPadding="false"
-            android:maxHeight="360dp">
+            android:maxHeight="300dp">
 
             <LinearLayout
                 android:id="@+id/playerTrackList"
@@ -357,35 +473,37 @@
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:orientation="vertical"
-                android:padding="4dp" />
+                android:padding="2dp" />
         </ScrollView>
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="8dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:text="OK Select  •  Back Close"
-            android:textColor="#8E98AB"
-            android:textSize="12sp" />
+            android:textColor="#8A92B2"
+            android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- Error overlay with External Player fallback -->
+    <!-- StreamSurf Error Overlay -->
     <LinearLayout
         android:id="@+id/playerErrorOverlay"
-        android:layout_width="480dp"
+        android:layout_width="460dp"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:background="#E6181A22"
+        android:background="@drawable/bg_player_picker_panel"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:padding="24dp"
+        android:padding="28dp"
         android:visibility="gone">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Playback Error"
-            android:textColor="#FFFFFF"
+            android:textColor="#F2F4FF"
             android:textSize="18sp"
             android:textStyle="bold" />
 
@@ -395,27 +513,46 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:gravity="center"
-            android:textColor="#C9D0DC"
+            android:textColor="#B8C0DC"
             android:textSize="14sp" />
 
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="22dp"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/playerErrorRetryBtn"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_player_icon_btn"
+                android:focusable="true"
+                android:focusableInTouchMode="false"
+                android:minWidth="96dp"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:text="Retry"
+                android:textAllCaps="false"
+                android:textColor="@color/player_button_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <Button
                 android:id="@+id/playerErrorCloseBtn"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_player_button"
+                android:layout_height="40dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/bg_player_picker_row"
                 android:focusable="true"
                 android:focusableInTouchMode="false"
                 android:paddingStart="20dp"
                 android:paddingEnd="20dp"
                 android:text="Return to Browser"
                 android:textAllCaps="false"
-                android:textColor="@color/player_button_text" />
+                android:textColor="@color/player_button_text"
+                android:textSize="13sp" />
         </LinearLayout>
     </LinearLayout>
 
