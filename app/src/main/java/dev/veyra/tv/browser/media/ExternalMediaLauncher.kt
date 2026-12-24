@@ -16,11 +16,71 @@ object ExternalMediaLauncher {
 
     const val NO_PLAYER_TOAST = "No external player installed (install Just Player or VLC)"
     private const val MAX_DETECTED_STREAMS_PER_TAB = 12
+    private const val MAX_DETECTED_SUBTITLES_PER_TAB = 8
     private const val MAX_TRACKED_TABS = 16
     private val detectedStreams = java.util.concurrent.ConcurrentHashMap<String, java.util.ArrayDeque<String>>()
+    private val detectedSubtitles = java.util.concurrent.ConcurrentHashMap<String, java.util.ArrayDeque<String>>()
 
     fun clearDetectedStreams(tabKey: String = "default") {
         detectedStreams.remove(tabKey)
+        detectedSubtitles.remove(tabKey)
+    }
+
+    /**
+     * Single-pass check for the hot `shouldInterceptRequest` path: strips query/fragment and
+     * lowercases [url] once, then records it in either the media stream or subtitle ring buffer.
+     */
+    fun recordMediaOrSubtitle(url: String?, tabKey: String = "default"): Boolean {
+        if (url.isNullOrBlank()) return false
+        val pathOnly = url.substringBefore('#').substringBefore('?').lowercase()
+        if (resolveMediaMimeTypeFromPath(pathOnly) != null) {
+            enqueueDetectedStream(url, tabKey)
+            return true
+        }
+        if (pathOnly.endsWith(".vtt") || pathOnly.endsWith(".srt")) {
+            enqueueDetectedSubtitle(url, tabKey)
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Checks [url] once against [resolveSubtitleMimeType] and records it if it is a direct
+     * subtitle file (`.vtt` or `.srt`). Zero re-fetch, bounded ring buffer.
+     */
+    fun recordIfSubtitle(url: String?, tabKey: String = "default"): Boolean {
+        if (url.isNullOrBlank() || resolveSubtitleMimeType(url) == null) return false
+        enqueueDetectedSubtitle(url, tabKey)
+        return true
+    }
+
+    private fun enqueueDetectedSubtitle(url: String, tabKey: String) {
+        if (!detectedSubtitles.containsKey(tabKey) && detectedSubtitles.size >= MAX_TRACKED_TABS) {
+            detectedSubtitles.keys.firstOrNull()?.let { detectedSubtitles.remove(it) }
+        }
+        val deque = detectedSubtitles.computeIfAbsent(tabKey) { java.util.ArrayDeque() }
+        synchronized(deque) {
+            if (deque.contains(url)) return
+            if (deque.size >= MAX_DETECTED_SUBTITLES_PER_TAB) deque.removeFirst()
+            deque.addLast(url)
+        }
+    }
+
+    fun getSubtitleCandidates(tabKey: String = "default"): List<String> {
+        val deque = detectedSubtitles[tabKey] ?: return emptyList()
+        return synchronized(deque) {
+            deque.toList()
+        }
+    }
+
+    fun resolveSubtitleMimeType(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val pathOnly = url.substringBefore('#').substringBefore('?').lowercase()
+        return when {
+            pathOnly.endsWith(".vtt") -> "text/vtt"
+            pathOnly.endsWith(".srt") -> "application/x-subrip"
+            else -> null
+        }
     }
 
     /**
@@ -107,7 +167,10 @@ object ExternalMediaLauncher {
      */
     fun resolveMediaMimeType(url: String?): String? {
         if (url.isNullOrBlank()) return null
-        val pathOnly = url.substringBefore('#').substringBefore('?').lowercase()
+        return resolveMediaMimeTypeFromPath(url.substringBefore('#').substringBefore('?').lowercase())
+    }
+
+    private fun resolveMediaMimeTypeFromPath(pathOnly: String): String? {
         if (pathOnly.endsWith(".ts") ||
             pathOnly.endsWith(".m4s") ||
             pathOnly.endsWith(".cmfv") ||

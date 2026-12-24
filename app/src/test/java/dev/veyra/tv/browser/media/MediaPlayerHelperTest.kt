@@ -41,36 +41,6 @@ class MediaPlayerHelperTest {
     }
 
     @Test
-    fun formatStatusPill_formats4kHdrAndDolby() {
-        assertEquals(
-            "4K · HEVC · E-AC-3 5.1 · HDR",
-            MediaPlayerHelper.formatStatusPill(
-                width = 3840,
-                height = 2160,
-                videoMime = "video/hevc",
-                videoCodecs = "hvc1.2.4.L153",
-                audioMime = "audio/eac3",
-                audioChannels = 6,
-                isHdr = true,
-                isDolbyVision = false
-            )
-        )
-        assertEquals(
-            "1080p · H.264 · AAC 2.0 · SDR",
-            MediaPlayerHelper.formatStatusPill(
-                width = 1920,
-                height = 1080,
-                videoMime = "video/avc",
-                videoCodecs = "avc1.640028",
-                audioMime = "audio/mp4a-latm",
-                audioChannels = 2,
-                isHdr = false,
-                isDolbyVision = false
-            )
-        )
-    }
-
-    @Test
     fun formatTimeMs_formatsMinutesAndHours() {
         assertEquals("00:00", MediaPlayerHelper.formatTimeMs(0L))
         assertEquals("01:05", MediaPlayerHelper.formatTimeMs(65_000L))
@@ -122,5 +92,118 @@ class MediaPlayerHelperTest {
         assertEquals("HTTP 403 (access denied / headers or cookies required)", MediaPlayerHelper.formatHttpStatusError(403))
         assertEquals("HTTP 404 (stream link expired or removed)", MediaPlayerHelper.formatHttpStatusError(404))
         assertEquals("HTTP 502", MediaPlayerHelper.formatHttpStatusError(502))
+    }
+
+    @Test
+    fun subtitleRingBuffer_capturesVttAndSrtAndClears() {
+        val tabKey = "test-subs"
+        ExternalMediaLauncher.clearDetectedStreams(tabKey)
+        assertEquals(true, ExternalMediaLauncher.recordIfSubtitle("https://cdn.example.com/en.vtt?sig=1", tabKey))
+        assertEquals(true, ExternalMediaLauncher.recordIfSubtitle("https://cdn.example.com/es.srt", tabKey))
+        assertEquals(false, ExternalMediaLauncher.recordIfSubtitle("https://cdn.example.com/seg.ts", tabKey))
+        assertEquals(2, ExternalMediaLauncher.getSubtitleCandidates(tabKey).size)
+        ExternalMediaLauncher.clearDetectedStreams(tabKey)
+        assertEquals(0, ExternalMediaLauncher.getSubtitleCandidates(tabKey).size)
+    }
+
+    @Test
+    fun formatSpeedLabel_formatsKnownSpeeds() {
+        assertEquals("1.25×", MediaPlayerHelper.formatSpeedLabel(1.25f))
+        assertEquals("2.0×", MediaPlayerHelper.formatSpeedLabel(2.0f))
+    }
+
+    @Test
+    fun trackLabelFormatters_formatVideoAudioSubtitle() {
+        assertEquals(
+            "4K · HEVC · 24fps · HDR",
+            MediaPlayerHelper.formatVideoTrackLabel(3840, 2160, "video/hevc", "hvc1", 23.976f, isHdr = true)
+        )
+        assertEquals(
+            "EN · E-AC-3 5.1",
+            MediaPlayerHelper.formatAudioTrackLabel("en", "audio/eac3", 6)
+        )
+        assertEquals(
+            "English (Ext)",
+            MediaPlayerHelper.formatSubtitleTrackLabel("en", "English", isExternal = true)
+        )
+    }
+
+    @Test
+    fun computeSurfaceSize_handles240To1On1080p() {
+        assertEquals(
+            MediaPlayerHelper.SurfaceSize(1920, 800),
+            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 3840, 1600, 1f, MediaPlayerHelper.AspectMode.FIT)
+        )
+        assertEquals(
+            MediaPlayerHelper.SurfaceSize(1920, 802),
+            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 1916, 800, 1f, MediaPlayerHelper.AspectMode.FIT)
+        )
+        assertEquals(
+            MediaPlayerHelper.SurfaceSize(1920, 802),
+            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 1278, 534, 1f, MediaPlayerHelper.AspectMode.FIT)
+        )
+        assertEquals(
+            MediaPlayerHelper.SurfaceSize(2592, 1080),
+            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 3840, 1600, 1f, MediaPlayerHelper.AspectMode.ZOOM)
+        )
+    }
+
+    @Test
+    fun computeSurfaceSize_handles4To3PortraitAnamorphicAndInvalid() {
+        assertEquals(
+            MediaPlayerHelper.SurfaceSize(1440, 1080),
+            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 1440, 1080, 1f, MediaPlayerHelper.AspectMode.FIT)
+        )
+        assertEquals(
+            MediaPlayerHelper.SurfaceSize(608, 1080),
+            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 1080, 1920, 1f, MediaPlayerHelper.AspectMode.FIT)
+        )
+        val anamorphic = MediaPlayerHelper.computeSurfaceSize(1920, 1080, 720, 576, 1.33f, MediaPlayerHelper.AspectMode.FIT)
+        assertEquals(1080, anamorphic.height)
+        assertEquals(1796, anamorphic.width)
+        assertEquals(
+            MediaPlayerHelper.SurfaceSize(1920, 1080),
+            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 0, 0, Float.NaN, MediaPlayerHelper.AspectMode.FIT)
+        )
+        assertEquals(
+            MediaPlayerHelper.SurfaceSize(0, 0),
+            MediaPlayerHelper.computeSurfaceSize(-1, 0, 1920, 1080, 1f, MediaPlayerHelper.AspectMode.FIT)
+        )
+    }
+
+    @Test
+    fun aspectMode_cyclesCorrectly() {
+        assertEquals(MediaPlayerHelper.AspectMode.ZOOM, MediaPlayerHelper.AspectMode.FIT.next())
+        assertEquals(MediaPlayerHelper.AspectMode.FIT, MediaPlayerHelper.AspectMode.ZOOM.next())
+    }
+
+    @Test
+    fun parseRetryAfterMs_parsesSecondsHttpDateAndRejectsInvalid() {
+        assertEquals(5_000L, MediaPlayerHelper.parseRetryAfterMs(mapOf("Retry-After" to listOf("5"))))
+        assertEquals(12_000L, MediaPlayerHelper.parseRetryAfterMs(mapOf("retry-after" to listOf("12"))))
+        assertEquals(-1L, MediaPlayerHelper.parseRetryAfterMs(mapOf("Retry-After" to listOf("-3"))))
+        assertEquals(-1L, MediaPlayerHelper.parseRetryAfterMs(mapOf("Retry-After" to listOf("invalid"))))
+        assertEquals(-1L, MediaPlayerHelper.parseRetryAfterMs(emptyMap()))
+        assertEquals(-1L, MediaPlayerHelper.parseRetryAfterMs(null))
+
+        val now = 1_700_000_000_000L
+        val fmt = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)
+        val futureHeader = fmt.format(java.util.Date(now + 10_000L))
+        val parsed = MediaPlayerHelper.parseRetryAfterMs(mapOf("RETRY-AFTER" to listOf(futureHeader)), nowEpochMs = now)
+        assertEquals(true, parsed in 9_000L..11_000L)
+    }
+
+    @Test
+    fun computeRateLimitBackoffMs_neverZeroHonorsRetryAfterAndCaps() {
+        assertEquals(2_000L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 1, retryAfterMs = -1L, jitterMs = 0L))
+        assertEquals(4_250L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 2, retryAfterMs = -1L, jitterMs = 250L))
+        assertEquals(8_000L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 3, retryAfterMs = -1L, jitterMs = 0L))
+        assertEquals(16_000L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 4, retryAfterMs = -1L, jitterMs = 0L))
+        // Exhausted retries -> fail fast
+        assertEquals(-1L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 5, retryAfterMs = -1L, jitterMs = 0L))
+        // Honors Retry-After when larger than backoff
+        assertEquals(15_100L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 1, retryAfterMs = 15_000L, jitterMs = 100L))
+        // Caps Retry-After > 30s to fail fast
+        assertEquals(-1L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 1, retryAfterMs = 31_000L, jitterMs = 0L))
     }
 }

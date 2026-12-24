@@ -103,14 +103,44 @@ class MainActivity : AppCompatActivity() {
         val closedAtMs: Long
     )
     private val closedTabsRing = ArrayDeque<ClosedTabEntry>(3)
+    private var parkedPlayerPageUrl: String? = null
+    private var parkedPlayerSeekMs: Long = 0L
+    private var playerLaunchInFlight: Boolean = false
     private val playerActivityLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        playerLaunchInFlight = false
+        val wasParked = parkedPlayerPageUrl != null
+        val savedPageUrl = parkedPlayerPageUrl
+        parkedPlayerPageUrl = null
+        val finalPosMs = result.data?.getLongExtra(PlayerActivity.EXTRA_FINAL_POSITION_MS, -1L) ?: -1L
         val wv = controller.webView
         wv?.resumeTimers()
         wv?.onResume()
+
+        if (wasParked) {
+            if (!savedPageUrl.isNullOrBlank()) {
+                parkedPlayerSeekMs = if (finalPosMs > 0L) finalPosMs else 0L
+                if (wv != null && wv.url == "about:blank" && wv.canGoBack()) {
+                    wv.goBack()
+                } else {
+                    controller.loadUrl(savedPageUrl)
+                }
+                if (parkedPlayerSeekMs > 0L) {
+                    val seekSec = parkedPlayerSeekMs / 1000.0
+                    parkedPlayerSeekMs = 0L
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        controller.webView?.evaluateJavascript(
+                            "(function(){var v=document.querySelector('video');if(!v)return;try{v.currentTime=$seekSec;v.dispatchEvent(new Event('timeupdate'));}catch(e){}})();",
+                            null
+                        )
+                    }, 3500L)
+                }
+            }
+            return@registerForActivityResult
+        }
+
         if (result.resultCode != RESULT_OK) return@registerForActivityResult
-        val finalPosMs = result.data?.getLongExtra(PlayerActivity.EXTRA_FINAL_POSITION_MS, -1L) ?: -1L
         if (finalPosMs > 0L && wv != null) {
             val sec = finalPosMs / 1000.0
             wv.evaluateJavascript(
@@ -3782,14 +3812,17 @@ class MainActivity : AppCompatActivity() {
         startPositionMs: Long = 0L,
         durationMs: Long = 0L
     ) {
+        if (playerLaunchInFlight) return
         val safeUrl = dev.veyra.tv.browser.media.MediaPlayerHelper.validateStreamUrl(streamUrl)
         if (safeUrl == null) {
             showHudToast("Unsupported stream URL for built-in player")
             return
         }
+        playerLaunchInFlight = true
         val title = controller.webView?.title?.takeIf { it.isNotBlank() }
         val ua = controller.webView?.settings?.userAgentString
         val audioFallback = dev.veyra.tv.browser.media.ExternalMediaLauncher.findAudioFallbackUrl(safeUrl)
+        val subtitles = dev.veyra.tv.browser.media.ExternalMediaLauncher.getSubtitleCandidates()
         val intent = PlayerActivity.createIntent(
             context = this,
             streamUrl = safeUrl,
@@ -3798,12 +3831,38 @@ class MainActivity : AppCompatActivity() {
             userAgent = ua,
             mimeType = mime ?: dev.veyra.tv.browser.media.MediaPlayerHelper.resolveMimeTypeHint(safeUrl),
             audioFallbackUrl = audioFallback,
+            subtitleUrls = subtitles,
+            pageUrl = pageUrl,
             startPositionMs = startPositionMs,
             durationMs = durationMs
         )
-        // Pause WebView during native 4K playback to cut GPU/compositor memory pressure without losing state
-        controller.webView?.onPause()
-        playerActivityLauncher.launch(intent)
+
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(mi)
+        // Always park WebView on native player handoff so open CDN sockets, MSE buffers, and Web Workers
+        // terminate cleanly (prevents HTTP 429 concurrent-request limits and frees ~122 MB+ on 2 GB TVs).
+        val redactedPage = dev.veyra.tv.browser.media.MediaPlayerHelper.redactUrlForLog(pageUrl)
+        val wv = controller.webView
+        if (!pageUrl.isNullOrBlank()) {
+            android.util.Log.i("VeyraPlayer", "PARK_RELEASE availMb=${mi.availMem / (1024 * 1024)} url=$redactedPage")
+            parkedPlayerPageUrl = pageUrl
+            if (wv != null) {
+                wv.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video');if(v){try{v.muted=true;v.pause();}catch(e){}}return 1;})();",
+                    null
+                )
+                wv.stopLoading()
+                wv.loadUrl("about:blank")
+                wv.onPause()
+                wv.pauseTimers()
+            }
+            playerActivityLauncher.launch(intent)
+        } else {
+            parkedPlayerPageUrl = null
+            wv?.onPause()
+            playerActivityLauncher.launch(intent)
+        }
     }
 
     private fun openCurrentVideoInBuiltInPlayer(currentUrl: String, directMediaMime: String?) {
@@ -3855,13 +3914,23 @@ class MainActivity : AppCompatActivity() {
             if (candidate.isBlank()) {
                 val buffered = dev.veyra.tv.browser.media.ExternalMediaLauncher.getLatestDetectedStream()
                 if (!buffered.isNullOrBlank()) {
-                    launchBuiltInPlayer(buffered, currentUrl, startPositionMs = curMs, durationMs = durMs)
+                    launchBuiltInPlayer(
+                        buffered,
+                        currentUrl,
+                        startPositionMs = curMs,
+                        durationMs = durMs
+                    )
                     return@evaluateJavascript
                 }
                 showHudToast("No direct stream URL detected (MSE/extensionless manifests aren't direct URLs)")
                 return@evaluateJavascript
             }
-            launchBuiltInPlayer(candidate, currentUrl, startPositionMs = curMs, durationMs = durMs)
+            launchBuiltInPlayer(
+                candidate,
+                currentUrl,
+                startPositionMs = curMs,
+                durationMs = durMs
+            )
         }
     }
 

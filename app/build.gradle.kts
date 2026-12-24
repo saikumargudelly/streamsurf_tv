@@ -120,6 +120,8 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     // Lean Media3 playback stack (no media3-ui, no media3-session, no FFmpeg/AV1 bloat)
+    // Stay on stable 1.11.2; note 1.12.0-rc02 brings DV Profile 7 -> HEVC fallback,
+    // low-memory DTS-HD passthrough retries, and lower SubtitleView cue memory once 1.12.0 hits stable.
     implementation("androidx.media3:media3-exoplayer:1.11.2")
     implementation("androidx.media3:media3-exoplayer-hls:1.11.2")
     implementation("androidx.media3:media3-exoplayer-dash:1.11.2")
