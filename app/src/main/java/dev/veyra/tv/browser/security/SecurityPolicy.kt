@@ -1573,12 +1573,13 @@ object SecurityPolicy {
         val hdr10Supported = (hevc?.supportsHdr10 == true) || (vp9?.supportsHdr10 == true) || (av1?.supportsHdr10 == true)
         val hdr10PlusSupported = (hevc?.supportsHdr10Plus == true) || (vp9?.supportsHdr10Plus == true) || (av1?.supportsHdr10Plus == true)
         val hlgSupported = hdr10Supported || (hevc?.supports10Bit == true) || (vp9?.supports10Bit == true)
+        val cap1080p = shouldCapDisplayTo1080p(mode, cap)
         val spoofScreen = mode == dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode.FORCE_4K_EXPERIMENTAL &&
             cap.isPhysical4k && cap.physicalWidth > 0 && cap.physicalHeight > 0
         val physW = cap.physicalWidth
         val physH = cap.physicalHeight
         val av1P2 = false
-        return """{"blockAv1":$blockAv1All,"blockAv1_10":$blockAv1_10Bit,"av1P2":$av1P2,"hwMaxW":$hwMaxW,"hwMaxH":$hwMaxH,"avcMax4kFps":$avcMax4kFps,"avcHi10p":$avcHi10p,"hevc10":$hevc10,"vp9_10":$vp9_10,"maxBitrate":$maxBitrate,"hdr10":$hdr10Supported,"hdr10Plus":$hdr10PlusSupported,"hlg":$hlgSupported,"spoofScreen":$spoofScreen,"physW":$physW,"physH":$physH}"""
+        return """{"cap1080p":$cap1080p,"blockAv1":$blockAv1All,"blockAv1_10":$blockAv1_10Bit,"av1P2":$av1P2,"hwMaxW":$hwMaxW,"hwMaxH":$hwMaxH,"avcMax4kFps":$avcMax4kFps,"avcHi10p":$avcHi10p,"hevc10":$hevc10,"vp9_10":$vp9_10,"maxBitrate":$maxBitrate,"hdr10":$hdr10Supported,"hdr10Plus":$hdr10PlusSupported,"hlg":$hlgSupported,"spoofScreen":$spoofScreen,"physW":$physW,"physH":$physH}"""
     }
 
     private fun buildMediaPlaybackScript(policyJson: String): String = """
@@ -1620,6 +1621,7 @@ object SecurityPolicy {
                         }
                         var clamp = false;
                         if (v) {
+                            if (P.cap1080p && ((v.width && v.width > 1920) || (v.height && v.height > 1080))) clamp = true;
                             if (v.width && v.height && (v.width > P.hwMaxW || v.height > P.hwMaxH)) clamp = true;
                             if (/avc1\./i.test(ct) && v.width >= 3840 && v.height >= 2160 && v.framerate && P.avcMax4kFps > 0 && v.framerate > P.avcMax4kFps) clamp = true;
                             if (P.maxBitrate > 0 && v.bitrate && v.bitrate > P.maxBitrate) clamp = true;
@@ -2086,7 +2088,10 @@ object SecurityPolicy {
             dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode.CAP_1080P -> true
             dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode.FORCE_4K_EXPERIMENTAL -> false
             dev.veyra.tv.browser.storage.BrowserPreferences.VideoQualityMode.AUTO ->
-                capability.isLowRamDevice || !capability.isPhysical4k || !capability.hasAnyHw4kCodec
+                capability.isLowRamDevice ||
+                    (capability.totalMemBytes > 0L && capability.totalMemBytes <= TWO_HALF_GIB_BYTES) ||
+                    !capability.isPhysical4k ||
+                    !capability.hasAnyHw4kCodec
         }
     }
 

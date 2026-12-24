@@ -46,19 +46,26 @@ class MediaCapabilityAndLauncherTest {
 
     @Test
     fun testShouldCapDisplayTo1080pMatrix() {
-        assertFalse(SecurityPolicy.shouldCapDisplayTo1080p(VideoQualityMode.AUTO, tv4kFull))
-        assertTrue(SecurityPolicy.shouldCapDisplayTo1080p(VideoQualityMode.CAP_1080P, tv4kFull))
+        val tv4kRam4Gb = tv4kFull.copy(totalMemBytes = 4L * 1024L * 1024L * 1024L)
+        // 2 GB TV defaults AUTO to 1080p cap; 4 GB TV allows HW 4K in AUTO
+        assertTrue(SecurityPolicy.shouldCapDisplayTo1080p(VideoQualityMode.AUTO, tv4kFull))
+        assertFalse(SecurityPolicy.shouldCapDisplayTo1080p(VideoQualityMode.AUTO, tv4kRam4Gb))
+        assertTrue(SecurityPolicy.shouldCapDisplayTo1080p(VideoQualityMode.CAP_1080P, tv4kRam4Gb))
         assertFalse(SecurityPolicy.shouldCapDisplayTo1080p(VideoQualityMode.FORCE_4K_EXPERIMENTAL, tv4kFull))
 
-        val lowRam4k = tv4kFull.copy(isLowRamDevice = true)
+        val lowRam4k = tv4kRam4Gb.copy(isLowRamDevice = true)
         assertTrue(SecurityPolicy.shouldCapDisplayTo1080p(VideoQualityMode.AUTO, lowRam4k))
         assertFalse(SecurityPolicy.shouldCapDisplayTo1080p(VideoQualityMode.FORCE_4K_EXPERIMENTAL, lowRam4k))
 
-        val noHw4k = tv4kFull.copy(hwVp94k = false, hwHevc4k = false, hwAv14k = false)
+        val noHw4k = tv4kRam4Gb.copy(hwVp94k = false, hwHevc4k = false, hwAv14k = false)
         assertTrue(SecurityPolicy.shouldCapDisplayTo1080p(VideoQualityMode.AUTO, noHw4k))
 
-        val panel1080p = tv4kFull.copy(physicalWidth = 1920, physicalHeight = 1080)
+        val panel1080p = tv4kRam4Gb.copy(physicalWidth = 1920, physicalHeight = 1080)
         assertTrue(SecurityPolicy.shouldCapDisplayTo1080p(VideoQualityMode.AUTO, panel1080p))
+
+        assertTrue(SecurityPolicy.buildCodecPolicyJson(VideoQualityMode.AUTO, tv4kFull).contains("\"cap1080p\":true"))
+        assertTrue(SecurityPolicy.buildCodecPolicyJson(VideoQualityMode.AUTO, tv4kRam4Gb).contains("\"cap1080p\":false"))
+        assertTrue(SecurityPolicy.buildCodecPolicyJson(VideoQualityMode.FORCE_4K_EXPERIMENTAL, tv4kFull).contains("\"cap1080p\":false"))
     }
 
     @Test
