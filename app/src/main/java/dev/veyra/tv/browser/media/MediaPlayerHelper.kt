@@ -190,11 +190,19 @@ object MediaPlayerHelper {
 
     enum class AspectMode(val label: String) {
         FIT("Fit"),
-        ZOOM("Zoom");
+        FILL("Fill"),
+        STRETCH("Stretch"),
+        ORIGINAL("Original"),
+        RATIO_16_9("16:9"),
+        RATIO_16_10("16:10"),
+        RATIO_4_3("4:3"),
+        RATIO_18_9("18:9 (2:1)"),
+        RATIO_1_85("1.85:1"),
+        RATIO_21_9("21:9 (Cinema)");
 
-        fun next(): AspectMode = when (this) {
-            FIT -> ZOOM
-            ZOOM -> FIT
+        fun next(): AspectMode {
+            val all = values()
+            return all[(ordinal + 1) % all.size]
         }
     }
 
@@ -202,7 +210,7 @@ object MediaPlayerHelper {
 
     /**
      * Computes target SurfaceView dimensions for [mode] preserving exact display aspect ratio
-     * `(videoW * pixelWidthHeightRatio) / videoH` for FIT and ZOOM. Guards against 0/negative/NaN.
+     * `(videoW * pixelWidthHeightRatio) / videoH` where applicable. Guards against 0/negative/NaN.
      */
     fun computeSurfaceSize(
         parentW: Int,
@@ -213,35 +221,45 @@ object MediaPlayerHelper {
         mode: AspectMode = AspectMode.FIT
     ): SurfaceSize {
         if (parentW <= 0 || parentH <= 0) return SurfaceSize(parentW.coerceAtLeast(0), parentH.coerceAtLeast(0))
-        if (videoW <= 0 || videoH <= 0) {
+        if (mode == AspectMode.STRETCH || videoW <= 0 || videoH <= 0) {
             return SurfaceSize(parentW, parentH)
+        }
+        if (mode == AspectMode.ORIGINAL) {
+            val w = videoW.coerceIn(1, parentW)
+            val h = videoH.coerceIn(1, parentH)
+            return SurfaceSize(w, h)
         }
         val safeRatio = if (pixelWidthHeightRatio.isFinite() && pixelWidthHeightRatio > 0f) {
             pixelWidthHeightRatio
         } else {
             1f
         }
-        val videoAspect = (videoW.toFloat() * safeRatio) / videoH.toFloat()
-        if (!videoAspect.isFinite() || videoAspect <= 0f) return SurfaceSize(parentW, parentH)
+        val targetAspect = when (mode) {
+            AspectMode.RATIO_16_9 -> 16f / 9f
+            AspectMode.RATIO_16_10 -> 16f / 10f
+            AspectMode.RATIO_4_3 -> 4f / 3f
+            AspectMode.RATIO_18_9 -> 2f
+            AspectMode.RATIO_1_85 -> 1.85f
+            AspectMode.RATIO_21_9 -> 21f / 9f
+            else -> (videoW.toFloat() * safeRatio) / videoH.toFloat()
+        }
+        if (!targetAspect.isFinite() || targetAspect <= 0f) return SurfaceSize(parentW, parentH)
         val parentAspect = parentW.toFloat() / parentH.toFloat()
-        return when (mode) {
-            AspectMode.FIT -> {
-                if (videoAspect > parentAspect) {
-                    val h = kotlin.math.round(parentW / videoAspect).toInt().coerceIn(1, parentH)
-                    SurfaceSize(parentW, h)
-                } else {
-                    val w = kotlin.math.round(parentH * videoAspect).toInt().coerceIn(1, parentW)
-                    SurfaceSize(w, parentH)
-                }
+        return if (mode == AspectMode.FILL) {
+            if (targetAspect > parentAspect) {
+                val w = kotlin.math.round(parentH * targetAspect).toInt().coerceAtLeast(parentW)
+                SurfaceSize(w, parentH)
+            } else {
+                val h = kotlin.math.round(parentW / targetAspect).toInt().coerceAtLeast(parentH)
+                SurfaceSize(parentW, h)
             }
-            AspectMode.ZOOM -> {
-                if (videoAspect > parentAspect) {
-                    val w = kotlin.math.round(parentH * videoAspect).toInt().coerceAtLeast(parentW)
-                    SurfaceSize(w, parentH)
-                } else {
-                    val h = kotlin.math.round(parentW / videoAspect).toInt().coerceAtLeast(parentH)
-                    SurfaceSize(parentW, h)
-                }
+        } else {
+            if (targetAspect > parentAspect) {
+                val h = kotlin.math.round(parentW / targetAspect).toInt().coerceIn(1, parentH)
+                SurfaceSize(parentW, h)
+            } else {
+                val w = kotlin.math.round(parentH * targetAspect).toInt().coerceIn(1, parentW)
+                SurfaceSize(w, parentH)
             }
         }
     }
@@ -254,7 +272,8 @@ object MediaPlayerHelper {
         return String.format(Locale.US, "%.2f:1", aspect)
     }
 
-    const val MAX_RATE_LIMIT_RETRIES: Int = 4
+    const val MAX_RATE_LIMIT_RETRIES: Int = 2
+    const val MAX_RATE_LIMIT_RETRIES_NO_HEADER: Int = 1
     const val MAX_RETRY_AFTER_MS: Long = 30_000L
 
     /**
@@ -282,18 +301,26 @@ object MediaPlayerHelper {
 
     /**
      * Computes backoff delay in ms for HTTP 429 / 503-with-Retry-After.
-     * Never returns 0ms. Returns `-1L` to fail fast when retries are exhausted or Retry-After > 30s.
+     * - When `Retry-After` is present (`<= 30s`): honor `max(retryAfterMs, 2000ms) + jitter`, max 2 retries.
+     * - When `Retry-After` is absent: at most 1 retry (`2500ms + 0..400ms` jitter).
+     * - Returns `-1L` to fail fast when retries are exhausted or `Retry-After > 30s`.
      */
     fun computeRateLimitBackoffMs(
         errorCount: Int,
         retryAfterMs: Long,
         jitterMs: Long = 0L
     ): Long {
-        if (errorCount < 1 || errorCount > MAX_RATE_LIMIT_RETRIES) return -1L
+        if (errorCount < 1) return -1L
         if (retryAfterMs > MAX_RETRY_AFTER_MS) return -1L
-        val expMs = 2_000L shl (errorCount - 1).coerceIn(0, 3) // 2s, 4s, 8s, 16s
-        val base = if (retryAfterMs > expMs) retryAfterMs else expMs
-        return base + jitterMs.coerceIn(0L, 500L)
+        val safeJitter = jitterMs.coerceIn(0L, 400L)
+        return if (retryAfterMs < 0L) {
+            if (errorCount > MAX_RATE_LIMIT_RETRIES_NO_HEADER) return -1L
+            2_500L + safeJitter
+        } else {
+            if (errorCount > MAX_RATE_LIMIT_RETRIES) return -1L
+            val base = if (retryAfterMs > 2_000L) retryAfterMs else 2_000L
+            base + safeJitter
+        }
     }
 
     fun formatTimeMs(ms: Long): String {

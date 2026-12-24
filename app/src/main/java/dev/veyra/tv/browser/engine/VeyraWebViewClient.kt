@@ -291,7 +291,10 @@ class VeyraWebViewClient(
                 val url = request.url?.toString() ?: ""
                 val requestHost = request.url?.host?.lowercase() ?: ""
                 if (url.isNotEmpty()) {
-                    dev.veyra.tv.browser.media.ExternalMediaLauncher.recordMediaOrSubtitle(url)
+                    dev.veyra.tv.browser.media.ExternalMediaLauncher.recordMediaOrSubtitle(
+                        url = url,
+                        requestHeaders = request.requestHeaders
+                    )
                 }
 
                 // O(1) fast-path for high-frequency media CDNs and trusted static JS/CSS/thumbnail chunks

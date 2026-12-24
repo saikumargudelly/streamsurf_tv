@@ -11,26 +11,98 @@ import dev.veyra.tv.browser.ui.ott.OttPlatform
  */
 object ExternalMediaLauncher {
 
+    data class CapturedRequestHeaders(
+        val referer: String? = null,
+        val origin: String? = null,
+        val userAgent: String? = null,
+        val acceptLanguage: String? = null
+    )
+
     private const val MAX_DETECTED_STREAMS_PER_TAB = 12
     private const val MAX_DETECTED_SUBTITLES_PER_TAB = 8
     private const val MAX_TRACKED_TABS = 16
+    private const val MAX_CAPTURED_HEADERS = 32
     private val detectedStreams = java.util.concurrent.ConcurrentHashMap<String, java.util.ArrayDeque<String>>()
     private val detectedSubtitles = java.util.concurrent.ConcurrentHashMap<String, java.util.ArrayDeque<String>>()
+    private val capturedHeaders = java.util.concurrent.ConcurrentHashMap<String, CapturedRequestHeaders>()
+    private val capturedHeaderOrder = java.util.ArrayDeque<String>()
 
     fun clearDetectedStreams(tabKey: String = "default") {
         detectedStreams.remove(tabKey)
         detectedSubtitles.remove(tabKey)
+        synchronized(capturedHeaderOrder) {
+            capturedHeaders.clear()
+            capturedHeaderOrder.clear()
+        }
+    }
+
+    /**
+     * Records request headers (`Referer`, `Origin`, `User-Agent`, `Accept-Language`) for a detected
+     * stream URL into a bounded in-memory map (never persisted to disk).
+     */
+    fun recordCapturedHeaders(url: String?, headers: Map<String, String>?) {
+        if (url.isNullOrBlank() || headers.isNullOrEmpty()) return
+        var referer: String? = null
+        var origin: String? = null
+        var userAgent: String? = null
+        var acceptLanguage: String? = null
+        for ((k, v) in headers) {
+            if (v.isBlank()) continue
+            when {
+                k.equals("Referer", ignoreCase = true) -> referer = v.trim()
+                k.equals("Origin", ignoreCase = true) -> origin = v.trim()
+                k.equals("User-Agent", ignoreCase = true) -> userAgent = v.trim()
+                k.equals("Accept-Language", ignoreCase = true) -> acceptLanguage = v.trim()
+            }
+        }
+        if (referer == null && origin == null && userAgent == null && acceptLanguage == null) return
+        val entry = CapturedRequestHeaders(
+            referer = referer,
+            origin = origin,
+            userAgent = userAgent,
+            acceptLanguage = acceptLanguage
+        )
+        synchronized(capturedHeaderOrder) {
+            capturedHeaderOrder.remove(url)
+            while (capturedHeaderOrder.size >= MAX_CAPTURED_HEADERS) {
+                val oldest = capturedHeaderOrder.pollFirst() ?: break
+                capturedHeaders.remove(oldest)
+            }
+            capturedHeaderOrder.addLast(url)
+            capturedHeaders[url] = entry
+        }
+    }
+
+    fun getCapturedHeaders(url: String?): CapturedRequestHeaders? {
+        if (url.isNullOrBlank()) return null
+        return capturedHeaders[url]
+    }
+
+    fun extractRefererHost(referer: String?): String {
+        if (referer.isNullOrBlank()) return "none"
+        return try {
+            java.net.URI(referer.trim()).host?.takeIf { it.isNotBlank() } ?: "none"
+        } catch (_: Throwable) {
+            "none"
+        }
     }
 
     /**
      * Single-pass check for the hot `shouldInterceptRequest` path: strips query/fragment and
      * lowercases [url] once, then records it in either the media stream or subtitle ring buffer.
      */
-    fun recordMediaOrSubtitle(url: String?, tabKey: String = "default"): Boolean {
+    fun recordMediaOrSubtitle(
+        url: String?,
+        tabKey: String = "default",
+        requestHeaders: Map<String, String>? = null
+    ): Boolean {
         if (url.isNullOrBlank()) return false
         val pathOnly = url.substringBefore('#').substringBefore('?').lowercase()
         if (resolveMediaMimeTypeFromPath(pathOnly) != null) {
             enqueueDetectedStream(url, tabKey)
+            if (!requestHeaders.isNullOrEmpty()) {
+                recordCapturedHeaders(url, requestHeaders)
+            }
             return true
         }
         if (pathOnly.endsWith(".vtt") || pathOnly.endsWith(".srt")) {

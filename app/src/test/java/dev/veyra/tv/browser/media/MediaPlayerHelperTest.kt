@@ -144,7 +144,23 @@ class MediaPlayerHelperTest {
         )
         assertEquals(
             MediaPlayerHelper.SurfaceSize(2592, 1080),
-            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 3840, 1600, 1f, MediaPlayerHelper.AspectMode.ZOOM)
+            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 3840, 1600, 1f, MediaPlayerHelper.AspectMode.FILL)
+        )
+        assertEquals(
+            MediaPlayerHelper.SurfaceSize(1920, 1080),
+            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 3840, 1600, 1f, MediaPlayerHelper.AspectMode.STRETCH)
+        )
+        assertEquals(
+            MediaPlayerHelper.SurfaceSize(1920, 1080),
+            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 3840, 1600, 1f, MediaPlayerHelper.AspectMode.RATIO_16_9)
+        )
+        assertEquals(
+            MediaPlayerHelper.SurfaceSize(1440, 1080),
+            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 3840, 1600, 1f, MediaPlayerHelper.AspectMode.RATIO_4_3)
+        )
+        assertEquals(
+            MediaPlayerHelper.SurfaceSize(1280, 720),
+            MediaPlayerHelper.computeSurfaceSize(1920, 1080, 1280, 720, 1f, MediaPlayerHelper.AspectMode.ORIGINAL)
         )
     }
 
@@ -173,8 +189,16 @@ class MediaPlayerHelperTest {
 
     @Test
     fun aspectMode_cyclesCorrectly() {
-        assertEquals(MediaPlayerHelper.AspectMode.ZOOM, MediaPlayerHelper.AspectMode.FIT.next())
-        assertEquals(MediaPlayerHelper.AspectMode.FIT, MediaPlayerHelper.AspectMode.ZOOM.next())
+        assertEquals(MediaPlayerHelper.AspectMode.FILL, MediaPlayerHelper.AspectMode.FIT.next())
+        assertEquals(MediaPlayerHelper.AspectMode.STRETCH, MediaPlayerHelper.AspectMode.FILL.next())
+        assertEquals(MediaPlayerHelper.AspectMode.ORIGINAL, MediaPlayerHelper.AspectMode.STRETCH.next())
+        assertEquals(MediaPlayerHelper.AspectMode.RATIO_16_9, MediaPlayerHelper.AspectMode.ORIGINAL.next())
+        assertEquals(MediaPlayerHelper.AspectMode.RATIO_16_10, MediaPlayerHelper.AspectMode.RATIO_16_9.next())
+        assertEquals(MediaPlayerHelper.AspectMode.RATIO_4_3, MediaPlayerHelper.AspectMode.RATIO_16_10.next())
+        assertEquals(MediaPlayerHelper.AspectMode.RATIO_18_9, MediaPlayerHelper.AspectMode.RATIO_4_3.next())
+        assertEquals(MediaPlayerHelper.AspectMode.RATIO_1_85, MediaPlayerHelper.AspectMode.RATIO_18_9.next())
+        assertEquals(MediaPlayerHelper.AspectMode.RATIO_21_9, MediaPlayerHelper.AspectMode.RATIO_1_85.next())
+        assertEquals(MediaPlayerHelper.AspectMode.FIT, MediaPlayerHelper.AspectMode.RATIO_21_9.next())
     }
 
     @Test
@@ -194,16 +218,60 @@ class MediaPlayerHelperTest {
     }
 
     @Test
-    fun computeRateLimitBackoffMs_neverZeroHonorsRetryAfterAndCaps() {
-        assertEquals(2_000L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 1, retryAfterMs = -1L, jitterMs = 0L))
-        assertEquals(4_250L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 2, retryAfterMs = -1L, jitterMs = 250L))
-        assertEquals(8_000L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 3, retryAfterMs = -1L, jitterMs = 0L))
-        assertEquals(16_000L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 4, retryAfterMs = -1L, jitterMs = 0L))
-        // Exhausted retries -> fail fast
-        assertEquals(-1L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 5, retryAfterMs = -1L, jitterMs = 0L))
-        // Honors Retry-After when larger than backoff
-        assertEquals(15_100L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 1, retryAfterMs = 15_000L, jitterMs = 100L))
-        // Caps Retry-After > 30s to fail fast
+    fun computeRateLimitBackoffMs_failFastWithoutHeaderAndHonorsRetryAfter() {
+        // Absent Retry-After: at most 1 retry (2500..2900ms), never 0ms, fail-fast on attempt 2
+        assertEquals(2_500L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 1, retryAfterMs = -1L, jitterMs = 0L))
+        assertEquals(2_900L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 1, retryAfterMs = -1L, jitterMs = 500L))
+        assertEquals(-1L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 2, retryAfterMs = -1L, jitterMs = 0L))
+
+        // Present Retry-After <= 30s: honors max(retryAfterMs, 2000ms) + jitter, max 2 retries
+        assertEquals(5_100L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 1, retryAfterMs = 5_000L, jitterMs = 100L))
+        assertEquals(5_000L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 2, retryAfterMs = 5_000L, jitterMs = 0L))
+        assertEquals(-1L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 3, retryAfterMs = 5_000L, jitterMs = 0L))
+
+        // Present Retry-After < 2000ms still enforces >= 2000ms floor
+        assertEquals(2_000L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 1, retryAfterMs = 0L, jitterMs = 0L))
+
+        // Retry-After > 30s -> immediate fail fast
         assertEquals(-1L, MediaPlayerHelper.computeRateLimitBackoffMs(errorCount = 1, retryAfterMs = 31_000L, jitterMs = 0L))
+    }
+
+    @Test
+    fun capturedRequestHeaders_lookupClearEvictionAndRefererHost() {
+        val tabKey = "test-headers"
+        ExternalMediaLauncher.clearDetectedStreams(tabKey)
+        val url = "https://cdn.example.com/media/video.mp4?token=secret"
+        ExternalMediaLauncher.recordMediaOrSubtitle(
+            url = url,
+            tabKey = tabKey,
+            requestHeaders = mapOf(
+                "referer" to "https://embed.example.org/player/123?foo=bar",
+                "Origin" to "https://embed.example.org",
+                "User-Agent" to "Mozilla/5.0 Test",
+                "Accept-Language" to "en-US,en;q=0.9"
+            )
+        )
+        val captured = ExternalMediaLauncher.getCapturedHeaders(url)
+        assertNotNull(captured)
+        assertEquals("https://embed.example.org/player/123?foo=bar", captured?.referer)
+        assertEquals("https://embed.example.org", captured?.origin)
+        assertEquals("Mozilla/5.0 Test", captured?.userAgent)
+        assertEquals("en-US,en;q=0.9", captured?.acceptLanguage)
+        assertEquals("embed.example.org", ExternalMediaLauncher.extractRefererHost(captured?.referer))
+        assertEquals("none", ExternalMediaLauncher.extractRefererHost(null))
+
+        // Bounded eviction (MAX_CAPTURED_HEADERS = 32)
+        for (i in 0 until 40) {
+            ExternalMediaLauncher.recordCapturedHeaders(
+                "https://cdn.example.com/media/v$i.mp4",
+                mapOf("Referer" to "https://ref$i.example.org/")
+            )
+        }
+        assertNull(ExternalMediaLauncher.getCapturedHeaders(url))
+        assertNotNull(ExternalMediaLauncher.getCapturedHeaders("https://cdn.example.com/media/v39.mp4"))
+
+        // Clear removes all captured headers
+        ExternalMediaLauncher.clearDetectedStreams(tabKey)
+        assertNull(ExternalMediaLauncher.getCapturedHeaders("https://cdn.example.com/media/v39.mp4"))
     }
 }

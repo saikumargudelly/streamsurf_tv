@@ -84,7 +84,8 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_DURATION_MS = "duration_ms"
         const val EXTRA_FINAL_POSITION_MS = "final_position_ms"
 
-        private const val HANDOFF_SETTLE_DELAY_MS = 400L
+        private const val HANDOFF_SETTLE_DELAY_MS = 500L
+        private const val HANDOFF_SETTLE_DELAY_MP4_MS = 750L
         private const val OVERLAY_HIDE_DELAY_MS = 6000L
         private const val PROGRESS_UPDATE_MS = 500L
         private const val CW_SAVE_INTERVAL_MS = 10_000L
@@ -118,7 +119,7 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private enum class PickerMode { NONE, QUALITY, AUDIO, SUBTITLES, SPEED }
+    private enum class PickerMode { NONE, QUALITY, AUDIO, SUBTITLES, SPEED, ASPECT }
 
     private lateinit var playerRoot: FrameLayout
     private lateinit var surfaceView: SurfaceView
@@ -175,6 +176,8 @@ class PlayerActivity : AppCompatActivity() {
     private var currentPixelRatio: Float = 1f
     private var lastSurfaceW: Int = 0
     private var lastSurfaceH: Int = 0
+    private var effectiveRefererHost: String = "none"
+    private var lastRateLimitRetryAfterMs: Long = -1L
 
     private val handler = Handler(Looper.getMainLooper())
     private var pendingPrepareRunnable: Runnable? = null
@@ -331,19 +334,7 @@ class PlayerActivity : AppCompatActivity() {
             openPicker(PickerMode.SPEED)
         }
         btnAspect.setOnClickListener {
-            aspectMode = aspectMode.next()
-            val isZoom = aspectMode == MediaPlayerHelper.AspectMode.ZOOM
-            labelAspect.text = aspectMode.label
-            btnAspect.setImageResource(if (isZoom) R.drawable.ic_player_zoom else R.drawable.ic_player_fit)
-            btnAspect.isSelected = isZoom
-            player?.videoScalingMode = if (isZoom) {
-                C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-            } else {
-                C.VIDEO_SCALING_MODE_SCALE_TO_FIT
-            }
-            applySurfaceAspectSize(force = true)
-            updateStatusPill(player?.currentTracks)
-            showOverlayTemporarily()
+            openPicker(PickerMode.ASPECT)
         }
         errorRetryBtn.setOnClickListener {
             errorOverlay.visibility = View.GONE
@@ -444,21 +435,36 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun initPlayer(streamUrl: String) {
-        val headers = HashMap<String, String>(3)
-        intent.getStringExtra(EXTRA_REFERER)?.takeIf { it.isNotBlank() }?.let { ref ->
-            headers["Referer"] = ref
-            try {
-                val u = URI(ref)
-                val scheme = u.scheme
-                val host = u.host
-                if (!scheme.isNullOrBlank() && !host.isNullOrBlank()) {
-                    val port = if (u.port > 0) ":${u.port}" else ""
-                    headers["Origin"] = "$scheme://$host$port"
-                }
-            } catch (_: Throwable) {
-                // ignore malformed referer
-            }
+        val captured = ExternalMediaLauncher.getCapturedHeaders(streamUrl)
+        val headers = HashMap<String, String>(6)
+        val effectiveReferer = captured?.referer?.takeIf { it.isNotBlank() }
+            ?: intent.getStringExtra(EXTRA_REFERER)?.takeIf { it.isNotBlank() }
+        effectiveRefererHost = ExternalMediaLauncher.extractRefererHost(effectiveReferer)
+        if (!effectiveReferer.isNullOrBlank()) {
+            headers["Referer"] = effectiveReferer
         }
+        val effectiveOrigin = captured?.origin?.takeIf { it.isNotBlank() }
+            ?: effectiveReferer?.let { ref ->
+                try {
+                    val u = URI(ref)
+                    val scheme = u.scheme
+                    val host = u.host
+                    if (!scheme.isNullOrBlank() && !host.isNullOrBlank()) {
+                        val port = if (u.port > 0) ":${u.port}" else ""
+                        "$scheme://$host$port"
+                    } else null
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        if (!effectiveOrigin.isNullOrBlank()) {
+            headers["Origin"] = effectiveOrigin
+        }
+        captured?.acceptLanguage?.takeIf { it.isNotBlank() }?.let {
+            headers["Accept-Language"] = it
+        }
+        headers["Accept"] = "*/*"
+        headers["Accept-Encoding"] = "identity"
         try {
             val cookie = CookieManager.getInstance().getCookie(streamUrl)
             if (!cookie.isNullOrBlank()) {
@@ -468,14 +474,14 @@ class PlayerActivity : AppCompatActivity() {
             // CookieManager may be unavailable in rare environments
         }
 
+        val effectiveUserAgent = captured?.userAgent?.takeIf { it.isNotBlank() }
+            ?: intent.getStringExtra(EXTRA_USER_AGENT)?.takeIf { it.isNotBlank() }
         val httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(12_000)
             .setReadTimeoutMs(15_000)
             .apply {
-                intent.getStringExtra(EXTRA_USER_AGENT)?.takeIf { it.isNotBlank() }?.let {
-                    setUserAgent(it)
-                }
+                effectiveUserAgent?.let { setUserAgent(it) }
                 if (headers.isNotEmpty()) {
                     setDefaultRequestProperties(headers)
                 }
@@ -567,9 +573,10 @@ class PlayerActivity : AppCompatActivity() {
             intent.getLongExtra(EXTRA_START_POSITION_MS, 0L),
             intent.getLongExtra(EXTRA_DURATION_MS, 0L)
         )
+        val settleDelayMs = if (mimeHint == "video/mp4") HANDOFF_SETTLE_DELAY_MP4_MS else HANDOFF_SETTLE_DELAY_MS
         Log.i(
             TAG,
-            "Starting playback (settle=${HANDOFF_SETTLE_DELAY_MS}ms): ${MediaPlayerHelper.redactUrlForLog(streamUrl)} mime=${mimeHint ?: "auto"} subs=${subtitleConfigs.size} startMs=$startPos"
+            "Starting playback (settle=${settleDelayMs}ms refererHost=$effectiveRefererHost): ${MediaPlayerHelper.redactUrlForLog(streamUrl)} mime=${mimeHint ?: "auto"} subs=${subtitleConfigs.size} startMs=$startPos"
         )
         exoPlayer.setMediaSource(mediaSource)
         if (startPos > 0L) exoPlayer.seekTo(startPos)
@@ -583,7 +590,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         pendingPrepareRunnable = prepareRunnable
-        handler.postDelayed(prepareRunnable, HANDOFF_SETTLE_DELAY_MS)
+        handler.postDelayed(prepareRunnable, settleDelayMs)
         player = exoPlayer
     }
 
@@ -614,18 +621,26 @@ class PlayerActivity : AppCompatActivity() {
             if (!isRateLimited) return super.getRetryDelayMsFor(loadErrorInfo)
 
             val retryAfterMs = MediaPlayerHelper.parseRetryAfterMs(httpEx.headerFields)
-            val jitterMs = (System.nanoTime() and 0x1FFL).coerceAtMost(500L)
+            lastRateLimitRetryAfterMs = retryAfterMs
+            val jitterMs = (System.nanoTime() and 0x1FFL).coerceAtMost(400L)
             val delayMs = MediaPlayerHelper.computeRateLimitBackoffMs(
                 errorCount = loadErrorInfo.errorCount,
                 retryAfterMs = retryAfterMs,
                 jitterMs = jitterMs
             )
+            val retryAfterLabel = if (retryAfterMs >= 0L) retryAfterMs.toString() else "none"
             val redacted = MediaPlayerHelper.redactUrlForLog(loadErrorInfo.loadEventInfo.uri.toString())
             if (delayMs < 0L) {
-                Log.w(TAG, "HTTP ${httpEx.responseCode} fail-fast after attempt #${loadErrorInfo.errorCount} url=$redacted")
+                Log.w(
+                    TAG,
+                    "HTTP ${httpEx.responseCode} fail-fast after attempt #${loadErrorInfo.errorCount} retryAfterMs=$retryAfterLabel refererHost=$effectiveRefererHost url=$redacted"
+                )
                 return C.TIME_UNSET
             }
-            Log.i(TAG, "HTTP ${httpEx.responseCode} retry #${loadErrorInfo.errorCount} in ${delayMs}ms url=$redacted")
+            Log.i(
+                TAG,
+                "HTTP ${httpEx.responseCode} retry #${loadErrorInfo.errorCount} in ${delayMs}ms retryAfterMs=$retryAfterLabel refererHost=$effectiveRefererHost url=$redacted"
+            )
             runOnUiThread {
                 stateLabel.text = "RETRYING (${(delayMs + 999L) / 1000L}s)"
             }
@@ -855,6 +870,7 @@ class PlayerActivity : AppCompatActivity() {
             PickerMode.AUDIO -> "Audio Track"
             PickerMode.SUBTITLES -> "Subtitles"
             PickerMode.SPEED -> "Playback Speed"
+            PickerMode.ASPECT -> "Aspect Ratio"
             PickerMode.NONE -> ""
         }
         populatePicker(mode)
@@ -1004,6 +1020,72 @@ class PlayerActivity : AppCompatActivity() {
                     }
                 }
             }
+            PickerMode.ASPECT -> {
+                val modes = MediaPlayerHelper.AspectMode.values()
+                val density = resources.displayMetrics.density
+                val gap = (8 * density).toInt()
+                var i = 0
+                while (i < modes.size) {
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        clipChildren = false
+                        clipToPadding = false
+                    }
+                    for (col in 0..1) {
+                        val idx = i + col
+                        if (idx >= modes.size) break
+                        val mode = modes[idx]
+                        val selected = aspectMode == mode
+                        val btn = Button(this).apply {
+                            text = mode.label
+                            isAllCaps = false
+                            textSize = 13f
+                            maxLines = 1
+                            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                            setPadding(18, 12, 18, 12)
+                            background = ContextCompat.getDrawable(this@PlayerActivity, R.drawable.bg_player_picker_row)
+                            setTextColor(ContextCompat.getColorStateList(this@PlayerActivity, R.color.player_button_text))
+                            isSelected = selected
+                            isFocusable = true
+                            isFocusableInTouchMode = false
+                            if (selected) {
+                                val check = ContextCompat.getDrawable(this@PlayerActivity, R.drawable.ic_player_check)?.mutate()
+                                check?.setTintList(ContextCompat.getColorStateList(this@PlayerActivity, R.color.player_icon_tint))
+                                setCompoundDrawablesWithIntrinsicBounds(null, null, check, null)
+                                compoundDrawablePadding = 8
+                            }
+                            setOnClickListener {
+                                aspectMode = mode
+                                val isFill = mode == MediaPlayerHelper.AspectMode.FILL
+                                labelAspect.text = mode.label
+                                btnAspect.setImageResource(if (isFill) R.drawable.ic_player_zoom else R.drawable.ic_player_fit)
+                                btnAspect.isSelected = mode != MediaPlayerHelper.AspectMode.FIT
+                                player?.videoScalingMode = if (isFill) {
+                                    C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                                } else {
+                                    C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+                                }
+                                applySurfaceAspectSize(force = true)
+                                updateStatusPill(player?.currentTracks)
+                                closePicker()
+                            }
+                        }
+                        attachFocusAnimation(btn, focusScale = 1.03f)
+                        val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (col == 0) marginEnd = gap
+                        }
+                        row.addView(btn, lp)
+                    }
+                    trackList.addView(
+                        row,
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = gap }
+                    )
+                    i += 2
+                }
+            }
             PickerMode.NONE -> Unit
         }
     }
@@ -1078,12 +1160,27 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showError(msg: String) {
-        errorMessage.text = msg
+        val isRateLimited = msg.contains("429")
+        errorMessage.text = if (isRateLimited) {
+            "This server is limiting requests (HTTP 429). Wait a moment to retry, or return to the browser to try another mirror or HLS stream."
+        } else {
+            msg
+        }
+        errorRetryBtn.text = if (isRateLimited && lastRateLimitRetryAfterMs > 0L) {
+            "Retry (${(lastRateLimitRetryAfterMs + 999L) / 1000L}s)"
+        } else {
+            "Retry"
+        }
+        errorCloseBtn.text = "Return to Browser"
         errorOverlay.visibility = View.VISIBLE
         overlay.visibility = View.GONE
         topScrim.visibility = View.GONE
         trackPicker.visibility = View.GONE
-        errorRetryBtn.requestFocus()
+        if (isRateLimited) {
+            errorCloseBtn.requestFocus()
+        } else {
+            errorRetryBtn.requestFocus()
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

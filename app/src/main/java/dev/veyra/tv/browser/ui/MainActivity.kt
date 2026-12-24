@@ -121,11 +121,7 @@ class MainActivity : AppCompatActivity() {
         if (wasParked) {
             if (!savedPageUrl.isNullOrBlank()) {
                 parkedPlayerSeekMs = if (finalPosMs > 0L) finalPosMs else 0L
-                if (wv != null && wv.url == "about:blank" && wv.canGoBack()) {
-                    wv.goBack()
-                } else {
-                    controller.loadUrl(savedPageUrl)
-                }
+                controller.loadUrl(savedPageUrl)
                 if (parkedPlayerSeekMs > 0L) {
                     val seekSec = parkedPlayerSeekMs / 1000.0
                     parkedPlayerSeekMs = 0L
@@ -3827,14 +3823,13 @@ class MainActivity : AppCompatActivity() {
             android.util.Log.i("VeyraPlayer", "PARK_RELEASE availMb=${mi.availMem / (1024 * 1024)} url=$redactedPage")
             parkedPlayerPageUrl = pageUrl
             if (wv != null) {
-                wv.evaluateJavascript(
-                    "(function(){var v=document.querySelector('video');if(v){try{v.muted=true;v.pause();}catch(e){}}return 1;})();",
-                    null
-                )
-                wv.stopLoading()
-                wv.loadUrl("about:blank")
-                wv.onPause()
-                wv.pauseTimers()
+                try {
+                    wv.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');if(v){try{v.muted=true;v.pause();}catch(e){}}return 1;})();",
+                        null
+                    )
+                } catch (_: Throwable) {}
+                controller.destroyWebView(isDeadProcess = false)
             }
             playerActivityLauncher.launch(intent)
         } else {
