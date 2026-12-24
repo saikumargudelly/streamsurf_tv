@@ -2,25 +2,153 @@ package dev.veyra.tv.browser.media
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import dev.veyra.tv.browser.ui.ott.OttPlatform
 
 /**
- * Helpers for Track A native playback handoff:
- * - Launching direct media streams (.mp4, .mkv, .m3u8, .mpd) in an external video player
+ * Helpers for Track A native playback:
+ * - Bounded ring-buffer capture for direct media streams (.mp4, .mkv, .m3u8, .mpd) and subtitles (.vtt, .srt)
  * - Launching installed native OTT TV apps (e.g. Netflix, Prime Video) for Widevine L1 / HDR
  */
 object ExternalMediaLauncher {
 
-    const val NO_PLAYER_TOAST = "No external player installed (install Just Player or VLC)"
+    data class CapturedRequestHeaders(
+        val referer: String? = null,
+        val origin: String? = null,
+        val userAgent: String? = null,
+        val acceptLanguage: String? = null
+    )
+
     private const val MAX_DETECTED_STREAMS_PER_TAB = 12
+    private const val MAX_DETECTED_SUBTITLES_PER_TAB = 8
     private const val MAX_TRACKED_TABS = 16
+    private const val MAX_CAPTURED_HEADERS = 32
     private val detectedStreams = java.util.concurrent.ConcurrentHashMap<String, java.util.ArrayDeque<String>>()
+    private val detectedSubtitles = java.util.concurrent.ConcurrentHashMap<String, java.util.ArrayDeque<String>>()
+    private val capturedHeaders = java.util.concurrent.ConcurrentHashMap<String, CapturedRequestHeaders>()
+    private val capturedHeaderOrder = java.util.ArrayDeque<String>()
 
     fun clearDetectedStreams(tabKey: String = "default") {
         detectedStreams.remove(tabKey)
+        detectedSubtitles.remove(tabKey)
+        synchronized(capturedHeaderOrder) {
+            capturedHeaders.clear()
+            capturedHeaderOrder.clear()
+        }
+    }
+
+    /**
+     * Records request headers (`Referer`, `Origin`, `User-Agent`, `Accept-Language`) for a detected
+     * stream URL into a bounded in-memory map (never persisted to disk).
+     */
+    fun recordCapturedHeaders(url: String?, headers: Map<String, String>?) {
+        if (url.isNullOrBlank() || headers.isNullOrEmpty()) return
+        var referer: String? = null
+        var origin: String? = null
+        var userAgent: String? = null
+        var acceptLanguage: String? = null
+        for ((k, v) in headers) {
+            if (v.isBlank()) continue
+            when {
+                k.equals("Referer", ignoreCase = true) -> referer = v.trim()
+                k.equals("Origin", ignoreCase = true) -> origin = v.trim()
+                k.equals("User-Agent", ignoreCase = true) -> userAgent = v.trim()
+                k.equals("Accept-Language", ignoreCase = true) -> acceptLanguage = v.trim()
+            }
+        }
+        if (referer == null && origin == null && userAgent == null && acceptLanguage == null) return
+        val entry = CapturedRequestHeaders(
+            referer = referer,
+            origin = origin,
+            userAgent = userAgent,
+            acceptLanguage = acceptLanguage
+        )
+        synchronized(capturedHeaderOrder) {
+            capturedHeaderOrder.remove(url)
+            while (capturedHeaderOrder.size >= MAX_CAPTURED_HEADERS) {
+                val oldest = capturedHeaderOrder.pollFirst() ?: break
+                capturedHeaders.remove(oldest)
+            }
+            capturedHeaderOrder.addLast(url)
+            capturedHeaders[url] = entry
+        }
+    }
+
+    fun getCapturedHeaders(url: String?): CapturedRequestHeaders? {
+        if (url.isNullOrBlank()) return null
+        return capturedHeaders[url]
+    }
+
+    fun extractRefererHost(referer: String?): String {
+        if (referer.isNullOrBlank()) return "none"
+        return try {
+            java.net.URI(referer.trim()).host?.takeIf { it.isNotBlank() } ?: "none"
+        } catch (_: Throwable) {
+            "none"
+        }
+    }
+
+    /**
+     * Single-pass check for the hot `shouldInterceptRequest` path: strips query/fragment and
+     * lowercases [url] once, then records it in either the media stream or subtitle ring buffer.
+     */
+    fun recordMediaOrSubtitle(
+        url: String?,
+        tabKey: String = "default",
+        requestHeaders: Map<String, String>? = null
+    ): Boolean {
+        if (url.isNullOrBlank()) return false
+        val pathOnly = url.substringBefore('#').substringBefore('?').lowercase()
+        if (resolveMediaMimeTypeFromPath(pathOnly) != null) {
+            enqueueDetectedStream(url, tabKey)
+            if (!requestHeaders.isNullOrEmpty()) {
+                recordCapturedHeaders(url, requestHeaders)
+            }
+            return true
+        }
+        if (pathOnly.endsWith(".vtt") || pathOnly.endsWith(".srt")) {
+            enqueueDetectedSubtitle(url, tabKey)
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Checks [url] once against [resolveSubtitleMimeType] and records it if it is a direct
+     * subtitle file (`.vtt` or `.srt`). Zero re-fetch, bounded ring buffer.
+     */
+    fun recordIfSubtitle(url: String?, tabKey: String = "default"): Boolean {
+        if (url.isNullOrBlank() || resolveSubtitleMimeType(url) == null) return false
+        enqueueDetectedSubtitle(url, tabKey)
+        return true
+    }
+
+    private fun enqueueDetectedSubtitle(url: String, tabKey: String) {
+        if (!detectedSubtitles.containsKey(tabKey) && detectedSubtitles.size >= MAX_TRACKED_TABS) {
+            detectedSubtitles.keys.firstOrNull()?.let { detectedSubtitles.remove(it) }
+        }
+        val deque = detectedSubtitles.computeIfAbsent(tabKey) { java.util.ArrayDeque() }
+        synchronized(deque) {
+            if (deque.contains(url)) return
+            if (deque.size >= MAX_DETECTED_SUBTITLES_PER_TAB) deque.removeFirst()
+            deque.addLast(url)
+        }
+    }
+
+    fun getSubtitleCandidates(tabKey: String = "default"): List<String> {
+        val deque = detectedSubtitles[tabKey] ?: return emptyList()
+        return synchronized(deque) {
+            deque.toList()
+        }
+    }
+
+    fun resolveSubtitleMimeType(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val pathOnly = url.substringBefore('#').substringBefore('?').lowercase()
+        return when {
+            pathOnly.endsWith(".vtt") -> "text/vtt"
+            pathOnly.endsWith(".srt") -> "application/x-subrip"
+            else -> null
+        }
     }
 
     /**
@@ -107,7 +235,10 @@ object ExternalMediaLauncher {
      */
     fun resolveMediaMimeType(url: String?): String? {
         if (url.isNullOrBlank()) return null
-        val pathOnly = url.substringBefore('#').substringBefore('?').lowercase()
+        return resolveMediaMimeTypeFromPath(url.substringBefore('#').substringBefore('?').lowercase())
+    }
+
+    private fun resolveMediaMimeTypeFromPath(pathOnly: String): String? {
         if (pathOnly.endsWith(".ts") ||
             pathOnly.endsWith(".m4s") ||
             pathOnly.endsWith(".cmfv") ||
@@ -125,84 +256,6 @@ object ExternalMediaLauncher {
             pathOnly.endsWith(".m3u8") -> "application/vnd.apple.mpegurl"
             pathOnly.endsWith(".mpd") -> "application/dash+xml"
             else -> null
-        }
-    }
-
-    /**
-     * Launches [url] in an external video player using ACTION_VIEW.
-     * Uses a chooser only when multiple non-browser handlers match.
-     * Returns true if a handler was launched, false if no compatible external player is installed.
-     */
-    @Suppress("DEPRECATION")
-    fun openInExternalPlayer(
-        context: Context,
-        url: String,
-        explicitMimeType: String? = null
-    ): Boolean {
-        val mime = explicitMimeType?.takeIf { it.isNotBlank() } ?: resolveMediaMimeType(url) ?: "video/*"
-        val uri = try {
-            Uri.parse(url)
-        } catch (_: Throwable) {
-            return false
-        }
-        val scheme = uri.scheme?.lowercase()
-        if (scheme != "http" && scheme != "https") return false
-
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mime)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-
-        val pm = context.packageManager
-        val selfPkg = context.packageName
-        val matches = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.queryIntentActivities(
-                    intent,
-                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
-                )
-            } else {
-                pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            }
-        } catch (_: Throwable) {
-            emptyList()
-        }.filter { info ->
-            val pkg = info.activityInfo?.packageName
-            pkg != null && pkg != selfPkg
-        }
-
-        if (matches.isEmpty()) {
-            // Double-check resolveActivity as a fallback
-            val resolved = try {
-                intent.resolveActivity(pm)
-            } catch (_: Throwable) {
-                null
-            }
-            if (resolved == null || resolved.packageName == selfPkg) {
-                return false
-            }
-            return try {
-                context.startActivity(intent)
-                true
-            } catch (_: Throwable) {
-                false
-            }
-        }
-
-        return try {
-            if (matches.size == 1) {
-                val target = matches[0].activityInfo
-                intent.setClassName(target.packageName, target.name)
-                context.startActivity(intent)
-            } else {
-                val chooser = Intent.createChooser(intent, "Open video with").apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(chooser)
-            }
-            true
-        } catch (_: Throwable) {
-            false
         }
     }
 
