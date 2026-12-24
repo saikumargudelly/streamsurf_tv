@@ -7,6 +7,32 @@
     android:layout_height="match_parent"
     android:background="@color/bg_dark">
 
+    <!-- 0. Full-Bleed 16:9 Home Hero Backdrop (Behind Home ScrollView) -->
+    <FrameLayout
+        android:id="@+id/homeBackdropContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_hero_artwork_default"
+        android:focusable="false"
+        android:importantForAccessibility="no"
+        android:visibility="visible">
+
+        <ImageView
+            android:id="@+id/imgHeroBackground"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0.88"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            tools:ignore="ContentDescription" />
+
+        <View
+            android:id="@+id/scrimHeroBackground"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_hero_card_scrim" />
+    </FrameLayout>
+
     <!-- 1. HOME SCREEN CONTAINER (Reference Layout with Obsidian Theme) -->
     <ScrollView
         android:id="@+id/homeContainer"
@@ -242,40 +268,17 @@
                 android:clipToPadding="false"
                 android:visibility="visible">
 
-            <!-- 3. Big Last-Watched / Welcome Hero Card (Always visible) -->
+            <!-- 3. Big Last-Watched / Welcome Hero Card (Transparent over full-bleed backdrop) -->
             <FrameLayout
                 android:id="@+id/cardHeroContinue"
                 android:layout_width="match_parent"
                 android:layout_height="288dp"
                 android:layout_marginTop="14dp"
                 android:layout_marginBottom="14dp"
-                android:background="@drawable/bg_hero_card"
-                android:clipToOutline="true"
+                android:background="@android:color/transparent"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:focusable="false">
-
-                <!-- 100% Full-Width Ambient Artwork & Thumbnail Container -->
-                <FrameLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/bg_hero_artwork_default">
-
-                    <ImageView
-                        android:id="@+id/imgHeroBackground"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:scaleType="centerCrop"
-                        android:visibility="gone"
-                        tools:ignore="ContentDescription" />
-                </FrameLayout>
-
-                <!-- Clean Dark Scrim (Solid #0A0B0F through 40%, fading to 75%, plus bottom vignette for buttons) -->
-                <View
-                    android:id="@+id/scrimHeroBackground"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/bg_hero_card_scrim" />
 
                 <!-- Bottom Right Status Chips -->
                 <LinearLayout

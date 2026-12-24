@@ -127,10 +127,10 @@ class MainActivity : AppCompatActivity() {
                     parkedPlayerSeekMs = 0L
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                         controller.webView?.evaluateJavascript(
-                            "(function(){var v=document.querySelector('video');if(!v)return;try{v.currentTime=$seekSec;v.dispatchEvent(new Event('timeupdate'));}catch(e){}})();",
+                            "(function(){var n=0;function apply(){var v=document.querySelector('video');if(v&&v.readyState>=1){try{v.currentTime=$seekSec;v.dispatchEvent(new Event('timeupdate'));}catch(e){}return;}if(++n<10)setTimeout(apply,800);}apply();})();",
                             null
                         )
-                    }, 3500L)
+                    }, 1200L)
                 }
             }
             return@registerForActivityResult
@@ -1146,6 +1146,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.homeContainer.animate().cancel()
         binding.homeContainer.visibility = View.GONE
+        binding.homeBackdropContainer.visibility = View.GONE
         binding.browserContainer.animate().cancel()
         binding.browserContainer.alpha = 0f
         binding.browserContainer.scaleX = 0.98f
@@ -1214,11 +1215,7 @@ class MainActivity : AppCompatActivity() {
         if (!currentUrl.isNullOrBlank()) {
             controller.webView?.let { wv ->
                 wv.evaluateJavascript("window.__veyraFlushContinueWatching && window.__veyraFlushContinueWatching();", null)
-                if (HeroThumbnailCache.get(this, currentUrl) == null) {
-                    HeroThumbnailCache.captureFromWebView(this, currentUrl, wv) {
-                        updateHeroCard()
-                    }
-                }
+                // Skip WebView UI snapshots (they capture site menus/overlays); rely on real og:image / YouTube artwork.
             }
             updateLastVisited(currentUrl, if (currentUrl == rawUrl) controller.webView?.title else "YouTube TV")
         }
@@ -1231,6 +1228,7 @@ class MainActivity : AppCompatActivity() {
         binding.homeContainer.animate().cancel()
         binding.homeContainer.alpha = 0f
         binding.homeContainer.visibility = View.VISIBLE
+        binding.homeBackdropContainer.visibility = View.VISIBLE
         binding.homeContainer.animate()
             .alpha(1f)
             .setDuration(180L)
@@ -1288,7 +1286,7 @@ class MainActivity : AppCompatActivity() {
         if (HeroThumbnailCache.get(this, url) == null) {
             val ytId = extractYouTubeVideoId(url)
             if (ytId != null) {
-                HeroThumbnailCache.fetchAndCache(this, url, "https://img.youtube.com/vi/$ytId/hqdefault.jpg") {
+                HeroThumbnailCache.fetchAndCache(this, url, "https://img.youtube.com/vi/$ytId/maxresdefault.jpg") {
                     updateHeroCard()
                 }
             } else {
@@ -1457,12 +1455,32 @@ class MainActivity : AppCompatActivity() {
         binding.tvHeroDescription.visibility = View.GONE
 
         val cachedThumb = HeroThumbnailCache.get(this, lastUrl)
-        if (cachedThumb != null && !cachedThumb.isRecycled) {
+        if (cachedThumb != null && !cachedThumb.isRecycled && cachedThumb.width >= 640) {
             binding.imgHeroBackground.setImageBitmap(cachedThumb)
             binding.imgHeroBackground.visibility = View.VISIBLE
             binding.scrimHeroBackground.visibility = View.VISIBLE
         } else {
-            binding.imgHeroBackground.visibility = View.GONE
+            val cleanLast = lastUrl.substringBefore('#').substringBefore('?')
+            val matchingCw = BrowserPreferences.getContinueWatchingItems(this).firstOrNull { item ->
+                val cleanItem = item.url.substringBefore('#').substringBefore('?')
+                item.url == lastUrl || cleanItem == cleanLast
+            }
+            val remoteThumb = matchingCw?.thumbnailUrl?.takeIf { it.startsWith("http", ignoreCase = true) }
+            if (remoteThumb != null) {
+                binding.imgHeroBackground.visibility = View.GONE
+                HeroThumbnailCache.fetchAndCache(this, lastUrl, remoteThumb) {
+                    runOnUiThread {
+                        val bmp = HeroThumbnailCache.get(this, lastUrl)
+                        if (!isFinishing && !isDestroyed && bmp != null && !bmp.isRecycled && bmp.width >= 640) {
+                            binding.imgHeroBackground.setImageBitmap(bmp)
+                            binding.imgHeroBackground.visibility = View.VISIBLE
+                            binding.scrimHeroBackground.visibility = View.VISIBLE
+                        }
+                    }
+                }
+            } else {
+                binding.imgHeroBackground.visibility = View.GONE
+            }
         }
 
         applyOttOrFavicon(binding.imgHeroThumbnail, lastUrl, R.drawable.ic_ref_play)
@@ -3850,6 +3868,25 @@ class MainActivity : AppCompatActivity() {
         val ua = controller.webView?.settings?.userAgentString
         val audioFallback = dev.veyra.tv.browser.media.ExternalMediaLauncher.findAudioFallbackUrl(safeUrl)
         val subtitles = dev.veyra.tv.browser.media.ExternalMediaLauncher.getSubtitleCandidates()
+        var effectiveStartMs = startPositionMs
+        var effectiveDurationMs = durationMs
+        if (!pageUrl.isNullOrBlank()) {
+            val cleanPageUrl = pageUrl.substringBefore('#').substringBefore('?')
+            val savedCw = BrowserPreferences.getContinueWatchingItems(this).firstOrNull { item ->
+                val cleanItemUrl = item.url.substringBefore('#').substringBefore('?')
+                item.url == pageUrl || cleanItemUrl == cleanPageUrl
+            }
+            if (savedCw != null && savedCw.progressSeconds >= 2L) {
+                val savedMs = savedCw.progressSeconds * 1000L
+                if (effectiveDurationMs <= 0L && savedCw.durationSeconds > 0L) {
+                    effectiveDurationMs = savedCw.durationSeconds * 1000L
+                }
+                val nearEnd = effectiveDurationMs > 0L && savedMs >= effectiveDurationMs - 5_000L
+                if (!nearEnd && savedMs > effectiveStartMs) {
+                    effectiveStartMs = savedMs
+                }
+            }
+        }
         val intent = PlayerActivity.createIntent(
             context = this,
             streamUrl = safeUrl,
@@ -3860,8 +3897,8 @@ class MainActivity : AppCompatActivity() {
             audioFallbackUrl = audioFallback,
             subtitleUrls = subtitles,
             pageUrl = pageUrl,
-            startPositionMs = startPositionMs,
-            durationMs = durationMs
+            startPositionMs = effectiveStartMs,
+            durationMs = effectiveDurationMs
         )
 
         val am = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
@@ -4153,6 +4190,7 @@ class MainActivity : AppCompatActivity() {
                         val freedText = CacheManager.formatSize(freedBytes)
                         val remaining = CacheManager.formatSize(CacheManager.measureTotalCacheBytes(this))
                         handle.updateBadge(remaining, false)
+                        updateHeroCard()
                         showHudToast("Cleared $freedText cache (logins preserved)")
                     }
                 },
@@ -4491,12 +4529,35 @@ class MainActivity : AppCompatActivity() {
             title = "Saved Bookmarks",
             subtitle = "${bookmarks.size} saved",
             items = bookmarks.map { bm ->
+                val host = UrlHandler.extractHost(bm.url)
                 TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_nav_bookmark,
-                    title = bm.title.ifBlank { UrlHandler.extractHost(bm.url) },
-                    badge = UrlHandler.extractHost(bm.url).take(16)
+                    title = bm.title.ifBlank { host },
+                    badge = host.take(16),
+                    dismissOnClick = false
                 ) {
-                    loadWebPage(bm.url)
+                    sideDrawerController.showMenu(
+                        title = bm.title.ifBlank { host },
+                        subtitle = host,
+                        pushToBackStack = true,
+                        items = listOf(
+                            TvSideDrawerController.DrawerItem.Action(
+                                iconRes = R.drawable.ic_ref_globe,
+                                title = "Open",
+                                badge = "Go"
+                            ) {
+                                loadWebPage(bm.url)
+                            },
+                            TvSideDrawerController.DrawerItem.Action(
+                                iconRes = R.drawable.ic_ref_trash,
+                                title = "Remove Bookmark",
+                                badge = "Delete",
+                                isDestructive = true
+                            ) {
+                                showDeleteBookmarkDialog(bm)
+                            }
+                        )
+                    )
                 }
             }
         )

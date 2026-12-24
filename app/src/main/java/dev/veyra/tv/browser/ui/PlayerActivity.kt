@@ -180,6 +180,7 @@ class PlayerActivity : AppCompatActivity() {
     private var lastSurfaceH: Int = 0
     private var effectiveRefererHost: String = "none"
     private var lastRateLimitRetryAfterMs: Long = -1L
+    private var heroFrameCaptured: Boolean = false
     private var cursorView: android.widget.ImageView? = null
     private var pointerX: Float = -1f
     private var pointerY: Float = -1f
@@ -1165,6 +1166,9 @@ class PlayerActivity : AppCompatActivity() {
         val posMs = p.currentPosition.coerceAtLeast(0L)
         val durMs = p.duration.coerceAtLeast(0L)
         if (posMs < 2_000L || durMs <= 0L) return
+        if (!heroFrameCaptured && p.playbackState == Player.STATE_READY) {
+            captureHeroFrameIfNeeded(url)
+        }
         val now = System.currentTimeMillis()
         if (!force && now - lastCwSavedAtMs < CW_SAVE_INTERVAL_MS) return
         lastCwSavedAtMs = now
@@ -1177,6 +1181,47 @@ class PlayerActivity : AppCompatActivity() {
             progressSeconds = posMs / 1000L,
             durationSeconds = durMs / 1000L
         )
+    }
+
+    private fun captureHeroFrameIfNeeded(pageUrl: String) {
+        if (heroFrameCaptured || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (surfaceView.width <= 0 || surfaceView.height <= 0 || !surfaceView.holder.surface.isValid) return
+        heroFrameCaptured = true
+        val existing = dev.veyra.tv.browser.storage.HeroThumbnailCache.get(this, pageUrl)
+        if (existing != null && !existing.isRecycled && existing.width >= 640) return
+        try {
+            val outBmp = android.graphics.Bitmap.createBitmap(960, 540, android.graphics.Bitmap.Config.ARGB_8888)
+            android.view.PixelCopy.request(
+                surfaceView,
+                outBmp,
+                { copyResult ->
+                    if (copyResult == android.view.PixelCopy.SUCCESS && !isBlackFrame(outBmp)) {
+                        dev.veyra.tv.browser.storage.HeroThumbnailCache.put(this, pageUrl, outBmp)
+                    } else {
+                        outBmp.recycle()
+                        heroFrameCaptured = false
+                    }
+                },
+                handler
+            )
+        } catch (_: Throwable) {
+            heroFrameCaptured = false
+        }
+    }
+
+    private fun isBlackFrame(bmp: android.graphics.Bitmap): Boolean {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 0 || h <= 0) return true
+        var brightPixels = 0
+        for (i in 1..3) {
+            for (j in 1..3) {
+                val px = bmp.getPixel((w * i) / 4, (h * j) / 4)
+                val lum = ((px shr 16 and 0xFF) + (px shr 8 and 0xFF) + (px and 0xFF)) / 3
+                if (lum > 18) brightPixels++
+            }
+        }
+        return brightPixels < 2
     }
 
     private fun showOverlayTemporarily() {

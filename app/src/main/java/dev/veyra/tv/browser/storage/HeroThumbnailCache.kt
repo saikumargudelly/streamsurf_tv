@@ -36,6 +36,16 @@ object HeroThumbnailCache {
     @Volatile
     private var memoryCache: LruCache<String, Bitmap>? = null
 
+    fun clear(context: Context) {
+        try {
+            memoryCache?.evictAll()
+        } catch (_: Throwable) {}
+        try {
+            val dir = java.io.File(context.applicationContext.filesDir, DISK_SUBDIR)
+            if (dir.exists()) dir.deleteRecursively()
+        } catch (_: Throwable) {}
+    }
+
     private fun getMemoryCache(context: Context): LruCache<String, Bitmap> {
         memoryCache?.let { return it }
         synchronized(this) {
@@ -175,6 +185,9 @@ object HeroThumbnailCache {
                     readTimeout = 4000
                     instanceFollowRedirects = true
                     setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                    if (pageUrl.startsWith("http", ignoreCase = true)) {
+                        setRequestProperty("Referer", pageUrl)
+                    }
                 }
                 if (conn.responseCode == HttpURLConnection.HTTP_OK) {
                     val bytes = conn.inputStream.use { it.readBytes() }
@@ -241,5 +254,5 @@ object HeroThumbnailCache {
         }
     }
 
-    private fun getDiskDir(context: Context): File = File(context.applicationContext.cacheDir, DISK_SUBDIR)
+    private fun getDiskDir(context: Context): File = File(context.applicationContext.filesDir, DISK_SUBDIR)
 }

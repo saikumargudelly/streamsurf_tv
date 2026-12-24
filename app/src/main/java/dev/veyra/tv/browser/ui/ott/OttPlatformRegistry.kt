@@ -38,7 +38,11 @@ enum class OttPlatform(
             "amazon.in/gp/video",
             "amazonprime.com"
         ),
-        nativePackages = listOf("com.amazon.amazonvideo.livingroom")
+        nativePackages = listOf(
+            "com.amazon.amazonvideo.livingroom",
+            "com.amazon.avod.thirdpartyclient",
+            "com.amazon.firebat"
+        )
     ),
     HOTSTAR(
         id = "hotstar",
@@ -52,7 +56,11 @@ enum class OttPlatform(
             "jiohotstar.in",
             "disneyplus.com"
         ),
-        nativePackages = listOf("in.startv.hotstar")
+        nativePackages = listOf(
+            "in.startv.hotstar",
+            "in.startv.hotstar.dplus.tv",
+            "com.disney.disneyplus"
+        )
     ),
     NETFLIX(
         id = "netflix",
@@ -60,7 +68,10 @@ enum class OttPlatform(
         iconResId = R.drawable.ic_ott_netflix,
         defaultUrl = "https://www.netflix.com",
         domains = listOf("netflix.com"),
-        nativePackages = listOf("com.netflix.ninja")
+        nativePackages = listOf(
+            "com.netflix.ninja",
+            "com.netflix.mediaclient"
+        )
     ),
     SONYLIV(
         id = "sonyliv",
@@ -68,7 +79,10 @@ enum class OttPlatform(
         iconResId = R.drawable.ic_ott_sonyliv,
         defaultUrl = "https://www.sonyliv.com",
         domains = listOf("sonyliv.com"),
-        nativePackages = listOf("com.sonyliv")
+        nativePackages = listOf(
+            "com.sonyliv",
+            "com.sony.dtv.sonyliv"
+        )
     ),
     ZEE5(
         id = "zee5",
@@ -76,7 +90,10 @@ enum class OttPlatform(
         iconResId = R.drawable.ic_ott_zee5,
         defaultUrl = "https://www.zee5.com",
         domains = listOf("zee5.com"),
-        nativePackages = listOf("com.graymatrix.did")
+        nativePackages = listOf(
+            "com.graymatrix.did",
+            "com.zee5.aosp"
+        )
     ),
     JIOCINEMA(
         id = "jiocinema",
@@ -84,7 +101,10 @@ enum class OttPlatform(
         iconResId = R.drawable.ic_ott_jiocinema,
         defaultUrl = "https://www.jiocinema.com",
         domains = listOf("jiocinema.com"),
-        nativePackages = listOf("com.jio.media.stb.ondemand")
+        nativePackages = listOf(
+            "com.jio.media.stb.ondemand",
+            "com.jio.media.jiocinema"
+        )
     ),
     APPLE_TV(
         id = "apple_tv",
@@ -96,7 +116,10 @@ enum class OttPlatform(
             "apple.com/tv",
             "apple.com/apple-tv-plus"
         ),
-        nativePackages = listOf("com.apple.atve.androidtv.appletv")
+        nativePackages = listOf(
+            "com.apple.atve.androidtv.appletv",
+            "com.apple.atve.amazon.appletv"
+        )
     )
 }
 

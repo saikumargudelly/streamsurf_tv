@@ -54,6 +54,7 @@ object CacheManager {
         }
 
         ioExecutor.execute {
+            HeroThumbnailCache.clear(appContext)
             pruneAppCaches(appContext, deleteAllUpdates = true)
             val afterBytes = measureTotalCacheBytes(appContext)
             val freed = (beforeBytes - afterBytes).coerceAtLeast(0L)
@@ -98,6 +99,7 @@ object CacheManager {
         }
 
         ioExecutor.execute {
+            HeroThumbnailCache.clear(appContext)
             pruneAppCaches(appContext, deleteAllUpdates = true)
             // Also wipe ServiceWorker storage directory if present
             val webViewDir = File(appContext.dataDir, "app_webview")
