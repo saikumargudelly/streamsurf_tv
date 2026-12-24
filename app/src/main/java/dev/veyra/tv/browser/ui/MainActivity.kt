@@ -699,6 +699,9 @@ class MainActivity : AppCompatActivity() {
                 handler.removeCallbacks(revealWebViewFallbackRunnable)
                 cancelPendingErrorRetry()
                 hideWebErrorOverlay()
+                if (webChromeClient.isFullscreen) {
+                    webChromeClient.onHideCustomView()
+                }
                 setPageLoadingState(false)
                 controller.clearDeadWebViewReference()
                 if (!isActivityResumed) {
@@ -2343,7 +2346,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        stopLanRemoteServer(clearPersistence = false)
+        if (!playerLaunchInFlight) {
+            stopLanRemoteServer(clearPersistence = false)
+        }
         networkMonitor.stop()
         abandonPlaybackAudioFocus()
         controller.setRendererActive(false)
@@ -2467,7 +2472,7 @@ class MainActivity : AppCompatActivity() {
                         val nextEnabled = !currentlyEnabled
                         BrowserPreferences.setSiteShieldEnabled(this, siteDomain, nextEnabled)
                         if (nextEnabled) {
-                            ContentBlocker.removeAllowlistedHost(siteDomain)
+                            ContentBlocker.removeAllowlistedHost(siteDomain, this)
                         } else {
                             ContentBlocker.allowlistHost(siteDomain)
                         }
@@ -2793,6 +2798,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onNavigate(input: String) {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
+                        PlayerActivity.activeInstance?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }?.finish()
                         dismissRemoteDialogIfShowing()
                         dismissBrowserMenu()
                         if (::searchModalController.isInitialized && searchModalController.isOpen) {
@@ -2866,6 +2872,11 @@ class MainActivity : AppCompatActivity() {
                 override fun onPointer(dx: Float, dy: Float, click: Boolean, scrollY: Float) {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
+                        val activePlayer = PlayerActivity.activeInstance?.get()
+                        if (activePlayer != null && !activePlayer.isFinishing && !activePlayer.isDestroyed) {
+                            activePlayer.handleRemotePointer(dx, dy, click)
+                            return@runOnUiThread
+                        }
                         dismissRemoteDialogIfShowing()
                         val menuOpen = ::sideDrawerController.isInitialized && sideDrawerController.isOpen
                         if (dx != 0f || dy != 0f) {
@@ -2878,7 +2889,12 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         if (scrollY != 0f) {
-                            pointerController.scrollBy(0, scrollY.toInt())
+                            if (menuOpen) {
+                                sideDrawerController.handlePointerScroll(scrollY.toInt())
+                                scheduleMenuAutoClose()
+                            } else {
+                                pointerController.scrollBy(0, scrollY.toInt())
+                            }
                         }
                         if (click) {
                             if (menuOpen) {
@@ -2894,6 +2910,10 @@ class MainActivity : AppCompatActivity() {
                 override fun onAction(action: String) {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
+                        val activePlayer = PlayerActivity.activeInstance?.get()
+                        if (activePlayer != null && !activePlayer.isFinishing && !activePlayer.isDestroyed) {
+                            if (activePlayer.dispatchRemoteAction(action)) return@runOnUiThread
+                        }
                         handleRemoteAction(action)
                     }
                 }
@@ -3201,6 +3221,25 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             try {
                 if (!isFinishing && !isDestroyed && ::binding.isInitialized) {
+                    val activePlayer = PlayerActivity.activeInstance?.get()
+                    if (activePlayer != null && !activePlayer.isFinishing && !activePlayer.isDestroyed) {
+                        val json = org.json.JSONObject().apply {
+                            put("title", activePlayer.getDisplayTitleNow())
+                            put("url", parkedPlayerPageUrl ?: controller.currentUrl ?: "")
+                            put("isHome", false)
+                            put("toolbarOpen", activePlayer.isOverlayOpenNow())
+                            put("menuOpen", false)
+                            put("fullscreen", true)
+                            put("playing", activePlayer.isPlayingNow())
+                            put("muted", activePlayer.isMutedNow())
+                            put("inputFocused", false)
+                            put("inputTarget", "none")
+                            put("inputText", "")
+                        }
+                        out.set(json.toString())
+                        latch.countDown()
+                        return@runOnUiThread
+                    }
                     val isHome = binding.browserContainer.visibility != View.VISIBLE
                     val nativeEt = activeNativeEditText()
                     val inputFocused: Boolean
@@ -3236,7 +3275,7 @@ class MainActivity : AppCompatActivity() {
                         put("title", title)
                         put("url", url)
                         put("isHome", isHome)
-                        put("toolbarOpen", isNavToolbarVisible)
+                        put("toolbarOpen", !isHome && isNavToolbarVisible)
                         put("menuOpen", ::sideDrawerController.isInitialized && sideDrawerController.isOpen)
                         put("fullscreen", webChromeClient.isFullscreen)
                         put("playing", remoteVideoPlaying)
@@ -3556,8 +3595,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun dispatchRemoteKey(keyCode: Int) {
         val now = SystemClock.uptimeMillis()
-        dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-        dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
+        val up = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
+        if (::sideDrawerController.isInitialized && sideDrawerController.isOpen) {
+            if (sideDrawerController.handleKeyEvent(down)) {
+                sideDrawerController.handleKeyEvent(up)
+                return
+            }
+        }
+        dispatchKeyEvent(down)
+        dispatchKeyEvent(up)
     }
 
     private fun handleRemoteAction(action: String) {
@@ -3587,8 +3634,12 @@ class MainActivity : AppCompatActivity() {
             "reload" -> {
                 dismissBrowserMenu()
                 if (binding.browserContainer.visibility == View.VISIBLE) {
-                    controller.reload()
-                    showHudToast("Page reloaded")
+                    if (isWebErrorOverlayVisible) {
+                        currentFailedUrl?.let { loadWebPage(it) }
+                    } else {
+                        controller.reload()
+                        showHudToast("Page reloaded")
+                    }
                 }
             }
             "toolbar" -> {
@@ -3608,6 +3659,7 @@ class MainActivity : AppCompatActivity() {
             }
             "tabs" -> {
                 dismissBrowserMenu()
+                showHomeScreen()
                 showTabsPage()
             }
             "play_pause" -> toggleFullscreenVideoPlayPause()
@@ -3960,6 +4012,27 @@ class MainActivity : AppCompatActivity() {
                     BrowserPreferences.setHttpsFirstEnabled(this, next)
                     handle.updateBadge(if (next) "ON" else "OFF", next)
                     showHudToast(if (next) "HTTPS-First: ON" else "HTTPS-First: OFF")
+                },
+                TvSideDrawerController.DrawerItem.Action(
+                    iconRes = R.drawable.ic_ref_globe,
+                    title = "Desktop Mode",
+                    badge = if (BrowserPreferences.isDesktopMode(this)) "ON" else "OFF",
+                    badgeActive = BrowserPreferences.isDesktopMode(this),
+                    dismissOnClick = false
+                ) { handle ->
+                    val next = controller.toggleDesktopMode()
+                    val currentUrl = controller.webView?.url
+                    if (!currentUrl.isNullOrBlank() && currentUrl != "about:blank" &&
+                        binding.browserContainer.visibility == View.VISIBLE
+                    ) {
+                        BrowserPreferences.setDomainDesktopMode(
+                            this,
+                            UrlHandler.extractHost(currentUrl),
+                            next
+                        )
+                    }
+                    handle.updateBadge(if (next) "ON" else "OFF", next)
+                    showHudToast(if (next) "Desktop Mode: ON" else "Desktop Mode: OFF")
                 },
                 TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_ott_youtube,

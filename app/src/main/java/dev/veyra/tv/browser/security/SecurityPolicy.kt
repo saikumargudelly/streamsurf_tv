@@ -1934,6 +1934,28 @@ object SecurityPolicy {
         try { handler.remove() } catch (_: Throwable) {}
     }
 
+    /**
+     * Releases static [androidx.webkit.ScriptHandler] references tied to a destroyed [webView]
+     * so Chromium proxies and Activity context cannot leak across tear-downs.
+     */
+    fun clearScriptHandlers(webView: WebView?) {
+        val wvHash = if (webView != null) System.identityHashCode(webView) else 0
+        if (wvHash == 0 || lastShieldScriptWebViewHash == wvHash) {
+            removeScriptHandler(shieldScriptHandler)
+            shieldScriptHandler = null
+            lastShieldScriptWebViewHash = 0
+        }
+        if (wvHash == 0 || lastQualityWebViewHash == wvHash) {
+            removeScriptHandler(dprScriptHandler)
+            dprScriptHandler = null
+            removeScriptHandler(mediaPlaybackScriptHandler)
+            mediaPlaybackScriptHandler = null
+            removeScriptHandler(blurGuardScriptHandler)
+            blurGuardScriptHandler = null
+            lastQualityWebViewHash = 0
+        }
+    }
+
     private fun registerDocStartScript(
         webView: WebView,
         script: String,

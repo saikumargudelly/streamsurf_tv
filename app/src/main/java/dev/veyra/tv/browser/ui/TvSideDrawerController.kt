@@ -218,6 +218,13 @@ class TvSideDrawerController(
             screenY >= top && screenY <= top + panelView.height
     }
 
+    fun handlePointerScroll(dy: Int): Boolean {
+        if (!isOpen || !::scrollView.isInitialized || scrollView.visibility != View.VISIBLE) return false
+        scrollView.smoothScrollBy(0, dy)
+        onUserInteraction?.invoke()
+        return true
+    }
+
     fun handlePointerClick(screenX: Float, screenY: Float): Boolean {
         if (!isOpen || !::panelView.isInitialized) return false
         if (!isPointInsidePanel(screenX, screenY)) {

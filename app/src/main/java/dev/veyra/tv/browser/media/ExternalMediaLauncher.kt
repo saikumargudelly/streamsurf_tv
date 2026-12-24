@@ -171,7 +171,7 @@ object ExternalMediaLauncher {
         }
         val deque = detectedStreams.computeIfAbsent(tabKey) { java.util.ArrayDeque() }
         synchronized(deque) {
-            if (deque.lastOrNull() == url) return
+            deque.remove(url)
             if (deque.size >= MAX_DETECTED_STREAMS_PER_TAB) deque.removeFirst()
             deque.addLast(url)
         }
@@ -189,18 +189,23 @@ object ExternalMediaLauncher {
      * over video-only, audio-only, subtitle, or chunklist sub-playlists.
      */
     private fun streamPriorityScore(url: String): Int {
-        val name = url.substringBefore('#').substringBefore('?').substringAfterLast('/').lowercase()
-        val isSubOrAudio = name.contains("audio") || name.contains("subtitle") ||
+        val path = url.substringBefore('#').substringBefore('?').lowercase()
+        val name = path.substringAfterLast('/')
+        val isSubOrAudio = path.contains("/audio/") || path.contains("/subtitle") ||
+            path.contains("/caption") || path.contains("/sub/") || path.contains("/subs/") ||
+            name.contains("audio") || name.contains("subtitle") ||
             name.contains("caption") || name.startsWith("sub_") || name.startsWith("subs_")
         if (isSubOrAudio) return 0
+        if (name.contains("master") || name.contains("manifest")) return 5
         val isVariant = name.startsWith("video_") || name.contains("chunklist") ||
+            path.contains("/720p/") || path.contains("/1080p/") || path.contains("/1440p/") ||
+            path.contains("/2160p/") || path.contains("/4k/") || path.contains("/video/") ||
             name.contains("_720p") || name.contains("_1080p") || name.contains("_1440p") ||
             name.contains("_1600p") || name.contains("_2160p") || name.contains("_4k") ||
             name.contains("-720p") || name.contains("-1080p") || name.contains("-1440p") ||
             name.contains("-1600p") || name.contains("-2160p") || name.contains("-4k")
         if (isVariant) return 2
-        val isMaster = name.contains("master") || name.contains("index") ||
-            name.contains("playlist") || name.contains("manifest")
+        val isMaster = name.contains("index") || name.contains("playlist")
         if (isMaster) return 5
         return 3
     }
@@ -209,6 +214,8 @@ object ExternalMediaLauncher {
      * Finds a matching `audio_*` `.m3u8` from the same directory prefix as [videoUrl], if present.
      */
     fun findAudioFallbackUrl(videoUrl: String, tabKey: String = "default"): String? {
+        val vName = videoUrl.substringBefore('#').substringBefore('?').substringAfterLast('/').lowercase()
+        if (vName.contains("master") || vName.contains("manifest")) return null
         val prefix = MediaPlayerHelper.directoryPrefix(videoUrl) ?: return null
         val deque = detectedStreams[tabKey] ?: return null
         return synchronized(deque) {

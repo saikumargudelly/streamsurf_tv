@@ -155,6 +155,10 @@ class VeyraWebViewClient(
     }
 
     private fun handleUrlNavigation(view: WebView?, url: String, request: WebResourceRequest? = null): Boolean {
+        val isMainFrame = request == null || request.isForMainFrame
+        if (!isMainFrame) {
+            return !UrlHandler.isAllowedScheme(url)
+        }
         if (BuildConfig.DEBUG) android.util.Log.d("VeyraNav", "handleUrlNavigation: $url")
         // Enforce desktop YouTube when coming from m.youtube.com.
         // Post to defer out of the shouldOverrideUrlLoading callback to prevent double-navigation.

@@ -71,6 +71,8 @@ import java.net.URI
 class PlayerActivity : AppCompatActivity() {
 
     companion object {
+        @Volatile
+        var activeInstance: java.lang.ref.WeakReference<PlayerActivity>? = null
         private const val TAG = "VeyraPlayer"
         const val EXTRA_STREAM_URL = "stream_url"
         const val EXTRA_PAGE_URL = "page_url"
@@ -178,6 +180,9 @@ class PlayerActivity : AppCompatActivity() {
     private var lastSurfaceH: Int = 0
     private var effectiveRefererHost: String = "none"
     private var lastRateLimitRetryAfterMs: Long = -1L
+    private var cursorView: android.widget.ImageView? = null
+    private var pointerX: Float = -1f
+    private var pointerY: Float = -1f
 
     private val handler = Handler(Looper.getMainLooper())
     private var pendingPrepareRunnable: Runnable? = null
@@ -186,6 +191,7 @@ class PlayerActivity : AppCompatActivity() {
             overlay.visibility = View.GONE
             topScrim.visibility = View.GONE
         }
+        cursorView?.visibility = View.GONE
     }
     private val progressUpdateRunnable = object : Runnable {
         override fun run() {
@@ -269,6 +275,18 @@ class PlayerActivity : AppCompatActivity() {
         playerRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             applySurfaceAspectSize()
         }
+
+        val sizePx = (28f * resources.displayMetrics.density).toInt()
+        cursorView = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_tv_pointer)
+            scaleType = android.widget.ImageView.ScaleType.FIT_START
+            visibility = View.GONE
+            isFocusable = false
+            isClickable = false
+            translationZ = 40f
+        }.also { iv ->
+            playerRoot.addView(iv, FrameLayout.LayoutParams(sizePx, sizePx))
+        }
     }
 
     private fun attachFocusAnimation(view: View, focusScale: Float = 1.08f, label: TextView? = null) {
@@ -337,6 +355,8 @@ class PlayerActivity : AppCompatActivity() {
             openPicker(PickerMode.ASPECT)
         }
         errorRetryBtn.setOnClickListener {
+            lastRateLimitRetryAfterMs = -1L
+            isScrubbing = false
             errorOverlay.visibility = View.GONE
             player?.let {
                 isPrepared = true
@@ -487,17 +507,24 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
 
-        // Conservative buffers for 2 GB RAM TVs so 4K segments don't spike heap
+        // Scale buffer budget based on live free RAM so 4K doesn't starve on 24 MB while staying safe on tight TVs
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val memInfo = android.app.ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(memInfo)
+        val availMb = memInfo.availMem / (1024 * 1024)
+        val highRamHeadroom = availMb >= 250L
+        val targetBufferMb = if (highRamHeadroom) 48 else 24
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 15_000,
-                /* maxBufferMs = */ 30_000,
+                /* minBufferMs = */ if (highRamHeadroom) 20_000 else 15_000,
+                /* maxBufferMs = */ if (highRamHeadroom) 45_000 else 30_000,
                 /* bufferForPlaybackMs = */ 2_000,
                 /* bufferForPlaybackAfterRebufferMs = */ 4_000
             )
-            .setTargetBufferBytes(24 * 1024 * 1024)
+            .setTargetBufferBytes(targetBufferMb * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
+        Log.i(TAG, "LoadControl budget=${targetBufferMb}MB availMb=$availMb")
 
         // Prefer platform hardware decoders; no software extension bloat
         val renderersFactory = DefaultRenderersFactory(this)
@@ -1092,7 +1119,14 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun togglePlayPause() {
         val p = player ?: return
-        if (p.isPlaying) p.pause() else p.play()
+        if (p.playbackState == Player.STATE_ENDED) {
+            p.seekTo(0L)
+            p.play()
+        } else if (p.isPlaying) {
+            p.pause()
+        } else {
+            p.play()
+        }
     }
 
     private fun seekBy(deltaMs: Long) {
@@ -1160,6 +1194,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showError(msg: String) {
+        handler.removeCallbacks(hideOverlayRunnable)
+        isScrubbing = false
         val isRateLimited = msg.contains("429")
         errorMessage.text = if (isRateLimited) {
             "This server is limiting requests (HTTP 429). Wait a moment to retry, or return to the browser to try another mirror or HLS stream."
@@ -1185,6 +1221,35 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
+            if (cursorView?.visibility == View.VISIBLE) {
+                val step = (if (event.repeatCount >= 4) 56f else 28f) * resources.displayMetrics.density
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        handleRemotePointer(0f, -step, click = false)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        handleRemotePointer(0f, step, click = false)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        handleRemotePointer(-step, 0f, click = false)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        handleRemotePointer(step, 0f, click = false)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER -> {
+                        handleRemotePointer(0f, 0f, click = true)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_BACK -> {
+                        cursorView?.visibility = View.GONE
+                        return true
+                    }
+                }
+            }
             when (event.keyCode) {
                 KeyEvent.KEYCODE_BACK -> {
                     when {
@@ -1195,6 +1260,7 @@ class PlayerActivity : AppCompatActivity() {
                         overlay.visibility == View.VISIBLE && errorOverlay.visibility != View.VISIBLE -> {
                             overlay.visibility = View.GONE
                             topScrim.visibility = View.GONE
+                            cursorView?.visibility = View.GONE
                             return true
                         }
                     }
@@ -1291,10 +1357,189 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        activeInstance = java.lang.ref.WeakReference(this)
+    }
+
     override fun onPause() {
         super.onPause()
+        handler.removeCallbacks(hideOverlayRunnable)
+        handler.removeCallbacks(progressUpdateRunnable)
+        if (activeInstance?.get() === this) activeInstance = null
         maybeSaveContinueWatching(force = true)
         player?.pause()
+    }
+
+    /**
+     * Handles commands forwarded from [dev.veyra.tv.browser.remote.LanRemoteServer] while
+     * [PlayerActivity] is in the foreground.
+     */
+    fun dispatchRemoteAction(action: String): Boolean {
+        if (isFinishing || isDestroyed) return false
+        when (action.lowercase(java.util.Locale.ROOT)) {
+            "dpad_up", "up" -> dispatchKeyPair(KeyEvent.KEYCODE_DPAD_UP)
+            "dpad_down", "down" -> dispatchKeyPair(KeyEvent.KEYCODE_DPAD_DOWN)
+            "dpad_left", "left" -> dispatchKeyPair(KeyEvent.KEYCODE_DPAD_LEFT)
+            "dpad_right", "right" -> dispatchKeyPair(KeyEvent.KEYCODE_DPAD_RIGHT)
+            "dpad_center", "ok", "enter", "center", "select" -> dispatchKeyPair(KeyEvent.KEYCODE_DPAD_CENTER)
+            "back" -> dispatchKeyPair(KeyEvent.KEYCODE_BACK)
+            "play" -> dispatchKeyPair(KeyEvent.KEYCODE_MEDIA_PLAY)
+            "pause" -> dispatchKeyPair(KeyEvent.KEYCODE_MEDIA_PAUSE)
+            "play_pause", "playpause" -> dispatchKeyPair(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            "seek_back", "rewind", "rw" -> {
+                seekBy(-SEEK_STEP_MS)
+                showOverlayTemporarily()
+            }
+            "seek_fwd", "fast_forward", "ff" -> {
+                seekBy(SEEK_STEP_MS)
+                showOverlayTemporarily()
+            }
+            "mute" -> {
+                val p = player ?: return true
+                p.volume = if (p.volume > 0f) 0f else 1f
+                showOverlayTemporarily()
+            }
+            "vol_up" -> {
+                val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+                am?.adjustStreamVolume(
+                    android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.ADJUST_RAISE,
+                    android.media.AudioManager.FLAG_SHOW_UI
+                )
+            }
+            "vol_down" -> {
+                val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+                am?.adjustStreamVolume(
+                    android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.ADJUST_LOWER,
+                    android.media.AudioManager.FLAG_SHOW_UI
+                )
+            }
+            "toolbar" -> {
+                if (overlay.visibility == View.VISIBLE) {
+                    overlay.visibility = View.GONE
+                    topScrim.visibility = View.GONE
+                    cursorView?.visibility = View.GONE
+                } else {
+                    showOverlayTemporarily()
+                }
+            }
+            "mode_pointer" -> {
+                handleRemotePointer(0f, 0f, click = false)
+            }
+            "mode_dpad" -> {
+                cursorView?.visibility = View.GONE
+                showOverlayTemporarily()
+            }
+            "fullscreen" -> {
+                if (overlay.visibility == View.VISIBLE) {
+                    overlay.visibility = View.GONE
+                    topScrim.visibility = View.GONE
+                    cursorView?.visibility = View.GONE
+                } else {
+                    showOverlayTemporarily()
+                }
+            }
+            "reload" -> {
+                pendingPrepareRunnable?.let {
+                    handler.removeCallbacks(it)
+                    pendingPrepareRunnable = null
+                }
+                lastRateLimitRetryAfterMs = -1L
+                isScrubbing = false
+                errorOverlay.visibility = View.GONE
+                player?.let {
+                    isPrepared = true
+                    it.prepare()
+                    it.play()
+                }
+                showOverlayTemporarily()
+            }
+            "home", "tabs" -> {
+                finish()
+                return false
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    private fun dispatchKeyPair(keyCode: Int) {
+        dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+    }
+
+    fun handleRemotePointer(dx: Float, dy: Float, click: Boolean) {
+        if (isFinishing || isDestroyed) return
+        val rootW = playerRoot.width.toFloat()
+        val rootH = playerRoot.height.toFloat()
+        if (rootW > 0f && rootH > 0f) {
+            if (pointerX < 0f || pointerY < 0f) {
+                pointerX = rootW / 2f
+                pointerY = rootH / 2f
+            }
+            pointerX = (pointerX + dx).coerceIn(0f, (rootW - 8f).coerceAtLeast(0f))
+            pointerY = (pointerY + dy).coerceIn(0f, (rootH - 8f).coerceAtLeast(0f))
+            cursorView?.let { cv ->
+                cv.translationX = pointerX
+                cv.translationY = pointerY
+                if (cv.visibility != View.VISIBLE) cv.visibility = View.VISIBLE
+            }
+        }
+        showOverlayTemporarily()
+        if (!click) return
+        val hit = findClickableAtPoint(pointerX.toInt(), pointerY.toInt())
+        when {
+            hit === seekBar -> {
+                val loc = IntArray(2)
+                seekBar.getLocationInWindow(loc)
+                val w = seekBar.width.coerceAtLeast(1)
+                val frac = ((pointerX - loc[0]) / w.toFloat()).coerceIn(0f, 1f)
+                val dur = player?.duration?.coerceAtLeast(0L) ?: 0L
+                if (dur > 0L) player?.seekTo((dur * frac).toLong())
+            }
+            hit != null -> hit.performClick()
+            else -> togglePlayPause()
+        }
+    }
+
+    private fun findClickableAtPoint(x: Int, y: Int): View? {
+        val loc = IntArray(2)
+        fun hit(v: View?): Boolean {
+            if (v == null || v.visibility != View.VISIBLE) return false
+            v.getLocationInWindow(loc)
+            return x >= loc[0] && x <= loc[0] + v.width && y >= loc[1] && y <= loc[1] + v.height
+        }
+        if (errorOverlay.visibility == View.VISIBLE) {
+            if (hit(errorCloseBtn)) return errorCloseBtn
+            if (hit(errorRetryBtn)) return errorRetryBtn
+            return null
+        }
+        if (trackPicker.visibility == View.VISIBLE) {
+            for (i in 0 until trackList.childCount) {
+                val child = trackList.getChildAt(i)
+                if (child is android.view.ViewGroup) {
+                    for (j in 0 until child.childCount) {
+                        val sub = child.getChildAt(j)
+                        if (sub.isClickable && hit(sub)) return sub
+                    }
+                } else if (child.isClickable && hit(child)) {
+                    return child
+                }
+            }
+            return null
+        }
+        if (overlay.visibility == View.VISIBLE) {
+            val controls = arrayOf<View>(
+                btnPlayPause, btnRewind, btnForward,
+                btnSubtitles, btnQuality, btnAudio, btnSpeed, btnAspect, seekBar
+            )
+            for (v in controls) {
+                if (hit(v)) return v
+            }
+        }
+        return null
     }
 
     override fun onStop() {
@@ -1305,7 +1550,13 @@ class PlayerActivity : AppCompatActivity() {
         super.onStop()
     }
 
+    fun isPlayingNow(): Boolean = player?.isPlaying == true
+    fun isMutedNow(): Boolean = (player?.volume ?: 1f) <= 0f
+    fun getDisplayTitleNow(): String = displayTitle
+    fun isOverlayOpenNow(): Boolean = overlay.visibility == View.VISIBLE
+
     override fun onDestroy() {
+        if (activeInstance?.get() === this) activeInstance = null
         handler.removeCallbacksAndMessages(null)
         resetContentFrameRate()
         mediaSession?.let {

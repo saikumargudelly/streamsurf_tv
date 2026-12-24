@@ -199,11 +199,12 @@ class VeyraWebViewController(
     fun applyZoom() {
         dev.veyra.tv.browser.storage.BrowserPreferences.setZoomLevel(context, currentZoomPercent)
         webView?.let { wv ->
-            wv.settings.textZoom = currentZoomPercent
             // Preserve 1080p canvas alignment for YouTube TV Leanback
             if (currentUrl?.contains("youtube.com/tv") == true || wv.url?.contains("youtube.com/tv") == true) {
+                wv.settings.textZoom = 100
                 return
             }
+            wv.settings.textZoom = currentZoomPercent
             val zoomRatio = currentZoomPercent / 100.0
             wv.evaluateJavascript(
                 "(function() { if (document.body) { document.body.style.zoom = '$zoomRatio'; } })();",
@@ -597,7 +598,9 @@ class VeyraWebViewController(
      */
     fun destroyWebView(isDeadProcess: Boolean = false) {
         SecurityPolicy.activeDocumentUrl = null
+        isPaused = false
         webView?.let { wv ->
+            SecurityPolicy.clearScriptHandlers(wv)
             container.removeView(wv)
             if (!isDeadProcess) {
                 SecurityPolicy.flushCookies()
