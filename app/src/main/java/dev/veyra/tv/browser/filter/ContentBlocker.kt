@@ -352,7 +352,7 @@ object ContentBlocker : AdBlockingEngine {
     }
 
     const val EMPTY_M3U8 = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-ENDLIST\n"
-    const val EMPTY_HLS_AD_PLAYLIST = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-ENDLIST\n"
+    const val EMPTY_HLS_AD_PLAYLIST = EMPTY_M3U8
     const val EMPTY_MPD = """<?xml version="1.0" encoding="UTF-8"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" minBufferTime="PT0S" type="static" mediaPresentationDuration="PT0S"><Period duration="PT0S"/></MPD>"""
     const val EMPTY_VAST_XML = """<?xml version="1.0" encoding="UTF-8"?><VAST version="3.0"/>"""
     const val EMPTY_VMAP_XML = """<?xml version="1.0" encoding="UTF-8"?><vmap:VMAP xmlns:vmap="http://www.iab.net/videosuite/vmap" version="1.0"/>"""
@@ -495,8 +495,6 @@ object ContentBlocker : AdBlockingEngine {
             return false
         }
         return pathOnly.endsWith(".xml") ||
-            lower.contains("/vast") ||
-            lower.contains("/vmap") ||
             lower.contains("vast") ||
             lower.contains("vmap") ||
             lower.contains("adtag") ||
@@ -515,8 +513,9 @@ object ContentBlocker : AdBlockingEngine {
 
         // Video ad manifests, segments, and ad config/tag endpoints must return 200 with valid minimal data
         // to prevent player retry backoff and stalls.
-        if (lowerUrl.contains(".m3u8") || lowerUrl.contains("/master.m3u8") || lowerUrl.contains(".mpd") ||
-            lowerUrl.contains(".ts") || lowerUrl.contains(".m4s") || lowerUrl.contains(".mp4") ||
+        val pathOnly = ManifestFetchGuard.stripQueryAndFragment(lowerUrl)
+        if (pathOnly.endsWith(".m3u8") || pathOnly.endsWith("/master.m3u8") || pathOnly.endsWith(".mpd") ||
+            pathOnly.endsWith(".ts") || pathOnly.endsWith(".m4s") || pathOnly.endsWith(".mp4") ||
             lowerUrl.contains("hesads.akamaized.net") ||
             lowerUrl.contains("/sodar/") ||
             lowerUrl.contains("/pagead/") ||
@@ -658,9 +657,8 @@ object ContentBlocker : AdBlockingEngine {
         }
 
         // 4. Hotstar / JioHotstar / Conviva blocked endpoints: return 200 {} JSON so fetch().json() resolves immediately
-        val parsedUri = try { android.net.Uri.parse(lowerUrl) } catch (_: Exception) { null }
-        val host = parsedUri?.host.orEmpty()
-        val path = parsedUri?.path.orEmpty()
+        val host = extractHostFromUrl(lowerUrl).orEmpty()
+        val path = ManifestFetchGuard.stripQueryAndFragment(lowerUrl)
         val isHotstarGroupHost = host == "hotstar.com" || host.endsWith(".hotstar.com") ||
             host == "jiohotstar.com" || host.endsWith(".jiohotstar.com") ||
             host == "conviva.com" || host.endsWith(".conviva.com")

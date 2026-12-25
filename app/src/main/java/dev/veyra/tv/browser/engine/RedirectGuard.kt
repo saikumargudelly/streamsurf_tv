@@ -21,9 +21,6 @@ object RedirectGuard {
     private var lastIntentionalLoadMs: Long = 0L
 
     @Volatile
-    private var lastIntentionalHost: String? = null
-
-    @Volatile
     private var lastRedirectHopMs: Long = 0L
 
     @Volatile
@@ -35,7 +32,6 @@ object RedirectGuard {
 
     fun recordIntentionalLoad(url: String?, nowMs: Long = System.currentTimeMillis()) {
         lastIntentionalLoadMs = nowMs
-        lastIntentionalHost = UrlHandler.extractRegistrableDomain(url).takeIf { it.isNotBlank() }
         crossOriginRedirectCount = 0
         lastRedirectHopMs = 0L
     }
@@ -53,7 +49,6 @@ object RedirectGuard {
     internal fun resetForTest() {
         lastUserGestureMs = 0L
         lastIntentionalLoadMs = 0L
-        lastIntentionalHost = null
         lastRedirectHopMs = 0L
         crossOriginRedirectCount = 0
     }

@@ -34,7 +34,7 @@ class VeyraWebViewController(
     fun updateCurrentUrl(url: String?) {
         if (!url.isNullOrBlank() && url != "about:blank") {
             currentUrl = url
-        SecurityPolicy.activeDocumentUrl = url.takeIf { it != "about:blank" }
+            SecurityPolicy.activeDocumentUrl = url
         }
     }
     var lastTvEntryUrl: String? = null
@@ -131,24 +131,30 @@ class VeyraWebViewController(
             ).show()
             return null
         }.also { wv ->
-            wv.id = dev.veyra.tv.browser.R.id.activeWebView
-            wv.layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            wv.setBackgroundColor(android.graphics.Color.BLACK)
-            wv.overScrollMode = android.view.View.OVER_SCROLL_NEVER
-            wv.isVerticalScrollBarEnabled = false
-            wv.isHorizontalScrollBarEnabled = false
-            SecurityPolicy.applySecurityDefaults(wv, isDesktopMode)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            try {
+                wv.id = dev.veyra.tv.browser.R.id.activeWebView
+                wv.layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                wv.setBackgroundColor(android.graphics.Color.BLACK)
+                wv.overScrollMode = android.view.View.OVER_SCROLL_NEVER
+                wv.isVerticalScrollBarEnabled = false
+                wv.isHorizontalScrollBarEnabled = false
+                SecurityPolicy.applySecurityDefaults(wv, isDesktopMode)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                }
+                wv.isFocusable = true
+                wv.isFocusableInTouchMode = true
+                wv.addJavascriptInterface(VeyraJsBridge(), "VeyraBridge")
+                container.addView(wv)
+                webView = wv
+            } catch (t: Throwable) {
+                try { container.removeView(wv) } catch (_: Throwable) {}
+                try { wv.destroy() } catch (_: Throwable) {}
+                throw t
             }
-            wv.isFocusable = true
-            wv.isFocusableInTouchMode = true
-            wv.addJavascriptInterface(VeyraJsBridge(), "VeyraBridge")
-            container.addView(wv)
-            webView = wv
         }
 
         targetWebView.webViewClient = client
@@ -318,24 +324,7 @@ class VeyraWebViewController(
             val isCrossSiteSwitch = !prevHost.isNullOrBlank() && !nextHost.isNullOrBlank() && !prevHost.equals(nextHost, ignoreCase = true)
             if (isCrossSiteSwitch) {
                 try {
-                    wv.evaluateJavascript(
-                        """
-                        (function() {
-                            try {
-                                var media = document.querySelectorAll('video, audio');
-                                for (var i = 0; i < media.length; i++) {
-                                    try { media[i].pause(); media[i].removeAttribute('src'); media[i].load(); } catch(e) {}
-                                }
-                                var frames = document.querySelectorAll('iframe');
-                                for (var j = 0; j < frames.length; j++) {
-                                    try { frames[j].src = 'about:blank'; frames[j].remove(); } catch(e) {}
-                                }
-                                window.stop();
-                            } catch(e) {}
-                        })();
-                        """.trimIndent(),
-                        null
-                    )
+                    wv.evaluateJavascript(TEARDOWN_MEDIA_JS, null)
                 } catch (_: Throwable) {}
             }
             try { wv.stopLoading() } catch (_: Exception) {}
@@ -462,24 +451,7 @@ class VeyraWebViewController(
         SecurityPolicy.activeDocumentUrl = null
         val wv = webView ?: return
         try {
-            wv.evaluateJavascript(
-                """
-                (function() {
-                    try {
-                        var media = document.querySelectorAll('video, audio');
-                        for (var i = 0; i < media.length; i++) {
-                            try { media[i].pause(); media[i].removeAttribute('src'); media[i].load(); } catch(e) {}
-                        }
-                        var frames = document.querySelectorAll('iframe');
-                        for (var j = 0; j < frames.length; j++) {
-                            try { frames[j].src = 'about:blank'; frames[j].remove(); } catch(e) {}
-                        }
-                        window.stop();
-                    } catch(e) {}
-                })();
-                """.trimIndent(),
-                null
-            )
+            wv.evaluateJavascript(TEARDOWN_MEDIA_JS, null)
         } catch (_: Throwable) {}
         try {
             wv.stopLoading()
@@ -605,9 +577,7 @@ class VeyraWebViewController(
             if (!isDeadProcess) {
                 SecurityPolicy.flushCookies()
                 try { wv.stopLoading() } catch (_: Throwable) {}
-                try { wv.loadUrl("about:blank") } catch (_: Throwable) {}
                 try { wv.clearHistory() } catch (_: Throwable) {}
-                try { wv.clearCache(false) } catch (_: Throwable) {}
                 try { wv.removeJavascriptInterface("VeyraBridge") } catch (_: Throwable) {}
                 try { wv.webViewClient = android.webkit.WebViewClient() } catch (_: Throwable) {}
                 try { wv.webChromeClient = null } catch (_: Throwable) {}
@@ -616,5 +586,23 @@ class VeyraWebViewController(
             wv.destroy()
         }
         webView = null
+    }
+
+    companion object {
+        private val TEARDOWN_MEDIA_JS = """
+            (function() {
+                try {
+                    var media = document.querySelectorAll('video, audio');
+                    for (var i = 0; i < media.length; i++) {
+                        try { media[i].pause(); media[i].removeAttribute('src'); media[i].load(); } catch(e) {}
+                    }
+                    var frames = document.querySelectorAll('iframe');
+                    for (var j = 0; j < frames.length; j++) {
+                        try { frames[j].src = 'about:blank'; frames[j].remove(); } catch(e) {}
+                    }
+                    window.stop();
+                } catch(e) {}
+            })();
+        """.trimIndent()
     }
 }

@@ -344,7 +344,8 @@ class LanRemoteServer(
                 val submit = json.optBoolean("submit", false)
                 val forceNavigate = json.optBoolean("forceNavigate", false)
                 val target = listener.onTypeWithOptions(text, submit, forceNavigate)
-                writeJson(out, 200, "OK", """{"ok":true,"target":"$target"}""", keepAlive)
+                val resp = JSONObject().put("ok", true).put("target", target).toString()
+                writeJson(out, 200, "OK", resp, keepAlive)
             }
             "/api/pointer" -> {
                 val dx = json.optDouble("dx", 0.0).toFloat()

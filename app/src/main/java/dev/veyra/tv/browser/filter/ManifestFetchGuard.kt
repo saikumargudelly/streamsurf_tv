@@ -121,7 +121,7 @@ object ManifestFetchGuard {
                 return null
             }
 
-            if (conn.contentLength > MAX_MANIFEST_BYTES) return null
+            if (conn.contentLengthLong > MAX_MANIFEST_BYTES) return null
             val rawBytes = readBounded(conn.inputStream, MAX_MANIFEST_BYTES) ?: return null
             rawBytes.toString(Charsets.UTF_8)
         } catch (_: Throwable) {

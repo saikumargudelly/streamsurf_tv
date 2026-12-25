@@ -33,7 +33,9 @@ class VeyraApplication : Application() {
         Thread({
             try {
                 dev.veyra.tv.browser.storage.BrowserPreferences.warmUp(this)
-            } catch (_: Throwable) {}
+            } catch (t: Throwable) {
+                Log.w(TAG, "BrowserPreferences warmUp failed: ${t.message}")
+            }
         }, "VeyraPrefsWarmup").apply { isDaemon = true }.start()
 
         // WebView, ProxyController, SafeBrowsing, and SpeculativeLoadManager are initialized

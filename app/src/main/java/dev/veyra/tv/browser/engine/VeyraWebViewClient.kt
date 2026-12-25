@@ -214,7 +214,6 @@ class VeyraWebViewClient(
 
         // Allow normal HTTPS/HTTP navigation within WebView and sync per-site Shield script immediately
         if (UrlHandler.isAllowedScheme(url)) {
-            val isMainFrame = request == null || request.isForMainFrame
             val httpsFirstEnabled = view?.context?.let {
                 dev.veyra.tv.browser.storage.BrowserPreferences.isHttpsFirstEnabled(it)
             } ?: true
@@ -448,21 +447,24 @@ class VeyraWebViewClient(
         }
     }
 
+    private fun injectFallbackSiteScripts(view: WebView?, url: String?) {
+        if (SecurityPolicy.documentStartScriptsRegistered) return
+        if (url?.contains("youtube.com") == true) {
+            view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
+        } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
+            view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
+        } else if (url?.contains("primevideo.com") == true || url?.contains("amazon.in") == true || url?.contains("amazon.com") == true) {
+            view?.evaluateJavascript(SecurityPolicy.PRIME_VIDEO_AD_SHIELD_SCRIPT.trimIndent(), null)
+        }
+    }
+
     override fun onPageCommitVisible(view: WebView?, url: String?) {
         super.onPageCommitVisible(view, url)
         if (WebErrorRecovery.isErrorPageUrl(url) || errorInCurrentLoad) {
             return
         }
         ContentBlocker.applyCosmeticRules(view, url)
-        if (!SecurityPolicy.documentStartScriptsRegistered) {
-            if (url?.contains("youtube.com") == true) {
-                view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
-            } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
-                view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
-            } else if (url?.contains("primevideo.com") == true || url?.contains("amazon.in") == true || url?.contains("amazon.com") == true) {
-                view?.evaluateJavascript(SecurityPolicy.PRIME_VIDEO_AD_SHIELD_SCRIPT.trimIndent(), null)
-            }
-        }
+        injectFallbackSiteScripts(view, url)
         url?.let { onPageCommitVisibleCallback?.invoke(it) }
     }
 
@@ -480,15 +482,7 @@ class VeyraWebViewClient(
                 ContentBlocker.extractHostFromUrl(url)?.let { pendingHttpsUpgrades.remove(it) }
             }
         }
-        if (!SecurityPolicy.documentStartScriptsRegistered) {
-            if (url?.contains("youtube.com") == true) {
-                view?.evaluateJavascript(SecurityPolicy.YOUTUBE_AD_SHIELD_SCRIPT.trimIndent(), null)
-            } else if (url?.contains("hotstar.com") == true || url?.contains("jiohotstar.com") == true) {
-                view?.evaluateJavascript(SecurityPolicy.DESKTOP_INJECTION_SCRIPT.trimIndent(), null)
-            } else if (url?.contains("primevideo.com") == true || url?.contains("amazon.in") == true || url?.contains("amazon.com") == true) {
-                view?.evaluateJavascript(SecurityPolicy.PRIME_VIDEO_AD_SHIELD_SCRIPT.trimIndent(), null)
-            }
-        }
+        injectFallbackSiteScripts(view, url)
         if (url?.contains("youtube.com/tv", ignoreCase = true) == true &&
             view?.context?.let { dev.veyra.tv.browser.storage.BrowserPreferences.isSponsorBlockEnabled(it) } == true
         ) {
