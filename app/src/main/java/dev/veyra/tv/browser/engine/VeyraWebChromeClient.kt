@@ -136,7 +136,7 @@ class VeyraWebChromeClient(
                         android.util.Log.i("VeyraPopup", "helper timed out after 1500ms")
                     }
                     try { helper.stopLoading() } catch (_: Throwable) {}
-                    try { helper.webViewClient = android.webkit.WebViewClient() } catch (_: Throwable) {}
+                    try { helper.webViewClient = SafeTeardownWebViewClient } catch (_: Throwable) {}
                     try { helper.webChromeClient = null } catch (_: Throwable) {}
                     try { helper.removeAllViews() } catch (_: Throwable) {}
                     try { helper.destroy() } catch (_: Throwable) {}
@@ -174,6 +174,16 @@ class VeyraWebChromeClient(
                     favicon: android.graphics.Bitmap?
                 ) {
                     handoffAndDestroyDeferred("onPageStarted", url)
+                }
+
+                override fun onRenderProcessGone(
+                    w: WebView?,
+                    detail: android.webkit.RenderProcessGoneDetail?
+                ): Boolean {
+                    handled = true
+                    mainContainer.removeCallbacks(destroyHelper)
+                    mainContainer.post(destroyHelper)
+                    return true
                 }
             }
             mainContainer.postDelayed(destroyHelper, 1500L)

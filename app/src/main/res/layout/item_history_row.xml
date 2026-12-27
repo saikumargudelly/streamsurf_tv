@@ -19,6 +19,7 @@
         android:layout_height="64dp"
         android:layout_weight="1"
         android:background="@drawable/bg_recent_card_selector"
+        android:baselineAligned="false"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center_vertical"

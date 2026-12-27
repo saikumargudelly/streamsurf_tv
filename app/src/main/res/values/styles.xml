@@ -17,19 +17,6 @@
         <item name="android:letterSpacing">-0.01</item>
     </style>
 
-    <style name="Veyra.Text.CardTitle" parent="TextAppearance.AppCompat">
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:textSize">@dimen/tv_text_card_title</item>
-        <item name="android:textColor">@color/text_primary</item>
-    </style>
-
-    <style name="Veyra.Text.Control" parent="TextAppearance.AppCompat">
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textSize">@dimen/tv_text_control_label</item>
-        <item name="android:textColor">@color/text_primary</item>
-    </style>
-
     <style name="Veyra.Text.Meta" parent="TextAppearance.AppCompat">
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:textSize">@dimen/tv_text_meta</item>

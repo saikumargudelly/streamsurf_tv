@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/playerRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_canvas"
     android:keepScreenOn="true">
 
     <!-- Raw SurfaceView centered on black root for exact FIT/ZOOM aspect ratio -->
@@ -208,7 +208,7 @@
                 android:padding="10dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_player_replay_10"
-                android:tint="@color/player_icon_tint" />
+                app:tint="@color/player_icon_tint" />
 
             <ImageButton
                 android:id="@+id/btnPlayPause"
@@ -225,7 +225,7 @@
                 android:padding="15dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_player_pause"
-                android:tint="@color/player_icon_tint" />
+                app:tint="@color/player_icon_tint" />
 
             <ImageButton
                 android:id="@+id/btnForward"
@@ -242,7 +242,7 @@
                 android:padding="10dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_player_forward_10"
-                android:tint="@color/player_icon_tint" />
+                app:tint="@color/player_icon_tint" />
 
             <View
                 android:layout_width="0dp"
@@ -272,7 +272,7 @@
                     android:padding="9dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_player_cc"
-                    android:tint="@color/player_icon_tint" />
+                    app:tint="@color/player_icon_tint" />
 
                 <TextView
                     android:id="@+id/labelSubtitles"
@@ -308,7 +308,7 @@
                     android:padding="9dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_player_quality"
-                    android:tint="@color/player_icon_tint" />
+                    app:tint="@color/player_icon_tint" />
 
                 <TextView
                     android:id="@+id/labelQuality"
@@ -344,7 +344,7 @@
                     android:padding="9dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_player_audio"
-                    android:tint="@color/player_icon_tint" />
+                    app:tint="@color/player_icon_tint" />
 
                 <TextView
                     android:id="@+id/labelAudio"
@@ -380,7 +380,7 @@
                     android:padding="9dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_player_speed"
-                    android:tint="@color/player_icon_tint" />
+                    app:tint="@color/player_icon_tint" />
 
                 <TextView
                     android:id="@+id/labelSpeed"
@@ -416,7 +416,7 @@
                     android:padding="9dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_player_fit"
-                    android:tint="@color/player_icon_tint" />
+                    app:tint="@color/player_icon_tint" />
 
                 <TextView
                     android:id="@+id/labelAspect"

@@ -2,17 +2,6 @@
 <issues format="6" by="lint 8.7.3" type="baseline" client="gradle" dependencies="false" name="AGP (8.7.3)" variant="all" version="8.7.3">
 
     <issue
-        id="NewApi"
-        message="Call requires API level 26 (current min is 25): `android.webkit.RenderProcessGoneDetail#didCrash`"
-        errorLine1="        val didCrash = detail?.didCrash() ?: false"
-        errorLine2="                               ~~~~~~~~">
-        <location
-            file="src/main/java/dev/veyra/tv/browser/engine/VeyraWebViewClient.kt"
-            line="632"
-            column="32"/>
-    </issue>
-
-    <issue
         id="OldTargetApi"
         message="Not targeting the latest versions of Android; compatibility modes apply. Consider testing and updating this version. Consult the `android.os.Build.VERSION_CODES` javadoc for details."
         errorLine1="        targetSdk = 35"
@@ -24,24 +13,13 @@
     </issue>
 
     <issue
-        id="RequiresFeature"
-        message="`addDocumentStartJavaScript` should only be called if the feature `DOCUMENT_START_SCRIPT` is present; to check call `androidx.webkit.WebViewFeature#isFeatureSupported`"
-        errorLine1="        WebViewCompat.addDocumentStartJavaScript(webView, script, allowedOriginRules)"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/veyra/tv/browser/security/SecurityPolicy.kt"
-            line="2171"
-            column="9"/>
-    </issue>
-
-    <issue
         id="UnusedAttribute"
         message="Attribute `defaultFocusHighlightEnabled` is only used in API level 26 and higher (current min is 25)"
         errorLine1="                            android:defaultFocusHighlightEnabled=&quot;false&quot;"
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="479"
+            line="480"
             column="29"/>
     </issue>
 
@@ -52,7 +30,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="517"
+            line="518"
             column="29"/>
     </issue>
 
@@ -120,72 +98,6 @@
             file="src/main/java/dev/veyra/tv/browser/engine/SpeculativeLoadManager.kt"
             line="199"
             column="51"/>
-    </issue>
-
-    <issue
-        id="MissingOnRenderProcessGone"
-        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
-        errorLine1="                    try { helper.webViewClient = android.webkit.WebViewClient() } catch (_: Throwable) {}"
-        errorLine2="                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/veyra/tv/browser/engine/VeyraWebChromeClient.kt"
-            line="139"
-            column="50"/>
-    </issue>
-
-    <issue
-        id="MissingOnRenderProcessGone"
-        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
-        errorLine1="                    try { helper.webViewClient = android.webkit.WebViewClient() } catch (_: Throwable) {}"
-        errorLine2="                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/veyra/tv/browser/engine/VeyraWebChromeClient.kt"
-            line="139"
-            column="50"/>
-    </issue>
-
-    <issue
-        id="MissingOnRenderProcessGone"
-        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
-        errorLine1="            helper.webViewClient = object : android.webkit.WebViewClient() {"
-        errorLine2="                                   ~~~~~~">
-        <location
-            file="src/main/java/dev/veyra/tv/browser/engine/VeyraWebChromeClient.kt"
-            line="162"
-            column="36"/>
-    </issue>
-
-    <issue
-        id="MissingOnRenderProcessGone"
-        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
-        errorLine1="            helper.webViewClient = object : android.webkit.WebViewClient() {"
-        errorLine2="                                   ~~~~~~">
-        <location
-            file="src/main/java/dev/veyra/tv/browser/engine/VeyraWebChromeClient.kt"
-            line="162"
-            column="36"/>
-    </issue>
-
-    <issue
-        id="MissingOnRenderProcessGone"
-        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
-        errorLine1="                try { wv.webViewClient = android.webkit.WebViewClient() } catch (_: Throwable) {}"
-        errorLine2="                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/veyra/tv/browser/engine/VeyraWebViewController.kt"
-            line="737"
-            column="42"/>
-    </issue>
-
-    <issue
-        id="MissingOnRenderProcessGone"
-        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
-        errorLine1="                try { wv.webViewClient = android.webkit.WebViewClient() } catch (_: Throwable) {}"
-        errorLine2="                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/veyra/tv/browser/engine/VeyraWebViewController.kt"
-            line="737"
-            column="42"/>
     </issue>
 
     <issue
@@ -442,94 +354,6 @@
     </issue>
 
     <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="                android:tint=&quot;@color/player_icon_tint&quot; />"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_player.xml"
-            line="211"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="                android:tint=&quot;@color/player_icon_tint&quot; />"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_player.xml"
-            line="228"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="                android:tint=&quot;@color/player_icon_tint&quot; />"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_player.xml"
-            line="245"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="                    android:tint=&quot;@color/player_icon_tint&quot; />"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_player.xml"
-            line="275"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="                    android:tint=&quot;@color/player_icon_tint&quot; />"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_player.xml"
-            line="311"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="                    android:tint=&quot;@color/player_icon_tint&quot; />"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_player.xml"
-            line="347"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="                    android:tint=&quot;@color/player_icon_tint&quot; />"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_player.xml"
-            line="383"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="                    android:tint=&quot;@color/player_icon_tint&quot; />"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_player.xml"
-            line="419"
-            column="21"/>
-    </issue>
-
-    <issue
         id="SetJavaScriptEnabled"
         message="Using `setJavaScriptEnabled` can introduce XSS vulnerabilities into your application, review carefully"
         errorLine1="        settings.javaScriptEnabled = true"
@@ -596,25 +420,14 @@
     </issue>
 
     <issue
-        id="DisableBaselineAlignment"
-        message="Set `android:baselineAligned=&quot;false&quot;` on this element for better performance"
-        errorLine1="                &lt;LinearLayout"
-        errorLine2="                 ~~~~~~~~~~~~">
+        id="MergeRootFrame"
+        message="This `&lt;FrameLayout>` can be replaced with a `&lt;merge>` tag"
+        errorLine1="&lt;FrameLayout xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
+        errorLine2="^">
         <location
-            file="src/main/res/layout/activity_main.xml"
-            line="365"
-            column="18"/>
-    </issue>
-
-    <issue
-        id="DisableBaselineAlignment"
-        message="Set `android:baselineAligned=&quot;false&quot;` on this element for better performance"
-        errorLine1="    &lt;LinearLayout"
-        errorLine2="     ~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/item_history_row.xml"
-            line="16"
-            column="6"/>
+            file="src/main/res/layout/activity_player.xml"
+            line="2"
+            column="1"/>
     </issue>
 
     <issue
@@ -624,7 +437,7 @@
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/item_history_row.xml"
-            line="49"
+            line="50"
             column="13"/>
     </issue>
 
@@ -641,17 +454,6 @@
 
     <issue
         id="Overdraw"
-        message="Possible overdraw: Root element paints background `@color/bg_canvas` with a theme that also paints a background (inferred theme is `@style/Theme_VeyraTV_Player`)"
-        errorLine1="    android:background=&quot;@color/bg_canvas&quot;"
-        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_player.xml"
-            line="6"
-            column="5"/>
-    </issue>
-
-    <issue
-        id="Overdraw"
         message="Possible overdraw: Root element paints background `@color/bg_canvas` with a theme that also paints a background (inferred theme is `@style/Theme.VeyraTV`)"
         errorLine1="    android:background=&quot;@color/bg_canvas&quot;"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
@@ -662,178 +464,13 @@
     </issue>
 
     <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.bg_player_button` appears to be unused"
-        errorLine1="&lt;selector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;>"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/bg_player_button.xml"
-            line="2"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.color.bg_dark` appears to be unused"
-        errorLine1="    &lt;color name=&quot;bg_dark&quot;>@color/bg_canvas&lt;/color>"
-        errorLine2="           ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/colors.xml"
-            line="11"
-            column="12"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.color.bg_surface` appears to be unused"
-        errorLine1="    &lt;color name=&quot;bg_surface&quot;>@color/bg_surface_1&lt;/color>"
-        errorLine2="           ~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/colors.xml"
-            line="12"
-            column="12"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.color.bg_surface_elevated` appears to be unused"
-        errorLine1="    &lt;color name=&quot;bg_surface_elevated&quot;>@color/bg_surface_2&lt;/color>"
-        errorLine2="           ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/colors.xml"
-            line="13"
-            column="12"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.color.bg_pill` appears to be unused"
-        errorLine1="    &lt;color name=&quot;bg_pill&quot;>@color/bg_surface_2&lt;/color>"
-        errorLine2="           ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/colors.xml"
-            line="14"
-            column="12"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.color.divider_light` appears to be unused"
-        errorLine1="    &lt;color name=&quot;divider_light&quot;>@color/border_strong&lt;/color>"
-        errorLine2="           ~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/colors.xml"
-            line="20"
-            column="12"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.color.toolbar_start` appears to be unused"
-        errorLine1="    &lt;color name=&quot;toolbar_start&quot;>@color/scrim_osd&lt;/color>"
-        errorLine2="           ~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/colors.xml"
-            line="43"
-            column="12"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.color.toolbar_end` appears to be unused"
-        errorLine1="    &lt;color name=&quot;toolbar_end&quot;>@color/scrim_osd&lt;/color>"
-        errorLine2="           ~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/colors.xml"
-            line="44"
-            column="12"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.color.toolbar_border` appears to be unused"
-        errorLine1="    &lt;color name=&quot;toolbar_border&quot;>@color/border_subtle&lt;/color>"
-        errorLine2="           ~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/colors.xml"
-            line="45"
-            column="12"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.ic_nav_volume_down` appears to be unused"
-        errorLine1="&lt;vector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/ic_nav_volume_down.xml"
-            line="1"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.ic_nav_zoom_out` appears to be unused"
-        errorLine1="&lt;vector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/ic_nav_zoom_out.xml"
-            line="1"
-            column="1"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.nav_volume_down` appears to be unused"
-        errorLine1="    &lt;string name=&quot;nav_volume_down&quot;>Volume Down&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="11"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.nav_volume_up` appears to be unused"
-        errorLine1="    &lt;string name=&quot;nav_volume_up&quot;>Volume Up&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="12"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.style.Veyra_Text_CardTitle` appears to be unused"
-        errorLine1="    &lt;style name=&quot;Veyra.Text.CardTitle&quot; parent=&quot;TextAppearance.AppCompat&quot;>"
-        errorLine2="           ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/styles.xml"
-            line="20"
-            column="12"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.style.Veyra_Text_Control` appears to be unused"
-        errorLine1="    &lt;style name=&quot;Veyra.Text.Control&quot; parent=&quot;TextAppearance.AppCompat&quot;>"
-        errorLine2="           ~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/styles.xml"
-            line="27"
-            column="12"/>
-    </issue>
-
-    <issue
         id="UselessParent"
         message="This `HorizontalScrollView` layout or its `FrameLayout` parent is possibly unnecessary"
         errorLine1="                    &lt;HorizontalScrollView"
         errorLine2="                     ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="585"
+            line="586"
             column="22"/>
     </issue>
 
@@ -844,7 +481,7 @@
         errorLine2="                         ~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="891"
+            line="892"
             column="26"/>
     </issue>
 
@@ -976,7 +613,7 @@
         errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="1003"
+            line="1004"
             column="25"/>
     </issue>
 
@@ -1537,7 +1174,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="394"
+            line="395"
             column="29"/>
     </issue>
 
@@ -1548,7 +1185,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="412"
+            line="413"
             column="29"/>
     </issue>
 
@@ -1559,7 +1196,7 @@
         errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="444"
+            line="445"
             column="33"/>
     </issue>
 
@@ -1570,7 +1207,7 @@
         errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="453"
+            line="454"
             column="33"/>
     </issue>
 
@@ -1581,7 +1218,7 @@
         errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="502"
+            line="503"
             column="33"/>
     </issue>
 
@@ -1592,7 +1229,7 @@
         errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="530"
+            line="531"
             column="33"/>
     </issue>
 
@@ -1603,7 +1240,7 @@
         errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="560"
+            line="561"
             column="25"/>
     </issue>
 
@@ -1614,7 +1251,7 @@
         errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="575"
+            line="576"
             column="25"/>
     </issue>
 
@@ -1625,7 +1262,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="614"
+            line="615"
             column="17"/>
     </issue>
 
@@ -1636,7 +1273,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="677"
+            line="678"
             column="29"/>
     </issue>
 
@@ -1647,7 +1284,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="722"
+            line="723"
             column="29"/>
     </issue>
 
@@ -1658,7 +1295,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="767"
+            line="768"
             column="29"/>
     </issue>
 
@@ -1669,7 +1306,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="812"
+            line="813"
             column="29"/>
     </issue>
 
@@ -1680,7 +1317,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="857"
+            line="858"
             column="29"/>
     </issue>
 
@@ -1691,7 +1328,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="902"
+            line="903"
             column="29"/>
     </issue>
 
@@ -1702,7 +1339,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="947"
+            line="948"
             column="29"/>
     </issue>
 
@@ -1713,7 +1350,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="991"
+            line="992"
             column="29"/>
     </issue>
 
@@ -1724,7 +1361,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="1033"
+            line="1034"
             column="29"/>
     </issue>
 
@@ -1735,7 +1372,7 @@
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="1056"
+            line="1057"
             column="21"/>
     </issue>
 
@@ -1746,7 +1383,7 @@
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="1065"
+            line="1066"
             column="21"/>
     </issue>
 
@@ -1757,7 +1394,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="1297"
+            line="1298"
             column="17"/>
     </issue>
 
@@ -1768,7 +1405,7 @@
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="1319"
+            line="1320"
             column="21"/>
     </issue>
 
@@ -1779,7 +1416,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="1351"
+            line="1352"
             column="17"/>
     </issue>
 
@@ -2021,7 +1658,7 @@
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/item_history_row.xml"
-            line="86"
+            line="87"
             column="9"/>
     </issue>
 

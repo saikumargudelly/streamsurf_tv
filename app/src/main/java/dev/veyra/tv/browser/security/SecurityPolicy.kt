@@ -2167,11 +2167,14 @@ object SecurityPolicy {
         script: String,
         allowedOriginRules: Set<String>,
         label: String
-    ): androidx.webkit.ScriptHandler? = try {
-        WebViewCompat.addDocumentStartJavaScript(webView, script, allowedOriginRules)
-    } catch (t: Throwable) {
-        android.util.Log.w("SecurityPolicy", "Failed to register $label script: ${t.message}")
-        null
+    ): androidx.webkit.ScriptHandler? {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return null
+        return try {
+            WebViewCompat.addDocumentStartJavaScript(webView, script, allowedOriginRules)
+        } catch (t: Throwable) {
+            android.util.Log.w("SecurityPolicy", "Failed to register $label script: ${t.message}")
+            null
+        }
     }
 
     fun syncVideoQualityScripts(webView: WebView?) {
