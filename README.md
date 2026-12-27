@@ -3,7 +3,7 @@
 **A lightweight, zero-GMS Android TV, Google TV, and Fire OS web browser engineered for 1–2 GB RAM devices.**
 
 [![Android CI](https://github.com/saikumargudelly/streamsurf_tv/actions/workflows/ci.yml/badge.svg)](https://github.com/saikumargudelly/streamsurf_tv/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/saikumargudelly/streamsurf_tv/actions/workflows/codeql.yml/badge.svg)](https://github.com/saikumargudelly/streamsurf_tv/security/code-scanning)
+[![CodeQL](https://github.com/saikumargudelly/streamsurf_tv/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/saikumargudelly/streamsurf_tv/security/code-scanning)
 [![Latest Release](https://badgen.net/github/release/saikumargudelly/streamsurf_tv)](https://github.com/saikumargudelly/streamsurf_tv/releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9%2B-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Min SDK](https://img.shields.io/badge/Min%20SDK-25%20(Android%207.1%2B)-3DDC84?logo=android&logoColor=white)](https://github.com/saikumargudelly/streamsurf_tv)
