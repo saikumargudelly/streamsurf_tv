@@ -1,7 +1,7 @@
 package dev.veyra.tv.browser.ui
 
 import android.content.res.ColorStateList
-import android.graphics.Color
+import androidx.core.content.ContextCompat
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -44,7 +44,15 @@ class TvTabsAdapter(
 
         bindFavicon(holder.faviconView, tab.url)
 
-        val thumb = HeroThumbnailCache.get(context, tab.url)
+        val thumb = HeroThumbnailCache.get(context, tab.url) { loaded ->
+            val pos = holder.adapterPosition
+            if (!loaded.isRecycled && pos != RecyclerView.NO_POSITION && getItem(pos).url == tab.url) {
+                holder.previewView.imageTintList = null
+                holder.previewView.setPadding(0, 0, 0, 0)
+                holder.previewView.scaleType = ImageView.ScaleType.CENTER_CROP
+                holder.previewView.setImageBitmap(loaded)
+            }
+        }
         if (thumb != null && !thumb.isRecycled) {
             holder.previewView.imageTintList = null
             holder.previewView.setPadding(0, 0, 0, 0)
@@ -61,7 +69,7 @@ class TvTabsAdapter(
             } else {
                 holder.previewView.setPadding(0, 0, 0, 0)
                 holder.previewView.scaleType = ImageView.ScaleType.CENTER_INSIDE
-                holder.previewView.imageTintList = ColorStateList.valueOf(Color.parseColor("#3DFFFFFF"))
+                holder.previewView.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.border_strong))
                 holder.previewView.setImageResource(R.drawable.ic_ref_globe)
             }
         }

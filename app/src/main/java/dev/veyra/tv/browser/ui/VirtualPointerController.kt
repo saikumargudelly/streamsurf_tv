@@ -40,10 +40,13 @@ class VirtualPointerController(
         private set
 
     var onTopEdgeDwellReveal: (() -> Unit)? = null
+    var onWebClick: (() -> Unit)? = null
     private var isTopEdgeDwellScheduled: Boolean = false
+    private var isHiddenForOverlay: Boolean = false
+    private var pendingCenterRunnable: Runnable? = null
     private val topEdgeDwellRunnable = Runnable {
         isTopEdgeDwellScheduled = false
-        if (isPointerModeActive && cursorY <= 0f) {
+        if (isPointerModeActive && !isHiddenForOverlay && cursorY <= 0f) {
             onTopEdgeDwellReveal?.invoke()
         }
     }
@@ -109,7 +112,7 @@ class VirtualPointerController(
     }
 
     private fun wakeCursor() {
-        if (!isPointerModeActive) return
+        if (!isPointerModeActive || isHiddenForOverlay) return
         handler.removeCallbacks(fullscreenAutoHideRunnable)
         handler.removeCallbacks(inactivityAutoHideRunnable)
         cursorView.animate().cancel()
@@ -125,6 +128,7 @@ class VirtualPointerController(
     fun setFullscreenMode(fullscreen: Boolean) {
         isFullscreenMode = fullscreen
         handler.removeCallbacks(fullscreenAutoHideRunnable)
+        if (isHiddenForOverlay) return
         if (fullscreen) {
             if (isPointerModeActive) {
                 cursorView.animate().cancel()
@@ -216,16 +220,29 @@ class VirtualPointerController(
         return (localX / d) to (localY / d)
     }
 
+    private fun cancelPendingCenter() {
+        pendingCenterRunnable?.let { container.removeCallbacks(it) }
+        pendingCenterRunnable = null
+    }
+
+    private fun centerCursorPosition() {
+        val w = container.width.toFloat()
+        val h = container.height.toFloat()
+        cursorX = if (w > 0) (w / 2f) - tipOffsetX else 960f
+        cursorY = if (h > 0) (h / 2f) - tipOffsetY else 540f
+    }
+
     fun setPointerMode(active: Boolean) {
         isPointerModeActive = active
+        cancelPendingCenter()
         if (active) {
+            isHiddenForOverlay = false
             // Center the cursor initially if not already placed
             if (cursorX <= 0f && cursorY <= 0f) {
-                container.post {
-                    val w = container.width.toFloat()
-                    val h = container.height.toFloat()
-                    cursorX = if (w > 0) (w / 2f) - tipOffsetX else 960f
-                    cursorY = if (h > 0) (h / 2f) - tipOffsetY else 540f
+                val r = Runnable {
+                    pendingCenterRunnable = null
+                    if (!isPointerModeActive || isHiddenForOverlay) return@Runnable
+                    centerCursorPosition()
                     cursorView.x = cursorX
                     cursorView.y = cursorY
                     cursorView.alpha = 0f
@@ -236,6 +253,8 @@ class VirtualPointerController(
                     scheduleFullscreenAutoHide()
                     scheduleInactivityAutoHide()
                 }
+                pendingCenterRunnable = r
+                container.post(r)
             } else {
                 cursorView.x = cursorX
                 cursorView.y = cursorY
@@ -247,6 +266,7 @@ class VirtualPointerController(
                 scheduleInactivityAutoHide()
             }
         } else {
+            isHiddenForOverlay = false
             cursorView.animate().cancel()
             cursorView.visibility = View.GONE
             handler.removeCallbacks(hoverDebounceRunnable)
@@ -255,6 +275,15 @@ class VirtualPointerController(
             handler.removeCallbacks(inactivityAutoHideRunnable)
             cancelTopEdgeDwell()
         }
+    }
+
+    private fun canTargetScrollUp(): Boolean {
+        val targetWebView = webViewProvider()
+        if (targetWebView != null && targetWebView.isShown) {
+            return targetWebView.canScrollVertically(-1) || targetWebView.scrollY > 0
+        }
+        val homeScroll = homeScrollProvider()
+        return homeScroll != null && homeScroll.isShown && homeScroll.canScrollVertically(-1)
     }
 
     private fun scheduleTopEdgeDwell() {
@@ -272,6 +301,8 @@ class VirtualPointerController(
     }
 
     fun hideCursorForOverlay() {
+        isHiddenForOverlay = true
+        cancelPendingCenter()
         cancelTopEdgeDwell()
         cursorView.animate().cancel()
         cursorView.visibility = View.GONE
@@ -282,9 +313,14 @@ class VirtualPointerController(
     }
 
     fun restoreCursorAfterOverlay(nudgeY: Float = 24f) {
+        isHiddenForOverlay = false
         if (!isPointerModeActive) return
-        val maxY = (container.height - cursorView.height).toFloat().coerceAtLeast(0f)
-        cursorY = cursorY.coerceAtLeast(nudgeY).coerceAtMost(maxY)
+        if (cursorX <= 0f && cursorY <= 0f) {
+            centerCursorPosition()
+        } else {
+            val maxY = (container.height - cursorView.height).toFloat().coerceAtLeast(0f)
+            cursorY = cursorY.coerceAtLeast(nudgeY).coerceAtMost(maxY)
+        }
         cursorView.x = cursorX
         cursorView.y = cursorY
         cursorView.alpha = 1f
@@ -324,9 +360,18 @@ class VirtualPointerController(
 
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> {
+                    val wasAtTop = cursorY <= 0f
                     cursorY = (cursorY - step).coerceIn(0f, maxY)
                     animateCursorMotion(cursorX, cursorY, tiltAngle = 0f)
                     if (cursorY <= 0f) {
+                        val atScrollTop = !canTargetScrollUp()
+                        if ((wasAtTop && event.repeatCount == 0 && atScrollTop) ||
+                            (event.isLongPress && atScrollTop)
+                        ) {
+                            cancelTopEdgeDwell()
+                            onTopEdgeDwellReveal?.invoke()
+                            return true
+                        }
                         scheduleTopEdgeDwell()
                     } else {
                         cancelTopEdgeDwell()
@@ -605,6 +650,7 @@ class VirtualPointerController(
      */
     private fun performClickAtCursor() {
         dev.veyra.tv.browser.engine.RedirectGuard.recordUserGesture()
+        onWebClick?.invoke()
         val downTime = SystemClock.uptimeMillis()
         val targetX = cursorX + tipOffsetX
         val targetY = cursorY + tipOffsetY
@@ -924,6 +970,7 @@ class VirtualPointerController(
      * Releases handler callbacks and running animations when parent Activity is destroyed.
      */
     fun destroy() {
+        cancelPendingCenter()
         cancelTopEdgeDwell()
         handler.removeCallbacksAndMessages(null)
         cursorView.animate().cancel()
@@ -932,6 +979,6 @@ class VirtualPointerController(
     }
 
     companion object {
-        const val TOP_EDGE_DWELL_MS = 450L
+        const val TOP_EDGE_DWELL_MS = 350L
     }
 }

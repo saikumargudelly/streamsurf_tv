@@ -88,5 +88,5 @@
         android:nextFocusLeft="@+id/rowHistoryRoot"
         android:padding="9dp"
         android:src="@drawable/ic_ref_trash"
-        app:tint="@color/text_secondary" />
+        app:tint="@color/color_icon_button_tint" />
 </LinearLayout>

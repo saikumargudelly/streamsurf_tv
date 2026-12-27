@@ -4,9 +4,9 @@
         android:id="@android:id/background"
         android:gravity="center_vertical">
         <shape android:shape="rectangle">
-            <corners android:radius="4dp" />
+            <corners android:radius="@dimen/radius_sharp" />
             <size android:height="4dp" />
-            <solid android:color="#38FFFFFF" />
+            <solid android:color="#262626" />
         </shape>
     </item>
     <item
@@ -14,9 +14,9 @@
         android:gravity="center_vertical">
         <clip>
             <shape android:shape="rectangle">
-                <corners android:radius="4dp" />
+                <corners android:radius="@dimen/radius_sharp" />
                 <size android:height="4dp" />
-                <solid android:color="#5CD6D8FF" />
+                <solid android:color="#525252" />
             </shape>
         </clip>
     </item>
@@ -25,13 +25,9 @@
         android:gravity="center_vertical">
         <clip>
             <shape android:shape="rectangle">
-                <corners android:radius="4dp" />
+                <corners android:radius="@dimen/radius_sharp" />
                 <size android:height="4dp" />
-                <gradient
-                    android:angle="0"
-                    android:endColor="#D6D8FF"
-                    android:startColor="#8F94FF"
-                    android:type="linear" />
+                <solid android:color="@color/accent_primary" />
             </shape>
         </clip>
     </item>

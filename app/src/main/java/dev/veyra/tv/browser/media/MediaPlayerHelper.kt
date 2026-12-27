@@ -335,4 +335,228 @@ object MediaPlayerHelper {
             String.format(Locale.US, "%02d:%02d", minutes, seconds)
         }
     }
+
+    const val COLOR_TRANSFER_ST2084: Int = 6
+    const val COLOR_TRANSFER_HLG: Int = 7
+    const val ROLE_FLAG_TRICK_PLAY: Int = 16_384
+
+    enum class VideoHdrFamily { SDR, HDR_HLG, HDR_PQ, DOLBY_VISION }
+
+    data class VideoFamilyKey(
+        val codecFamily: String,
+        val hdrFamily: VideoHdrFamily
+    )
+
+    data class VideoTrackCandidate(
+        val groupIndex: Int,
+        val trackIndex: Int,
+        val supported: Boolean,
+        val width: Int,
+        val height: Int,
+        val bitrate: Int,
+        val mimeType: String?,
+        val codecs: String?,
+        val colorTransfer: Int = -1,
+        val frameRate: Float = -1f,
+        val roleFlags: Int = 0
+    )
+
+    data class VideoFamilyCaps(
+        val hwAvc: Boolean = true,
+        val hwHevc: Boolean = false,
+        val hwVp9: Boolean = false,
+        val hwAv1: Boolean = false,
+        val supportsHdr10: Boolean = false,
+        val supportsHlg: Boolean = false,
+        val supportsDv: Boolean = false
+    )
+
+    data class AutoVideoSelection(
+        val groupIndex: Int,
+        val trackIndices: List<Int>,
+        val family: VideoFamilyKey
+    )
+
+    fun classifyVideoCodecFamily(mimeType: String?, codecs: String? = null): String {
+        val m = mimeType?.lowercase(Locale.ROOT).orEmpty()
+        val c = codecs?.lowercase(Locale.ROOT).orEmpty()
+        return when {
+            "dolby-vision" in m || c.startsWith("dvhe") || c.startsWith("dvh1") ||
+                c.startsWith("dvav") || c.startsWith("dav1") -> "dv"
+            "hevc" in m || "h265" in m || c.startsWith("hvc1") || c.startsWith("hev1") -> "hevc"
+            "av01" in m || "av1" in m || c.startsWith("av01") -> "av1"
+            "vp09" in m || "vp9" in m || c.startsWith("vp09") -> "vp9"
+            "avc" in m || "h264" in m || c.startsWith("avc1") || c.startsWith("avc3") -> "avc"
+            m.startsWith("video/") -> m.removePrefix("video/")
+            else -> "unknown"
+        }
+    }
+
+    fun classifyVideoFamily(
+        mimeType: String?,
+        codecs: String?,
+        colorTransfer: Int
+    ): VideoFamilyKey {
+        val codecFamily = classifyVideoCodecFamily(mimeType, codecs)
+        val hdrFamily = when {
+            codecFamily == "dv" -> VideoHdrFamily.DOLBY_VISION
+            colorTransfer == COLOR_TRANSFER_ST2084 -> VideoHdrFamily.HDR_PQ
+            colorTransfer == COLOR_TRANSFER_HLG -> VideoHdrFamily.HDR_HLG
+            else -> VideoHdrFamily.SDR
+        }
+        return VideoFamilyKey(codecFamily, hdrFamily)
+    }
+
+    private fun sameFrameRateBucket(a: Float, b: Float): Boolean {
+        if (a <= 0f && b <= 0f) return true
+        if (a <= 0f || b <= 0f) return false
+        return kotlin.math.abs(a - b) <= 1.0f
+    }
+
+    private fun isFamilyHardwareCompatible(family: VideoFamilyKey, caps: VideoFamilyCaps): Boolean {
+        val hdrOk = when (family.hdrFamily) {
+            VideoHdrFamily.SDR -> true
+            VideoHdrFamily.HDR_HLG -> caps.supportsHlg
+            VideoHdrFamily.HDR_PQ -> caps.supportsHdr10
+            VideoHdrFamily.DOLBY_VISION -> caps.supportsDv
+        }
+        if (!hdrOk) return false
+        return when (family.codecFamily) {
+            "avc" -> caps.hwAvc
+            "hevc" -> caps.hwHevc
+            "vp9" -> caps.hwVp9
+            "av1" -> caps.hwAv1
+            "dv" -> caps.supportsDv
+            else -> true
+        }
+    }
+
+    private fun familyRank(
+        family: VideoFamilyKey,
+        preferSafer: Boolean,
+        hevcColorAmbiguous: Boolean = false
+    ): Int {
+        if (preferSafer) {
+            return when (family.hdrFamily) {
+                VideoHdrFamily.SDR -> when (family.codecFamily) {
+                    "avc" -> 0
+                    "hevc" -> 1
+                    "vp9" -> 2
+                    "av1" -> 3
+                    else -> 4
+                }
+                VideoHdrFamily.HDR_HLG -> 5
+                VideoHdrFamily.HDR_PQ -> 6
+                VideoHdrFamily.DOLBY_VISION -> 7
+            }
+        }
+        return when (family.hdrFamily) {
+            VideoHdrFamily.SDR -> when (family.codecFamily) {
+                "hevc" -> if (hevcColorAmbiguous) 2 else 0
+                "avc" -> 1
+                "vp9" -> 3
+                "av1" -> 4
+                else -> 5
+            }
+            VideoHdrFamily.HDR_HLG -> 6
+            VideoHdrFamily.HDR_PQ -> 7
+            VideoHdrFamily.DOLBY_VISION -> 8
+        }
+    }
+
+    /**
+     * Selects a single compatible `(groupIndex, codecFamily, hdrFamily)` for Auto ABR so
+     * hardware decoders never switch codec/HDR profiles mid-stream.
+     *
+     * Note: Media3 HLS does not populate `Format.colorInfo` from `VIDEO-RANGE=PQ`, so when a
+     * multivariant playlist mixes Dolby Vision/HDR with HEVC tracks whose `colorTransfer` is
+     * unspecified (`-1`), HEVC SDR and HDR10+ PQ can collide in the same group. In that case
+     * `avc/SDR` is preferred ahead of ambiguous `hevc` to guarantee a single SDR decoder family.
+     *
+     * When [preferSafer] is true (after a decoder error), ranks `avc SDR` ahead of `hevc SDR`
+     * and avoids [excludedFamilies]. If all families are excluded, falls back to the
+     * lowest-resolution/lowest-bitrate single supported track.
+     */
+    fun selectAutoVideoFamily(
+        candidates: List<VideoTrackCandidate>,
+        caps: VideoFamilyCaps,
+        excludedFamilies: Set<VideoFamilyKey> = emptySet(),
+        preferSafer: Boolean = false
+    ): AutoVideoSelection? {
+        val allSupported = candidates.filter { it.supported }
+        if (allSupported.isEmpty()) return null
+        val nonTrickPlay = allSupported.filter { (it.roleFlags and ROLE_FLAG_TRICK_PLAY) == 0 }
+        val supported = if (nonTrickPlay.isNotEmpty()) nonTrickPlay else allSupported
+
+        val hasHdrOrDv = supported.any { c ->
+            val fam = classifyVideoFamily(c.mimeType, c.codecs, c.colorTransfer)
+            fam.hdrFamily != VideoHdrFamily.SDR
+        }
+        val hasUnspecifiedHevc = supported.any { c ->
+            classifyVideoCodecFamily(c.mimeType, c.codecs) == "hevc" && c.colorTransfer < 0
+        }
+        val hevcColorAmbiguous = hasHdrOrDv && hasUnspecifiedHevc
+
+        val grouped = LinkedHashMap<Pair<Int, VideoFamilyKey>, MutableList<VideoTrackCandidate>>()
+        for (c in supported) {
+            val key = c.groupIndex to classifyVideoFamily(c.mimeType, c.codecs, c.colorTransfer)
+            grouped.getOrPut(key) { ArrayList() }.add(c)
+        }
+        // Media3 HLS can expose #EXT-X-I-FRAME-STREAM-INF TrickPlay tracks with roleFlags=0 and
+        // frameRate=-1 alongside real video tracks that carry positive frame rates.
+        for ((_, list) in grouped) {
+            if (list.any { it.frameRate > 0f }) {
+                list.removeAll { it.frameRate <= 0f }
+            }
+            // Drop lower-resolution rungs that cost >= bitrate than a sharper rung at the same fps
+            // (e.g. 720p24 @ 6.77 Mbps vs 1080p24 @ 6.30 Mbps), which would otherwise beat 1080p in ABR.
+            if (list.size > 1) {
+                val filtered = list.filter { a ->
+                    if (a.width <= 0 || a.height <= 0 || a.bitrate <= 0) return@filter true
+                    val aArea = a.width.toLong() * a.height.toLong()
+                    list.none { b ->
+                        b !== a &&
+                            b.width > 0 && b.height > 0 && b.bitrate > 0 &&
+                            b.width.toLong() * b.height.toLong() > aArea &&
+                            b.bitrate <= a.bitrate &&
+                            sameFrameRateBucket(a.frameRate, b.frameRate)
+                    }
+                }
+                if (filtered.isNotEmpty()) {
+                    list.clear()
+                    list.addAll(filtered)
+                }
+            }
+        }
+
+        val nonExcluded = grouped.entries.filter { (key, _) -> key.second !in excludedFamilies }
+        if (nonExcluded.isEmpty()) {
+            // Single-family fallback during recovery: pin lowest resolution/bitrate rung.
+            val safest = supported.minWithOrNull(
+                compareBy<VideoTrackCandidate>(
+                    { if (it.width > 0 && it.height > 0) it.width.toLong() * it.height.toLong() else Long.MAX_VALUE },
+                    { if (it.bitrate > 0) it.bitrate else Int.MAX_VALUE },
+                    { it.groupIndex },
+                    { it.trackIndex }
+                )
+            ) ?: return null
+            val fam = classifyVideoFamily(safest.mimeType, safest.codecs, safest.colorTransfer)
+            return AutoVideoSelection(safest.groupIndex, listOf(safest.trackIndex), fam)
+        }
+
+        val hwCompatible = nonExcluded.filter { (key, _) -> isFamilyHardwareCompatible(key.second, caps) }
+        val pool = if (hwCompatible.isNotEmpty()) hwCompatible else nonExcluded
+
+        val best = pool.minWithOrNull(
+            compareBy<Map.Entry<Pair<Int, VideoFamilyKey>, MutableList<VideoTrackCandidate>>>(
+                { if (it.value.size > 1) 0 else 1 },
+                { familyRank(it.key.second, preferSafer, hevcColorAmbiguous && it.key.second.codecFamily == "hevc" && it.key.second.hdrFamily == VideoHdrFamily.SDR) },
+                { -it.value.size },
+                { it.key.first }
+            )
+        ) ?: return null
+
+        val indices = best.value.map { it.trackIndex }.sorted()
+        return AutoVideoSelection(best.key.first, indices, best.key.second)
+    }
 }

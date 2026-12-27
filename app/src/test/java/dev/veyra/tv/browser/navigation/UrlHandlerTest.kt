@@ -198,5 +198,78 @@ class UrlHandlerTest {
             UrlHandler.downgradeToHttp("https://legacy.example.com/index.html")
         )
     }
+
+    @Test
+    fun testSanitizeTitleStripsWatchHdripAndLanguageTags() {
+        assertEquals(
+            "Harry Potter and the Philosopher's Stone",
+            UrlHandler.sanitizeTitle("Watch Harry Potter and the Philosopher's Stone - JioHotstar")
+        )
+        assertEquals(
+            "Brand New Show",
+            UrlHandler.sanitizeTitle("Watching Brand New Show on Prime Video")
+        )
+        assertEquals(
+            "Attack on Titan",
+            UrlHandler.sanitizeTitle("Attack on Titan")
+        )
+        assertEquals(
+            "Murder on the Orient Express",
+            UrlHandler.sanitizeTitle("Murder on the Orient Express")
+        )
+        assertEquals(
+            "My Show",
+            UrlHandler.sanitizeTitle("My Show on Prime Video")
+        )
+        assertEquals(
+            "My Show",
+            UrlHandler.sanitizeTitle("Watch My Show on JioHotstar")
+        )
+        assertEquals(
+            "Example Title (2026)",
+            UrlHandler.sanitizeTitle("Example Title (2026) HDRip [Telugu] | Watch Online")
+        )
+        assertEquals(
+            "Sample Movie",
+            UrlHandler.sanitizeTitle("Sample Movie HDRip")
+        )
+        assertEquals(
+            "Movie",
+            UrlHandler.sanitizeTitle("Movie [Telugu] (1080p WEB-DL) - Watch Online")
+        )
+        assertEquals(
+            "Tom & Jerry's \"Adventure\"",
+            UrlHandler.sanitizeTitle("Tom &amp; Jerry&#39;s &quot;Adventure&quot; - YouTube")
+        )
+        assertEquals(
+            "Master",
+            UrlHandler.sanitizeTitle("Prime Video: Master (Telugu)")
+        )
+        assertEquals(
+            "example.com",
+            UrlHandler.sanitizeTitle("   ", fallback = "example.com")
+        )
+        val longTitle = "A".repeat(80)
+        val truncated = UrlHandler.sanitizeTitle(longTitle)
+        assertEquals(70, truncated.length)
+        assertTrue(truncated.endsWith("..."))
+    }
+
+    @Test
+    fun testExtractHostForLogStripsPathQueryAndUserinfo() {
+        assertEquals(
+            "www.hotstar.com",
+            UrlHandler.extractHostForLog("https://www.hotstar.com/in/shows/x?token=secret#frag")
+        )
+        assertEquals(
+            "cdn.example.com",
+            UrlHandler.extractHostForLog("https://user:pass@cdn.example.com:8443/v1/stream.m3u8?sig=abc")
+        )
+        assertEquals("about:blank", UrlHandler.extractHostForLog("about:blank"))
+        assertEquals("unknown", UrlHandler.extractHostForLog("data:text/html,secret?x=1"))
+        assertEquals("unknown", UrlHandler.extractHostForLog("file:///sdcard/secret.html"))
+        assertEquals("unknown", UrlHandler.extractHostForLog(null))
+        assertEquals("unknown", UrlHandler.extractHostForLog("   "))
+    }
 }
 

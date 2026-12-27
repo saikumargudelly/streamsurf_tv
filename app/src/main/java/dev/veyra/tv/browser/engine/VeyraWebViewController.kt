@@ -1,18 +1,20 @@
 package dev.veyra.tv.browser.engine
 
 import android.content.Context
-import android.media.AudioManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ViewGroup
-import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
-import androidx.annotation.Keep
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import dev.veyra.tv.browser.filter.SponsorBlockClient
 import dev.veyra.tv.browser.security.SecurityPolicy
+import org.json.JSONObject
+import java.net.URI
 
 /**
  * Manages the single active WebView instance, enforcing memory optimization,
@@ -30,6 +32,95 @@ class VeyraWebViewController(
 
     var currentUrl: String? = null
         private set
+
+    var needsFreshSession: Boolean = true
+        private set
+    private var sessionStartIndex: Int = 0
+    private var sessionHasUserGesture: Boolean = false
+    private var lastInputGestureMs: Long = 0L
+    private var pendingFreshSessionClear: Boolean = false
+    private var lastSessionUrl: String? = null
+    private val sessionRedirectIndices = LinkedHashSet<Int>()
+
+    fun startNewSession(entryUrl: String? = null) {
+        needsFreshSession = false
+        sessionHasUserGesture = false
+        lastInputGestureMs = 0L
+        sessionRedirectIndices.clear()
+        pendingFreshSessionClear = true
+        lastSessionUrl = entryUrl?.takeUnless { BackNavigationDecider.isSkippableBlankUrl(it) }
+        val wv = webView
+        sessionStartIndex = if (wv != null) {
+            try {
+                wv.copyBackForwardList().size
+            } catch (_: Throwable) {
+                0
+            }
+        } else {
+            0
+        }
+    }
+
+    fun markSessionUserGesture() {
+        sessionHasUserGesture = true
+    }
+
+    fun markSessionInputGesture(nowMs: Long = System.currentTimeMillis()) {
+        lastInputGestureMs = nowMs
+    }
+
+    fun recordSessionNavigation(url: String?, nowMs: Long = System.currentTimeMillis()) {
+        if (BackNavigationDecider.isSkippableBlankUrl(url)) return
+        val prev = lastSessionUrl
+        val hasRecentInput = !pendingFreshSessionClear &&
+            lastInputGestureMs > 0L &&
+            (nowMs - lastInputGestureMs) in 0L..RedirectGuard.USER_GESTURE_WINDOW_MS
+        if (!sessionHasUserGesture && !hasRecentInput && prev != null) {
+            val normPrev = BackNavigationDecider.normalizeForComparison(prev)
+            val normCur = BackNavigationDecider.normalizeForComparison(url)
+            if (normPrev != null && normCur != null && normPrev != normCur) {
+                recordRedirectIndexForUrl(normPrev)
+            }
+        }
+        lastSessionUrl = url
+    }
+
+    private fun recordRedirectIndexForUrl(normPrev: String) {
+        val wv = webView ?: return
+        try {
+            val list = wv.copyBackForwardList()
+            val curIdx = list.currentIndex
+            if (curIdx >= sessionStartIndex && curIdx in 0 until list.size) {
+                if (BackNavigationDecider.normalizeForComparison(list.getItemAtIndex(curIdx)?.url) == normPrev) {
+                    sessionRedirectIndices.add(curIdx)
+                    return
+                }
+            }
+            val prevIdx = curIdx - 1
+            if (prevIdx >= sessionStartIndex && prevIdx in 0 until list.size) {
+                if (BackNavigationDecider.normalizeForComparison(list.getItemAtIndex(prevIdx)?.url) == normPrev) {
+                    sessionRedirectIndices.add(prevIdx)
+                }
+            }
+        } catch (_: Throwable) {}
+    }
+
+    fun onSessionPageFinished(url: String?) {
+        if (BackNavigationDecider.isSkippableBlankUrl(url)) return
+        val wv = webView ?: return
+        if (pendingFreshSessionClear && !sessionHasUserGesture) {
+            pendingFreshSessionClear = false
+            sessionRedirectIndices.clear()
+            try {
+                wv.clearHistory()
+            } catch (_: Throwable) {}
+            sessionStartIndex = try {
+                wv.copyBackForwardList().currentIndex.coerceAtLeast(0)
+            } catch (_: Throwable) {
+                0
+            }
+        }
+    }
 
     fun updateCurrentUrl(url: String?) {
         if (!url.isNullOrBlank() && url != "about:blank") {
@@ -58,57 +149,36 @@ class VeyraWebViewController(
     private var cachedChromeClient: VeyraWebChromeClient? = null
     private var globalWebViewConfigured: Boolean = false
 
-    @Keep
-    private inner class VeyraJsBridge {
-        @Keep
-        @JavascriptInterface
-        fun log(msg: String) {
-            android.util.Log.d("VeyraBridgeJS", msg)
+    private fun registerYouTubeMessageListener(wv: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            return
         }
-
-        @Keep
-        @JavascriptInterface
-        fun volumeUp() {
-            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            audioManager?.adjustStreamVolume(
-                AudioManager.STREAM_MUSIC,
-                AudioManager.ADJUST_RAISE,
-                AudioManager.FLAG_SHOW_UI
-            )
-        }
-
-        @Keep
-        @JavascriptInterface
-        fun volumeDown() {
-            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            audioManager?.adjustStreamVolume(
-                AudioManager.STREAM_MUSIC,
-                AudioManager.ADJUST_LOWER,
-                AudioManager.FLAG_SHOW_UI
-            )
-        }
-
-        @Keep
-        @JavascriptInterface
-        fun exitToBrowserHome() {
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                onExitToHomeRequested?.invoke()
+        try {
+            WebViewCompat.addWebMessageListener(
+                wv,
+                YOUTUBE_MESSAGE_LISTENER_NAME,
+                YOUTUBE_ALLOWED_ORIGINS
+            ) { _, message, sourceOrigin, isMainFrame, _ ->
+                if (!isMainFrame) return@addWebMessageListener
+                if (!isAllowedYouTubeOrigin(sourceOrigin?.toString())) return@addWebMessageListener
+                val action = parseYouTubeBridgeMessage(message.data) ?: return@addWebMessageListener
+                when (action) {
+                    YouTubeBridgeAction.ExitToBrowserHome -> {
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            onExitToHomeRequested?.invoke()
+                        }
+                    }
+                    is YouTubeBridgeAction.SponsorBlockVideoChanged -> {
+                        onSponsorBlockVideoChangedCallback?.invoke(action.videoId)
+                    }
+                    is YouTubeBridgeAction.SponsorBlockSkipped -> {
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            onSponsorBlockSkippedCallback?.invoke(action.category)
+                        }
+                    }
+                }
             }
-        }
-
-        @Keep
-        @JavascriptInterface
-        fun onSponsorBlockVideoChanged(videoId: String) {
-            onSponsorBlockVideoChangedCallback?.invoke(videoId)
-        }
-
-        @Keep
-        @JavascriptInterface
-        fun onSponsorBlockSkipped(category: String) {
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                onSponsorBlockSkippedCallback?.invoke(category)
-            }
-        }
+        } catch (_: Throwable) {}
     }
 
     fun initializeWebView(
@@ -147,7 +217,7 @@ class VeyraWebViewController(
                 }
                 wv.isFocusable = true
                 wv.isFocusableInTouchMode = true
-                wv.addJavascriptInterface(VeyraJsBridge(), "VeyraBridge")
+                registerYouTubeMessageListener(wv)
                 container.addView(wv)
                 webView = wv
             } catch (t: Throwable) {
@@ -307,9 +377,12 @@ class VeyraWebViewController(
     }
 
 
-    fun loadUrl(url: String) {
+    fun loadUrl(url: String, newSession: Boolean = false) {
         val effectiveUrl = cachedClient?.prepareMainFrameUrl(url, context) ?: url
         val previousUrl = webView?.url ?: currentUrl
+        if (newSession || needsFreshSession) {
+            startNewSession(effectiveUrl)
+        }
         currentUrl = effectiveUrl
         SecurityPolicy.activeDocumentUrl = effectiveUrl.takeIf { it != "about:blank" }
         if (effectiveUrl.contains("youtube.com/tv")) {
@@ -359,17 +432,89 @@ class VeyraWebViewController(
                lower.contains("policies.google.com")
     }
 
+    fun decideBack(
+        isOverlayOpen: Boolean = false,
+        isToolbarVisible: Boolean = false,
+        isFullscreen: Boolean = false,
+        isErrorOverlayVisible: Boolean = false,
+        isInTvApp: Boolean = false,
+        isLongPress: Boolean = false
+    ): BackDecision {
+        val wv = webView
+        val (entries, curIdx) = readBackForwardSnapshot(wv)
+        return BackNavigationDecider.decide(
+            BackDecisionContext(
+                isOverlayOpen = isOverlayOpen,
+                isToolbarVisible = isToolbarVisible,
+                isFullscreen = isFullscreen,
+                isErrorOverlayVisible = isErrorOverlayVisible,
+                isInTvApp = isInTvApp,
+                isLongPress = isLongPress,
+                currentUrl = wv?.url ?: currentUrl,
+                history = entries,
+                currentIndex = curIdx,
+                sessionStartIndex = sessionStartIndex,
+                sessionRedirectIndices = sessionRedirectIndices.toSet(),
+                isAuthOrTrapUrl = ::isAuthOrTrapUrl
+            )
+        )
+    }
+
+    fun navigateBackToIndex(targetIndex: Int): Boolean {
+        val wv = webView ?: return false
+        return try {
+            val list = wv.copyBackForwardList()
+            val delta = targetIndex - list.currentIndex
+            if (delta < 0 && targetIndex >= 0 && targetIndex < list.size) {
+                wv.goBackOrForward(delta)
+                true
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun goBackSkippingAuth(): Boolean {
         val wv = webView ?: return false
-        val list = wv.copyBackForwardList()
-        for (i in (list.currentIndex - 1) downTo 0) {
-            val itemUrl = list.getItemAtIndex(i)?.url ?: continue
-            if (!isAuthOrTrapUrl(itemUrl)) {
-                wv.goBackOrForward(i - list.currentIndex)
-                return true
+        val (entries, curIdx) = readBackForwardSnapshot(wv)
+        val target = BackNavigationDecider.findBackTarget(
+            history = entries,
+            currentIndex = curIdx,
+            sessionStartIndex = sessionStartIndex,
+            currentUrl = wv.url ?: currentUrl,
+            sessionRedirectIndices = sessionRedirectIndices.toSet(),
+            isAuthOrTrapUrl = ::isAuthOrTrapUrl
+        ) ?: return false
+        return navigateBackToIndex(target.index)
+    }
+
+    fun canGoBackInSession(): Boolean {
+        val wv = webView ?: return false
+        val (entries, curIdx) = readBackForwardSnapshot(wv)
+        return BackNavigationDecider.findBackTarget(
+            history = entries,
+            currentIndex = curIdx,
+            sessionStartIndex = sessionStartIndex,
+            currentUrl = wv.url ?: currentUrl,
+            sessionRedirectIndices = sessionRedirectIndices.toSet(),
+            isAuthOrTrapUrl = ::isAuthOrTrapUrl
+        ) != null
+    }
+
+    private fun readBackForwardSnapshot(wv: WebView?): Pair<List<HistoryEntry>, Int> {
+        if (wv == null) return emptyList<HistoryEntry>() to -1
+        return try {
+            val list = wv.copyBackForwardList()
+            val entries = ArrayList<HistoryEntry>(list.size)
+            for (i in 0 until list.size) {
+                entries.add(HistoryEntry(i, list.getItemAtIndex(i)?.url.orEmpty()))
             }
+            entries to list.currentIndex
+        } catch (_: Throwable) {
+            emptyList<HistoryEntry>() to -1
         }
-        return false
     }
 
     fun handleBackOrExitInWebView(onFallbackNotHandled: (() -> Unit)? = null) {
@@ -449,6 +594,13 @@ class VeyraWebViewController(
      */
     fun resetForHome() {
         SecurityPolicy.activeDocumentUrl = null
+        needsFreshSession = true
+        sessionStartIndex = 0
+        sessionHasUserGesture = false
+        lastInputGestureMs = 0L
+        pendingFreshSessionClear = false
+        lastSessionUrl = null
+        sessionRedirectIndices.clear()
         val wv = webView ?: return
         try {
             wv.evaluateJavascript(TEARDOWN_MEDIA_JS, null)
@@ -458,6 +610,7 @@ class VeyraWebViewController(
             if (wv.url != "about:blank") {
                 wv.loadUrl("about:blank")
             }
+            wv.clearHistory()
         } catch (_: Throwable) {}
     }
 
@@ -578,7 +731,9 @@ class VeyraWebViewController(
                 SecurityPolicy.flushCookies()
                 try { wv.stopLoading() } catch (_: Throwable) {}
                 try { wv.clearHistory() } catch (_: Throwable) {}
-                try { wv.removeJavascriptInterface("VeyraBridge") } catch (_: Throwable) {}
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                    try { WebViewCompat.removeWebMessageListener(wv, YOUTUBE_MESSAGE_LISTENER_NAME) } catch (_: Throwable) {}
+                }
                 try { wv.webViewClient = android.webkit.WebViewClient() } catch (_: Throwable) {}
                 try { wv.webChromeClient = null } catch (_: Throwable) {}
                 try { wv.removeAllViews() } catch (_: Throwable) {}
@@ -588,7 +743,61 @@ class VeyraWebViewController(
         webView = null
     }
 
+    sealed class YouTubeBridgeAction {
+        data object ExitToBrowserHome : YouTubeBridgeAction()
+        data class SponsorBlockVideoChanged(val videoId: String) : YouTubeBridgeAction()
+        data class SponsorBlockSkipped(val category: String) : YouTubeBridgeAction()
+    }
+
     companion object {
+        const val YOUTUBE_MESSAGE_LISTENER_NAME = "__veyraYtBridge"
+        val YOUTUBE_ALLOWED_ORIGINS = setOf("https://youtube.com", "https://*.youtube.com")
+        const val MAX_YT_MESSAGE_LENGTH = 256
+
+        fun isAllowedYouTubeOrigin(rawOrigin: String?): Boolean {
+            if (rawOrigin.isNullOrBlank()) return false
+            return try {
+                val uri = URI(rawOrigin.trim())
+                if (!"https".equals(uri.scheme, ignoreCase = true)) return false
+                if (uri.rawUserInfo != null) return false
+                if (uri.port != -1 && uri.port != 443) return false
+                val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
+                host == "youtube.com" || host.endsWith(".youtube.com")
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        fun parseYouTubeBridgeMessage(raw: String?): YouTubeBridgeAction? {
+            if (raw.isNullOrBlank() || raw.length > MAX_YT_MESSAGE_LENGTH) return null
+            return try {
+                val obj = JSONObject(raw)
+                when (obj.optString("type", "")) {
+                    "exitToBrowserHome" -> YouTubeBridgeAction.ExitToBrowserHome
+                    "onSponsorBlockVideoChanged" -> {
+                        val videoId = obj.optString("videoId", "")
+                        val validId = SponsorBlockClient.extractYouTubeVideoId(videoId)
+                        if (validId != null && validId == videoId) {
+                            YouTubeBridgeAction.SponsorBlockVideoChanged(validId)
+                        } else {
+                            null
+                        }
+                    }
+                    "onSponsorBlockSkipped" -> {
+                        val category = obj.optString("category", "").lowercase()
+                        if (category in SponsorBlockClient.SUPPORTED_CATEGORIES) {
+                            YouTubeBridgeAction.SponsorBlockSkipped(category)
+                        } else {
+                            null
+                        }
+                    }
+                    else -> null
+                }
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
         private val TEARDOWN_MEDIA_JS = """
             (function() {
                 try {

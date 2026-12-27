@@ -618,7 +618,9 @@ class FilterListAdBlockingEngine : AdBlockingEngine {
         pageBlockedCounter.incrementAndGet()
         recordBlockedHost(requestHost, url)
         try {
-            android.util.Log.i("VeyraCounters", "requests_blocked: $total ($url)")
+            val host = requestHost?.takeIf { it.isNotBlank() }?.let { UrlHandler.normalizeHost(it) }
+                ?: UrlHandler.extractHostForLog(url)
+            android.util.Log.i("VeyraCounters", "requests_blocked: $total ($host)")
         } catch (_: Throwable) {}
         return ContentBlocker.createSynthesizedBlockedResponse(url, method, requestOrigin)
     }

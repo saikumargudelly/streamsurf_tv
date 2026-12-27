@@ -252,8 +252,8 @@ object SponsorBlockClient {
                     skipped[key] = true;
                     window.__veyra_sb_skip_until = Date.now() + 1500;
                     v.currentTime = targetEnd;
-                    if (window.VeyraBridge && window.VeyraBridge.onSponsorBlockSkipped) {
-                      window.VeyraBridge.onSponsorBlockSkipped(seg.category || 'sponsor');
+                    if (window.__veyraYtBridge && typeof window.__veyraYtBridge.postMessage === 'function') {
+                      window.__veyraYtBridge.postMessage(JSON.stringify({ type: 'onSponsorBlockSkipped', category: seg.category || 'sponsor' }));
                     }
                     break;
                   }
@@ -280,8 +280,8 @@ object SponsorBlockClient {
                 curId = vid;
                 segs = [];
                 skipped = {};
-                if (window.VeyraBridge && window.VeyraBridge.onSponsorBlockVideoChanged) {
-                  window.VeyraBridge.onSponsorBlockVideoChanged(vid);
+                if (window.__veyraYtBridge && typeof window.__veyraYtBridge.postMessage === 'function') {
+                  window.__veyraYtBridge.postMessage(JSON.stringify({ type: 'onSponsorBlockVideoChanged', videoId: vid }));
                 }
               }
             }

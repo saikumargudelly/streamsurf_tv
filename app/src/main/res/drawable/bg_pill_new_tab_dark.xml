@@ -2,15 +2,20 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="rectangle">
-            <corners android:radius="19dp" />
-            <solid android:color="#3DFFFFFF" />
-            <stroke android:width="2dp" android:color="@color/focus_ring" />
+            <corners android:radius="@dimen/radius_sharp" />
+            <solid android:color="@color/bg_surface_3" />
+            <stroke
+                android:width="@dimen/stroke_focus"
+                android:color="@color/focus_ring" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
-            <corners android:radius="19dp" />
-            <solid android:color="#24FFFFFF" />
+            <corners android:radius="@dimen/radius_sharp" />
+            <solid android:color="@color/bg_surface_2" />
+            <stroke
+                android:width="@dimen/stroke_subtle"
+                android:color="@color/border_subtle" />
         </shape>
     </item>
 </selector>

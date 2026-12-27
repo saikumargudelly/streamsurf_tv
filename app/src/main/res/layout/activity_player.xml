@@ -3,7 +3,7 @@
     android:id="@+id/playerRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@android:color/black"
+    android:background="@color/bg_canvas"
     android:keepScreenOn="true">
 
     <!-- Raw SurfaceView centered on black root for exact FIT/ZOOM aspect ratio -->
@@ -22,17 +22,13 @@
         android:layout_marginStart="64dp"
         android:layout_marginEnd="64dp"
         android:layout_marginBottom="48dp"
-        android:background="#A607080F"
+        android:background="@color/scrim_osd"
         android:gravity="center"
         android:paddingStart="16dp"
         android:paddingTop="6dp"
         android:paddingEnd="16dp"
         android:paddingBottom="6dp"
-        android:shadowColor="#FF000000"
-        android:shadowDx="0"
-        android:shadowDy="2"
-        android:shadowRadius="4"
-        android:textColor="#F5F6FA"
+        android:textColor="@color/text_primary"
         android:textSize="20sp"
         android:visibility="gone" />
 
@@ -44,7 +40,7 @@
         android:layout_height="48dp"
         android:layout_gravity="center"
         android:indeterminate="true"
-        android:indeterminateTint="#8F94FF"
+        android:indeterminateTint="@color/accent_primary"
         android:visibility="gone" />
 
     <!-- Top Cinema Header (frameless vertical scrim) -->
@@ -74,7 +70,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#F2F4FF"
+                android:textColor="@color/text_primary"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -98,9 +94,9 @@
             android:paddingEnd="10dp"
             android:paddingBottom="4dp"
             android:text="PLAYING"
-            android:textColor="#D6D8FF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textAppearance="@style/Veyra.Text.Badge"
+            android:textColor="@color/accent_primary"
+            android:textSize="14sp" />
     </LinearLayout>
 
     <!-- Bottom Cinema Control Deck (frameless vertical scrim, auto-hides after 7s idle) -->
@@ -143,12 +139,15 @@
                 android:minHeight="6dp"
                 android:nextFocusDown="@+id/btnPlayPause"
                 android:paddingStart="10dp"
+                android:paddingTop="7dp"
                 android:paddingEnd="10dp"
+                android:paddingBottom="7dp"
                 android:progress="0"
                 android:progressDrawable="@drawable/player_seekbar_progress"
                 android:secondaryProgress="0"
                 android:splitTrack="false"
-                android:thumb="@drawable/player_seekbar_thumb" />
+                android:thumb="@drawable/player_seekbar_thumb"
+                android:thumbOffset="3dp" />
         </LinearLayout>
 
         <LinearLayout
@@ -166,8 +165,8 @@
                 android:layout_height="wrap_content"
                 android:fontFeatureSettings="tnum"
                 android:text="00:00 / 00:00"
-                android:textColor="#F2F4FF"
-                android:textSize="13sp" />
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
 
             <View
                 android:layout_width="0dp"
@@ -180,8 +179,8 @@
                 android:layout_height="wrap_content"
                 android:fontFeatureSettings="tnum"
                 android:text="-00:00"
-                android:textColor="#9AA2C2"
-                android:textSize="13sp" />
+                android:textColor="@color/text_secondary"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <!-- Row 2: 3-zone control strip -->
@@ -280,10 +279,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:alpha="0.45"
+                    android:alpha="0.75"
                     android:text="CC"
-                    android:textColor="#FFFFFF"
-                    android:textSize="10sp" />
+                    android:textColor="@color/player_label_color"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -316,10 +315,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:alpha="0.45"
+                    android:alpha="0.75"
                     android:text="Auto"
-                    android:textColor="#FFFFFF"
-                    android:textSize="10sp" />
+                    android:textColor="@color/player_label_color"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -352,10 +351,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:alpha="0.45"
+                    android:alpha="0.75"
                     android:text="Audio"
-                    android:textColor="#FFFFFF"
-                    android:textSize="10sp" />
+                    android:textColor="@color/player_label_color"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -388,11 +387,11 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:alpha="0.45"
+                    android:alpha="0.75"
                     android:fontFeatureSettings="tnum"
                     android:text="1.0×"
-                    android:textColor="#FFFFFF"
-                    android:textSize="10sp" />
+                    android:textColor="@color/player_label_color"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -424,10 +423,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:alpha="0.45"
+                    android:alpha="0.75"
                     android:text="Fit"
-                    android:textColor="#FFFFFF"
-                    android:textSize="10sp" />
+                    android:textColor="@color/player_label_color"
+                    android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
@@ -454,7 +453,7 @@
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:text="Tracks"
-            android:textColor="#F2F4FF"
+            android:textColor="@color/text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -483,8 +482,8 @@
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:text="OK Select  •  Back Close"
-            android:textColor="#8A92B2"
-            android:textSize="11sp" />
+            android:textColor="@color/text_muted"
+            android:textSize="14sp" />
     </LinearLayout>
 
     <!-- StreamSurf Error Overlay -->
@@ -503,7 +502,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Playback Error"
-            android:textColor="#F2F4FF"
+            android:textColor="@color/text_primary"
             android:textSize="18sp"
             android:textStyle="bold" />
 
@@ -513,7 +512,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:gravity="center"
-            android:textColor="#B8C0DC"
+            android:textColor="@color/text_secondary"
             android:textSize="14sp" />
 
         <LinearLayout
@@ -536,7 +535,7 @@
                 android:text="Retry"
                 android:textAllCaps="false"
                 android:textColor="@color/player_button_text"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <Button
@@ -552,7 +551,7 @@
                 android:text="Return to Browser"
                 android:textAllCaps="false"
                 android:textColor="@color/player_button_text"
-                android:textSize="13sp" />
+                android:textSize="14sp" />
         </LinearLayout>
     </LinearLayout>
 

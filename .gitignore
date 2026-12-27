@@ -62,3 +62,15 @@ Thumbs.db
 
 # Local agent rules
 .agents/
+
+# Local planning notes
+.plans/
+
+# Local performance traces, UI dumps, logs, and screenshots
+perf/
+
+# Kotlin daemon/error directory
+.kotlin/
+
+# Release signing keystore directory
+keystore/

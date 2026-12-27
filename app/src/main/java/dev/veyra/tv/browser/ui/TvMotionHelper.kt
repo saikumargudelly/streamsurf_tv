@@ -17,7 +17,7 @@ import android.widget.ScrollView
 object TvMotionHelper {
 
     private val TV_INTERPOLATOR: TimeInterpolator = DecelerateInterpolator(1.6f)
-    private const val ANIM_DURATION_MS: Long = 120L
+    private const val ANIM_DURATION_MS: Long = 95L
 
     /**
      * Attaches production TV focus motion to a card or actionable UI element.
@@ -26,7 +26,7 @@ object TvMotionHelper {
      */
     fun attachTvFocusAnimation(
         view: View,
-        scaleFactor: Float = 1.05f,
+        scaleFactor: Float = 1.02f,
         elevationDp: Float = 0f,
         parentHorizontalScroll: HorizontalScrollView? = null,
         parentVerticalScroll: ScrollView? = null,
@@ -88,9 +88,9 @@ object TvMotionHelper {
                 if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                     v.animate().cancel()
                     v.animate()
-                        .scaleX(0.96f)
-                        .scaleY(0.96f)
-                        .setDuration(70L)
+                        .scaleX(0.985f)
+                        .scaleY(0.985f)
+                        .setDuration(50L)
                         .setInterpolator(TV_INTERPOLATOR)
                         .start()
                 } else if (event.action == android.view.KeyEvent.ACTION_UP) {

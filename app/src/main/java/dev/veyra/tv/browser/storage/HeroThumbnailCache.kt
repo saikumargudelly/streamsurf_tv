@@ -23,10 +23,10 @@ import java.util.concurrent.Executors
  */
 object HeroThumbnailCache {
 
-    private const val DEFAULT_MAX_CACHE_KB = 8 * 1024 // 8 MB
+    private const val DEFAULT_MAX_CACHE_KB = 2 * 1024 // 2 MB (~8 520x236 RGB_565 tab thumbnails)
     private const val DISK_SUBDIR = "hero_thumbnails"
-    private const val MAX_WIDTH = 960
-    private const val MAX_HEIGHT = 540
+    const val MAX_WIDTH = 520
+    const val MAX_HEIGHT = 236
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val workerExecutor = Executors.newSingleThreadExecutor { r ->
@@ -76,6 +76,19 @@ object HeroThumbnailCache {
 
     private val inFlightDiskLoads = ConcurrentHashMap.newKeySet<String>()
 
+    fun hasCached(context: Context, url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val key = hashKey(url)
+        memoryCache?.let { cache ->
+            synchronized(cache) {
+                val cached = cache.get(key)
+                if (cached != null && !cached.isRecycled) return true
+            }
+        }
+        val file = File(getDiskDir(context.applicationContext), "$key.png")
+        return file.exists() && file.length() > 0L
+    }
+
     /**
      * Retrieve clean, high-resolution program thumbnail from memory cache.
      * On memory cache miss, loads asynchronously from disk on workerExecutor without blocking the Main thread.
@@ -120,34 +133,51 @@ object HeroThumbnailCache {
 
     /**
      * Store high-resolution thumbnail in memory cache and asynchronously persist to disk.
+     * Never recycles the caller-supplied [bitmap].
      */
-    fun put(context: Context, url: String?, bitmap: Bitmap?) {
+    fun put(context: Context, url: String?, bitmap: Bitmap?, cacheInMemory: Boolean = true) {
         if (url.isNullOrBlank() || bitmap == null || bitmap.isRecycled) return
         val key = hashKey(url)
+        val bounded = scaleToHighRes(bitmap)
+        val ownsBounded = bounded !== bitmap
 
-        val cache = getMemoryCache(context)
-        synchronized(cache) {
-            cache.put(key, bitmap)
+        if (cacheInMemory) {
+            val cache = getMemoryCache(context)
+            synchronized(cache) {
+                cache.put(key, bounded)
+            }
         }
 
         val appContext = context.applicationContext
         workerExecutor.execute {
             try {
-                val dir = getDiskDir(appContext)
-                if (!dir.exists()) dir.mkdirs()
-                val file = File(dir, "$key.png")
-                FileOutputStream(file).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
-                    out.flush()
-                }
+                writeToDisk(appContext, key, bounded)
             } catch (_: Exception) {
                 // Silently ignore disk write issues
+            } finally {
+                if (shouldRecycleAfterPersist(cacheInMemory, ownsBounded) && !bounded.isRecycled) {
+                    bounded.recycle()
+                }
             }
+        }
+    }
+
+    internal fun shouldRecycleAfterPersist(cacheInMemory: Boolean, ownsScaledBitmap: Boolean): Boolean =
+        !cacheInMemory && ownsScaledBitmap
+
+    private fun writeToDisk(appContext: Context, key: String, bitmap: Bitmap) {
+        val dir = getDiskDir(appContext)
+        if (!dir.exists()) dir.mkdirs()
+        val file = File(dir, "$key.png")
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
+            out.flush()
         }
     }
 
     /**
      * Scales bitmap to high resolution (max 960x540) while preserving aspect ratio.
+     * Never recycles [src].
      */
     private fun scaleToHighRes(src: Bitmap): Bitmap {
         val w = src.width
@@ -164,9 +194,7 @@ object HeroThumbnailCache {
             targetH = MAX_HEIGHT
             targetW = (MAX_HEIGHT * ratio).toInt()
         }
-        val scaled = Bitmap.createScaledBitmap(src, targetW.coerceAtLeast(1), targetH.coerceAtLeast(1), true)
-        if (scaled != src) src.recycle()
-        return scaled
+        return Bitmap.createScaledBitmap(src, targetW.coerceAtLeast(1), targetH.coerceAtLeast(1), true)
     }
 
     /**
@@ -207,7 +235,12 @@ object HeroThumbnailCache {
                         val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                         if (raw != null) {
                             val cleanHiRes = scaleToHighRes(raw)
-                            put(appContext, pageUrl, cleanHiRes)
+                            try {
+                                writeToDisk(appContext, hashKey(pageUrl), cleanHiRes)
+                            } finally {
+                                if (cleanHiRes !== raw && !raw.isRecycled) raw.recycle()
+                                if (!cleanHiRes.isRecycled) cleanHiRes.recycle()
+                            }
                             if (onDone != null) {
                                 mainHandler.post(onDone)
                             }

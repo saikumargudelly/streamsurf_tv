@@ -3,29 +3,33 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#090B10">
+<meta name="theme-color" content="#0B0B0B">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23090B10'/%3E%3Cpath fill='%238F94FF' d='M145.8,164.8 Q145.8,124.6 182.1,141.9 L295.9,195.7 C249.0,217.7 213.7,258.1 145.8,258.1 Z'/%3E%3Cpath fill='%23D6D8FF' d='M145.8,300.5 C239.0,300.5 270.8,224.2 355.6,224.2 L385.0,238.6 Q421.4,256.0 385.0,273.4 L182.1,370.1 Q145.8,387.4 145.8,347.2 Z'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='3' fill='%230B0B0B'/%3E%3Cpath fill='%23FFFFFF' d='M145.8,164.8 Q145.8,124.6 182.1,141.9 L295.9,195.7 C249.0,217.7 213.7,258.1 145.8,258.1 Z'/%3E%3Cpath fill='%23737373' d='M145.8,300.5 C239.0,300.5 270.8,224.2 355.6,224.2 L385.0,238.6 Q421.4,256.0 385.0,273.4 L182.1,370.1 Q145.8,387.4 145.8,347.2 Z'/%3E%3C/svg%3E">
 <title>StreamSurf Remote</title>
 <style>
   :root {
-    --bg: #090B10;
-    --surface: #12151F;
-    --surface-2: #191D2B;
-    --glass: rgba(18, 21, 31, 0.82);
-    --border: rgba(255, 255, 255, 0.07);
-    --border-strong: rgba(255, 255, 255, 0.13);
-    --accent: #8F94FF;
-    --accent-soft: rgba(143, 148, 255, 0.16);
-    --accent-glow: rgba(143, 148, 255, 0.28);
-    --mark-2: #D6D8FF;
-    --text: #F2F4FA;
-    --muted: #8B92A5;
-    --live: #34D399;
-    --warn: #FBBF24;
-    --err: #F87171;
+    --bg: #0B0B0B;
+    --surface: #0D0D0D;
+    --surface-2: #161616;
+    --surface-3: #222222;
+    --glass: rgba(11, 11, 11, 0.90);
+    --border: #262626;
+    --border-strong: #4D4D4D;
+    --accent: #FFFFFF;
+    --accent-soft: #222222;
+    --accent-glow: transparent;
+    --mark-2: #737373;
+    --chrome-muted: #8E8E8E;
+    --text: #FAFAFA;
+    --text-sec: #A3A3A3;
+    --muted: #858585;
+    --on-invert: #0B0B0B;
+    --live: #FFFFFF;
+    --warn: #D4D4D4;
+    --err: #D4D4D4;
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-bot: env(safe-area-inset-bottom, 0px);
   }
@@ -52,8 +56,8 @@
     stroke: currentColor;
     fill: none;
     stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+    stroke-linecap: square;
+    stroke-linejoin: miter;
     flex-shrink: 0;
     pointer-events: none;
   }
@@ -73,32 +77,32 @@
     top: calc(14px + var(--safe-top));
     left: 50%;
     transform: translate(-50%, -14px);
-    background: rgba(25, 29, 43, 0.94);
+    background: var(--surface-2);
     border: 1px solid var(--border-strong);
     color: var(--text);
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     padding: 7px 14px;
-    border-radius: 999px;
+    border-radius: 3px;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.18s ease, transform 0.18s ease;
+    transition: opacity 0.14s ease, transform 0.14s ease;
     z-index: 60;
     white-space: nowrap;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
   }
   .toast.show {
     opacity: 1;
     transform: translate(-50%, 0);
   }
   .toast.warn {
-    border-color: rgba(251, 191, 36, 0.35);
-    color: #FDE68A;
+    border: 2px solid var(--warn);
+    color: var(--warn);
   }
   .toast.err {
-    border-color: rgba(248, 113, 113, 0.4);
-    color: #FECACA;
+    border: 2px solid var(--err);
+    color: var(--err);
   }
   /* Header */
   .header {
@@ -113,7 +117,7 @@
   .mark {
     width: 28px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: 3px;
     background: var(--surface);
     border: 1px solid var(--border);
     display: flex;
@@ -136,7 +140,8 @@
   .brand-name {
     font-size: 13px;
     font-weight: 700;
-    letter-spacing: -0.01em;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     color: var(--text);
   }
   .tv-title {
@@ -149,38 +154,48 @@
   .status-pill {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     height: 24px;
     padding: 0 9px;
-    border-radius: 999px;
-    background: rgba(52, 211, 153, 0.12);
-    border: 1px solid rgba(52, 211, 153, 0.28);
-    color: var(--live);
+    border-radius: 3px;
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    color: var(--on-invert);
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     flex-shrink: 0;
-    transition: all 0.2s ease;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
   }
   .status-pill .dot {
     width: 6px;
     height: 6px;
-    border-radius: 50%;
+    border-radius: 3px;
     background: currentColor;
   }
   .status-pill.offline {
-    background: rgba(251, 191, 36, 0.12);
-    border-color: rgba(251, 191, 36, 0.28);
+    background: var(--surface);
+    border: 2px solid var(--warn);
     color: var(--warn);
   }
+  .status-pill.offline .dot {
+    background: transparent;
+    border: 1.5px solid var(--warn);
+  }
   .status-pill.expired {
-    background: rgba(248, 113, 113, 0.12);
-    border-color: rgba(248, 113, 113, 0.3);
-    color: var(--err);
+    background: var(--bg);
+    border: 1px solid var(--muted);
+    color: var(--muted);
+  }
+  .status-pill.expired .dot {
+    background: transparent;
+    border: 1.5px solid var(--muted);
   }
   .icon-btn {
     width: 34px;
     height: 34px;
-    border-radius: 10px;
+    border-radius: 3px;
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text);
@@ -189,10 +204,12 @@
     justify-content: center;
     cursor: pointer;
     flex-shrink: 0;
-    transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease;
   }
   .icon-btn:active, button:active {
-    transform: scale(0.95);
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-invert);
   }
   /* Settings popover */
   .popover {
@@ -200,17 +217,14 @@
     top: 48px;
     right: 0;
     width: 248px;
-    background: rgba(18, 21, 31, 0.96);
+    background: var(--surface);
     border: 1px solid var(--border-strong);
-    border-radius: 16px;
+    border-radius: 3px;
     padding: 12px;
     display: none;
     flex-direction: column;
     gap: 12px;
     z-index: 50;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
   }
   .popover.open {
     display: flex;
@@ -226,14 +240,14 @@
   .pop-label {
     color: var(--muted);
     font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font-weight: 700;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
   }
   .pop-val {
-    color: var(--mark-2);
+    color: var(--text);
     font-variant-numeric: tabular-nums;
-    font-weight: 600;
+    font-weight: 700;
     font-size: 12px;
   }
   input[type="range"] {
@@ -248,7 +262,7 @@
   }
   .pop-btn {
     height: 36px;
-    border-radius: 10px;
+    border-radius: 3px;
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text);
@@ -257,19 +271,19 @@
     justify-content: center;
     gap: 4px;
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 700;
     cursor: pointer;
-    transition: transform 0.1s ease, border-color 0.15s ease;
+    transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease;
   }
   .toggle-switch {
     width: 38px;
     height: 22px;
-    border-radius: 999px;
+    border-radius: 3px;
     background: var(--surface-2);
     border: 1px solid var(--border-strong);
     position: relative;
     cursor: pointer;
-    transition: background 0.18s ease, border-color 0.18s ease;
+    transition: background 0.14s ease, border-color 0.14s ease;
     padding: 0;
   }
   .toggle-switch::after {
@@ -279,12 +293,12 @@
     left: 2px;
     width: 16px;
     height: 16px;
-    border-radius: 50%;
+    border-radius: 3px;
     background: var(--muted);
-    transition: transform 0.18s ease, background 0.18s ease;
+    transition: transform 0.14s ease, background 0.14s ease;
   }
   .toggle-switch.on {
-    background: var(--accent-soft);
+    background: var(--surface-3);
     border-color: var(--accent);
   }
   .toggle-switch.on::after {
@@ -306,18 +320,17 @@
     padding: 5px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 14px;
-    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    border-radius: 3px;
+    transition: border-color 0.12s ease;
   }
   .omnibox:focus-within {
-    border-color: rgba(143, 148, 255, 0.55);
-    box-shadow: 0 0 0 3px rgba(143, 148, 255, 0.12);
+    border: 2px solid var(--accent);
   }
   .seg {
     display: inline-flex;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 3px;
     padding: 2px;
     flex-shrink: 0;
   }
@@ -325,37 +338,39 @@
     height: 28px;
     padding: 0 9px;
     border: none;
-    border-radius: 7px;
+    border-radius: 3px;
     background: transparent;
     color: var(--muted);
     font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+    transition: background 0.12s ease, color 0.12s ease;
   }
   .seg button.active {
-    background: var(--accent-soft);
-    color: var(--mark-2);
+    background: var(--accent);
+    color: var(--on-invert);
   }
   .mode-badge {
     height: 28px;
     padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: 9px;
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
     background: var(--bg);
-    color: var(--muted);
+    color: var(--text-sec);
     font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     cursor: pointer;
     flex-shrink: 0;
-    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
   }
   .mode-badge.tv {
-    background: var(--accent-soft);
-    border-color: rgba(143, 148, 255, 0.45);
-    color: var(--mark-2);
+    background: var(--surface-3);
+    border-color: var(--accent);
+    color: var(--accent);
   }
   .omni-input {
     flex: 1 1 0;
@@ -376,20 +391,21 @@
   .omni-action {
     width: 30px;
     height: 30px;
-    border: none;
-    border-radius: 8px;
+    border: 1px solid transparent;
+    border-radius: 3px;
     background: transparent;
-    color: var(--muted);
+    color: var(--text-sec);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     flex-shrink: 0;
-    transition: color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+    transition: color 0.1s ease, background 0.1s ease, border-color 0.1s ease;
   }
   .omni-action:hover, .omni-action:active {
-    color: var(--text);
-    background: rgba(255, 255, 255, 0.06);
+    color: var(--on-invert);
+    background: var(--accent);
+    border-color: var(--accent);
   }
   .omni-action.hidden {
     display: none;
@@ -397,19 +413,20 @@
   .omni-submit {
     width: 34px;
     height: 34px;
-    border: none;
-    border-radius: 10px;
+    border: 1px solid var(--accent);
+    border-radius: 3px;
     background: var(--accent);
-    color: #090B10;
+    color: var(--on-invert);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     flex-shrink: 0;
-    transition: transform 0.1s ease, filter 0.15s ease;
+    transition: background 0.1s ease, color 0.1s ease;
   }
   .omni-submit:active {
-    filter: brightness(0.92);
+    background: var(--surface-3);
+    color: var(--accent);
   }
   .tv-chips {
     display: none;
@@ -422,36 +439,38 @@
   .chip {
     flex: 1;
     height: 30px;
-    border-radius: 9px;
+    border-radius: 3px;
     border: 1px solid var(--border);
     background: var(--surface);
-    color: var(--muted);
+    color: var(--text-sec);
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 700;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 5px;
     cursor: pointer;
-    transition: color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
   }
   .chip svg.ico {
     width: 14px;
     height: 14px;
   }
   .chip:active {
-    color: var(--text);
-    border-color: var(--border-strong);
+    background: var(--accent);
+    color: var(--on-invert);
+    border-color: var(--accent);
   }
   /* Hero Touch Surface */
   .hero {
     flex: 1;
     min-height: 180px;
     background-color: var(--surface);
-    background-image: radial-gradient(rgba(214, 216, 255, 0.09) 1px, transparent 1px);
-    background-size: 20px 20px;
+    background-image: linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+                      linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+    background-size: 24px 24px;
     border: 1px solid var(--border);
-    border-radius: 20px;
+    border-radius: 3px;
     position: relative;
     overflow: hidden;
     touch-action: none;
@@ -461,9 +480,7 @@
     top: 10px;
     right: 10px;
     z-index: 10;
-    background: rgba(9, 11, 16, 0.72);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    background: var(--bg);
   }
   .pad-layer {
     position: absolute;
@@ -483,14 +500,15 @@
   }
   .pad-glow {
     position: absolute;
-    width: 150px;
-    height: 150px;
-    border-radius: 50%;
-    background: radial-gradient(circle, var(--accent-glow) 0%, rgba(143, 148, 255, 0) 70%);
+    width: 36px;
+    height: 36px;
+    border-radius: 3px;
+    border: 1px solid var(--border-strong);
+    background: rgba(255, 255, 255, 0.06);
     transform: translate(-50%, -50%);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.16s ease;
+    transition: opacity 0.12s ease;
   }
   .pad-area.active .pad-glow {
     opacity: 1;
@@ -500,31 +518,32 @@
     flex-direction: column;
     align-items: center;
     gap: 5px;
-    color: rgba(139, 146, 165, 0.65);
+    color: var(--muted);
     pointer-events: none;
     font-size: 11px;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
   .pad-hint svg.ico {
     width: 24px;
     height: 24px;
-    opacity: 0.45;
+    opacity: 0.6;
   }
   .scroll-strip {
     width: 36px;
     flex-shrink: 0;
     border-left: 1px solid var(--border);
-    background: rgba(9, 11, 16, 0.34);
+    background: var(--bg);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: space-between;
     padding: 52px 0 18px;
-    color: rgba(139, 146, 165, 0.55);
+    color: var(--muted);
     position: relative;
   }
   .scroll-strip.active {
-    background: rgba(143, 148, 255, 0.1);
+    background: var(--surface-3);
     color: var(--accent);
   }
   .scroll-ticks {
@@ -539,9 +558,9 @@
   .scroll-ticks span {
     width: 10px;
     height: 1.5px;
-    border-radius: 2px;
+    border-radius: 3px;
     background: currentColor;
-    opacity: 0.45;
+    opacity: 0.5;
   }
   /* D-Pad Layer */
   .dpad-layer {
@@ -555,65 +574,60 @@
   .dpad-ring {
     width: 204px;
     height: 204px;
-    border-radius: 50%;
-    background: radial-gradient(circle at center, rgba(25, 29, 43, 0.95) 0%, rgba(14, 17, 25, 0.95) 100%);
+    border-radius: 3px;
+    background: var(--bg);
     border: 1px solid var(--border-strong);
     position: relative;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 32px rgba(0, 0, 0, 0.4);
   }
   .dpad-btn {
     position: absolute;
-    border: none;
-    background: transparent;
-    color: var(--mark-2);
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    border-radius: 50%;
-    transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
+    border-radius: 3px;
+    transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
   }
   .dpad-btn:active {
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--accent);
+    color: var(--on-invert);
+    border-color: var(--accent);
   }
-  .dpad-up { top: 8px; left: 50%; transform: translateX(-50%); width: 64px; height: 54px; }
-  .dpad-up:active { transform: translateX(-50%) scale(0.95); }
-  .dpad-down { bottom: 8px; left: 50%; transform: translateX(-50%); width: 64px; height: 54px; }
-  .dpad-down:active { transform: translateX(-50%) scale(0.95); }
-  .dpad-left { left: 8px; top: 50%; transform: translateY(-50%); width: 54px; height: 64px; }
-  .dpad-left:active { transform: translateY(-50%) scale(0.95); }
-  .dpad-right { right: 8px; top: 50%; transform: translateY(-50%); width: 54px; height: 64px; }
-  .dpad-right:active { transform: translateY(-50%) scale(0.95); }
+  .dpad-up { top: 8px; left: 50%; transform: translateX(-50%); width: 60px; height: 52px; }
+  .dpad-down { bottom: 8px; left: 50%; transform: translateX(-50%); width: 60px; height: 52px; }
+  .dpad-left { left: 8px; top: 50%; transform: translateY(-50%); width: 52px; height: 60px; }
+  .dpad-right { right: 8px; top: 50%; transform: translateY(-50%); width: 52px; height: 60px; }
   .dpad-ok {
     position: absolute;
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    width: 72px;
-    height: 72px;
-    border-radius: 50%;
-    border: 1px solid rgba(143, 148, 255, 0.45);
-    background: var(--accent-soft);
+    width: 68px;
+    height: 68px;
+    border-radius: 3px;
+    border: 2px solid var(--accent);
+    background: var(--surface-3);
     color: var(--text);
     font-size: 13px;
     font-weight: 700;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.08em;
     cursor: pointer;
-    transition: background 0.14s ease, transform 0.1s ease;
+    transition: background 0.1s ease, color 0.1s ease;
   }
   .dpad-ok:active {
     background: var(--accent);
-    color: #090B10;
-    transform: translate(-50%, -50%) scale(0.95);
+    color: var(--on-invert);
   }
-  /* Media Transport Pill */
+  /* Media Transport Bar */
   .media-pill {
     height: 58px;
     flex-shrink: 0;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: 3px;
     padding: 0 10px;
     display: grid;
     grid-template-columns: 1fr 1fr auto 1fr 1fr;
@@ -622,8 +636,8 @@
   }
   .media-btn {
     height: 44px;
-    border: none;
-    border-radius: 999px;
+    border: 1px solid transparent;
+    border-radius: 3px;
     background: transparent;
     color: var(--text);
     display: inline-flex;
@@ -631,30 +645,36 @@
     justify-content: center;
     gap: 3px;
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 700;
     cursor: pointer;
-    transition: background 0.14s ease, color 0.14s ease, transform 0.1s ease;
+    transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
   }
   .media-btn:active {
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--accent);
+    color: var(--on-invert);
+    border-color: var(--accent);
   }
   .media-btn.on {
     color: var(--accent);
-    background: var(--accent-soft);
+    background: var(--surface-3);
+    border-color: var(--accent);
   }
   .play-btn {
-    width: 46px;
-    height: 46px;
-    border: none;
-    border-radius: 50%;
+    width: 48px;
+    height: 44px;
+    border: 1px solid var(--accent);
+    border-radius: 3px;
     background: var(--accent);
-    color: #090B10;
+    color: var(--on-invert);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    box-shadow: 0 4px 18px rgba(143, 148, 255, 0.35);
-    transition: transform 0.1s ease, filter 0.15s ease;
+    transition: background 0.1s ease, color 0.1s ease;
+  }
+  .play-btn:active {
+    background: var(--surface-3);
+    color: var(--accent);
   }
   .play-btn svg.ico {
     width: 22px;
@@ -672,7 +692,7 @@
   }
   .dock button {
     height: 52px;
-    border-radius: 14px;
+    border-radius: 3px;
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text);
@@ -680,20 +700,23 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+    transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease;
+  }
+  .dock button:active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-invert);
   }
   .dock button.active {
     color: var(--accent);
-    background: var(--accent-soft);
-    border-color: rgba(143, 148, 255, 0.4);
+    background: var(--surface-3);
+    border-color: var(--accent);
   }
   /* 401 Session Expired Overlay */
   .expired-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(9, 11, 16, 0.92);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background: var(--glass);
     display: none;
     align-items: center;
     justify-content: center;
@@ -707,8 +730,8 @@
     max-width: 320px;
     width: 100%;
     background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: 20px;
+    border: 2px solid var(--warn);
+    border-radius: 3px;
     padding: 24px 20px;
     text-align: center;
     display: flex;
@@ -719,19 +742,19 @@
   .expired-title {
     font-size: 16px;
     font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
   .expired-sub {
     font-size: 13px;
-    color: var(--muted);
+    color: var(--text-sec);
     line-height: 1.45;
   }
   /* Quick Sheet */
   .sheet-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(9, 11, 16, 0.78);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background: rgba(5, 5, 5, 0.86);
     display: none;
     align-items: flex-end;
     justify-content: center;
@@ -745,7 +768,7 @@
     max-height: 78dvh;
     background: var(--surface);
     border: 1px solid var(--border-strong);
-    border-radius: 20px;
+    border-radius: 3px;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -771,7 +794,7 @@
     font-weight: 700;
     color: var(--muted);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     margin-top: 4px;
   }
   .q-item {
@@ -779,7 +802,7 @@
     align-items: center;
     gap: 10px;
     padding: 10px 12px;
-    border-radius: 12px;
+    border-radius: 3px;
     background: var(--surface-2);
     border: 1px solid var(--border);
     color: var(--text);
@@ -787,20 +810,30 @@
     text-align: left;
     width: 100%;
   }
-  .q-item.active { border-color: rgba(143, 148, 255, 0.55); background: var(--accent-soft); }
+  .q-item:active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-invert);
+  }
+  .q-item.active { border-color: var(--accent); background: var(--surface-3); }
   .q-main { flex: 1; min-width: 0; }
   .q-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .q-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .q-close {
     width: 28px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: 3px;
     border: 1px solid var(--border);
     background: var(--bg);
-    color: var(--muted);
+    color: var(--text-sec);
     font-size: 15px;
     cursor: pointer;
     flex-shrink: 0;
+  }
+  .q-close:active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-invert);
   }
   .tab-bar-actions { display: flex; gap: 6px; margin-bottom: 4px; }
 </style>
@@ -813,8 +846,8 @@
   <header class="header">
     <div class="mark" aria-hidden="true">
       <svg viewBox="0 0 512 512" width="18" height="18">
-        <path fill="#8F94FF" d="M 145.8,164.8 Q 145.8,124.6 182.1,141.9 L 295.9,195.7 C 249.0,217.7 213.7,258.1 145.8,258.1 Z"/>
-        <path fill="#D6D8FF" d="M 145.8,300.5 C 239.0,300.5 270.8,224.2 355.6,224.2 L 385.0,238.6 Q 421.4,256.0 385.0,273.4 L 182.1,370.1 Q 145.8,387.4 145.8,347.2 Z"/>
+        <path fill="#FFFFFF" d="M 145.8,164.8 Q 145.8,124.6 182.1,141.9 L 295.9,195.7 C 249.0,217.7 213.7,258.1 145.8,258.1 Z"/>
+        <path fill="#737373" d="M 145.8,300.5 C 239.0,300.5 270.8,224.2 355.6,224.2 L 385.0,238.6 Q 421.4,256.0 385.0,273.4 L 182.1,370.1 Q 145.8,387.4 145.8,347.2 Z"/>
       </svg>
     </div>
     <div class="title-col">
@@ -823,7 +856,7 @@
     </div>
     <div class="status-pill offline" id="statusPill"><span class="dot"></span><span id="statusText">Syncing</span></div>
     <button type="button" class="icon-btn" id="btnQuick" aria-label="Quick Launcher and Tabs">
-      <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="0"/><rect x="14" y="3" width="7" height="7" rx="0"/><rect x="3" y="14" width="7" height="7" rx="0"/><rect x="14" y="14" width="7" height="7" rx="0"/></svg>
     </button>
     <button type="button" class="icon-btn" id="btnSettings" aria-label="Settings">
       <svg class="ico" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
@@ -849,7 +882,7 @@
           <svg class="ico" style="width:16px;height:16px" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15 12h6M18 9v6"/></svg>Vol
         </button>
         <button type="button" class="pop-btn" data-action="tabs" aria-label="Tabs">
-          <svg class="ico" style="width:15px;height:15px" viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M7 9V3h12a2 2 0 0 1 2 2v12h-4"/></svg>Tabs
+          <svg class="ico" style="width:15px;height:15px" viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="14" rx="0"/><path d="M7 9V3h12a2 2 0 0 1 2 2v12h-4"/></svg>Tabs
         </button>
       </div>
       <div>
@@ -879,7 +912,7 @@
       <button type="button" class="mode-badge" id="modeBadge" aria-label="Input target">URL</button>
       <input id="omniInput" class="omni-input" type="url" inputmode="url" enterkeyhint="go" placeholder="URL or search…" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
       <button type="button" class="omni-action" id="btnPaste" aria-label="Paste">
-        <svg class="ico" style="width:16px;height:16px" viewBox="0 0 24 24"><rect x="8" y="4" width="12" height="16" rx="2"/><path d="M16 4V2H6a2 2 0 0 0-2 2v14h2"/></svg>
+        <svg class="ico" style="width:16px;height:16px" viewBox="0 0 24 24"><rect x="8" y="4" width="12" height="16" rx="0"/><path d="M16 4V2H6a2 2 0 0 0-2 2v14h2"/></svg>
       </button>
       <button type="button" class="omni-action hidden" id="btnClearInput" aria-label="Clear input">
         <svg class="ico" style="width:16px;height:16px" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -943,7 +976,7 @@
     </button>
     <button type="button" class="play-btn" id="btnPlayPause" data-action="play_pause" aria-label="Play or Pause">
       <svg class="ico" id="iconPlay" viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"/></svg>
-      <svg class="ico" id="iconPause" viewBox="0 0 24 24" style="display:none"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+      <svg class="ico" id="iconPause" viewBox="0 0 24 24" style="display:none"><rect x="6" y="4" width="4" height="16" rx="0"/><rect x="14" y="4" width="4" height="16" rx="0"/></svg>
     </button>
     <button type="button" class="media-btn" id="btnMute" data-action="mute" aria-label="Mute">
       <svg class="ico" id="iconVolOn" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/></svg>
@@ -970,7 +1003,7 @@
       <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
     </button>
     <button type="button" id="btnToolbar" data-action="toolbar" aria-label="Toolbar">
-      <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>
+      <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="0"/><path d="M3 9h18"/></svg>
     </button>
   </nav>
 </div>
@@ -994,7 +1027,7 @@
 <!-- 401 Overlay -->
 <div class="expired-overlay" id="expiredOverlay">
   <div class="expired-card">
-    <svg class="ico" style="width:32px;height:32px;color:#F87171" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>
+    <svg class="ico" style="width:32px;height:32px;color:#D4D4D4" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>
     <div class="expired-title">Session expired</div>
     <div class="expired-sub">Re-scan the QR code on StreamSurf TV to reconnect securely.</div>
   </div>

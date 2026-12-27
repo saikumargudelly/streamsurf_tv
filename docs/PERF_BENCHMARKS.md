@@ -34,7 +34,7 @@ adb shell dumpsys gfxinfo dev.veyra.tv.browser
 ```
 
 ### Automated Multi-Workload Benchmark Script
-Run the repository's repeatable benchmark script ([measure_performance.sh](file:///Users/saikumargudelly/Projects/veyra%20TV/scripts/measure_performance.sh)) for APK size, 3-run cold start mean (`am start -W`), and PSS across Home Idle, Wikipedia Mobile, and Wikipedia Desktop:
+Run the repository's repeatable benchmark script ([measure_performance.sh](../scripts/measure_performance.sh)) for APK size, 3-run cold start mean (`am start -W`), and PSS across Home Idle, Wikipedia Mobile, and Wikipedia Desktop:
 
 ```bash
 ./scripts/measure_performance.sh

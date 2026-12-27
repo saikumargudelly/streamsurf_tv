@@ -42,6 +42,25 @@ class QrCodeEncoderTest {
     }
 
     @Test
+    fun encode_longestRemoteUrlWithMaxIpv4PortAndToken_succeeds() {
+        val url = "http://255.255.255.255:65535/?t=${"A".repeat(LanRemoteServer.DEFAULT_TOKEN_LENGTH)}"
+        assertEquals(48, url.toByteArray(Charsets.UTF_8).size)
+        val matrix = QrCodeEncoder.encode(url)
+        // 48 bytes -> Version 3 (29x29)
+        assertEquals(29, matrix.size)
+        assertEquals(29, matrix[0].size)
+        assertTrue(matrix[0][0])
+        assertTrue(matrix[0][6])
+        assertTrue(matrix[6][0])
+        assertTrue(matrix[3][3])
+        assertFalse(matrix[1][1])
+        val last = matrix.size - 1
+        assertTrue(matrix[0][last])
+        assertTrue(matrix[last][0])
+        assertTrue(matrix[21][8])
+    }
+
+    @Test
     fun encode_shortPayload_usesVersion1() {
         val matrix = QrCodeEncoder.encode("http://a.co")
         assertEquals(21, matrix.size)

@@ -14,6 +14,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.webkit.WebViewOutcomeReceiver
 import androidx.webkit.WebViewStartUpConfig
+import dev.veyra.tv.browser.navigation.UrlHandler
 import java.net.URI
 import java.util.Collections
 import java.util.concurrent.Executors
@@ -200,7 +201,7 @@ object SpeculativeLoadManager {
                 }
             }
         } catch (t: Throwable) {
-            Log.d(TAG, "Preconnect skipped for $origin: ${t.message}")
+            Log.d(TAG, "Preconnect skipped for host=${UrlHandler.extractHostForLog(origin)}: ${t.message}")
         }
     }
 
@@ -235,7 +236,7 @@ object SpeculativeLoadManager {
                 }
             )
         } catch (t: Throwable) {
-            Log.d(TAG, "Prefetch skipped for $url: ${t.message}")
+            Log.d(TAG, "Prefetch skipped for host=${UrlHandler.extractHostForLog(url)}: ${t.message}")
         }
     }
 

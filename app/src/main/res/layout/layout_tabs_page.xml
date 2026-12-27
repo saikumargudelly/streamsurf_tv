@@ -22,7 +22,7 @@
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:src="@drawable/ic_nav_tabs"
-            app:tint="@color/accent_iris"
+            app:tint="@color/accent_primary"
             tools:ignore="ContentDescription" />
 
         <TextView
@@ -78,7 +78,7 @@
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
             android:text="Reopen Closed"
-            android:textColor="@color/accent_iris"
+            android:textColor="@color/accent_primary"
             android:textSize="@dimen/tv_text_control_label"
             android:visibility="gone" />
 
@@ -95,7 +95,7 @@
             android:paddingStart="18dp"
             android:paddingEnd="18dp"
             android:text="+ New Tab"
-            android:textColor="@color/bg_canvas"
+            android:textColor="@color/color_cta_invert_text"
             android:textSize="@dimen/tv_text_control_label"
             android:textStyle="bold" />
 

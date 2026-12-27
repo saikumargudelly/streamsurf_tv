@@ -24,7 +24,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class LanRemoteServer(
     private val htmlProvider: () -> String,
     private val listener: Listener,
-    private val onStateChanged: ((running: Boolean, info: ServerInfo?, error: String?) -> Unit)? = null
+    private val onStateChanged: ((running: Boolean, info: ServerInfo?, error: String?) -> Unit)? = null,
+    private val clockMs: () -> Long = { System.currentTimeMillis() }
 ) {
 
     interface Listener {
@@ -84,7 +85,14 @@ class LanRemoteServer(
             false
         }
 
+    private data class AuthFailureState(
+        val count: Int,
+        val lastFailureMs: Long,
+        val nextAllowedMs: Long
+    )
+
     private val running = AtomicBoolean(false)
+    private val authFailures = LinkedHashMap<String, AuthFailureState>(16, 0.75f, true)
 
     fun isActuallyRunning(): Boolean =
         running.get() &&
@@ -110,7 +118,9 @@ class LanRemoteServer(
         return try {
             val socket = bindPreferredPort(preferredPort)
             val fallbackUsed = preferredPort in 1024..65535 && socket.localPort != preferredPort
-            val token = existingToken?.takeIf { it.length >= 6 } ?: generateToken(6)
+            val token = existingToken
+                ?.takeIf { it.length >= MIN_TOKEN_LENGTH }
+                ?: generateToken(DEFAULT_TOKEN_LENGTH)
             val info = ServerInfo(
                 host = host,
                 port = socket.localPort,
@@ -187,6 +197,10 @@ class LanRemoteServer(
         val pool = executor
         executor = null
         pool?.shutdownNow()
+
+        synchronized(authFailures) {
+            authFailures.clear()
+        }
     }
 
     private fun bindPreferredPort(preferredPort: Int = DEFAULT_PORT): ServerSocket {
@@ -265,7 +279,20 @@ class LanRemoteServer(
 
                 when {
                     request.method == "GET" && (request.path == "/" || request.path == "/index.html") -> {
-                        val html = htmlProvider().replace(TOKEN_PLACEHOLDER, sessionToken)
+                        val clientKey = sock.inetAddress?.hostAddress ?: "unknown"
+                        val authorized = isAuthorized(request)
+                        if (authorized) {
+                            clearAuthFailures(clientKey)
+                        } else if (hasProvidedToken(request)) {
+                            val remainingMs = checkBackoffRemainingMs(clientKey)
+                            if (remainingMs > 0L) {
+                                writeTooManyRequests(out, remainingMs)
+                                return
+                            }
+                            recordAuthFailure(clientKey)
+                        }
+                        val injectedToken = if (authorized) sessionToken else ""
+                        val html = htmlProvider().replace(TOKEN_PLACEHOLDER, injectedToken)
                         writeResponse(
                             out,
                             200,
@@ -296,19 +323,29 @@ class LanRemoteServer(
                         )
                     }
                     request.path.startsWith("/api/") -> {
+                        val clientKey = sock.inetAddress?.hostAddress ?: "unknown"
                         if (!isAuthorized(request)) {
-                            writeJson(out, 401, "Unauthorized", """{"ok":false,"error":"unauthorized"}""", keepAlive)
-                        } else if (request.path == "/api/ping" && request.method == "GET") {
-                            val port = serverInfo?.port ?: 0
-                            writeJson(out, 200, "OK", """{"ok":true,"port":$port}""", keepAlive)
-                        } else if (request.path == "/api/state" && request.method == "GET") {
-                            writeJson(out, 200, "OK", listener.onGetState(), keepAlive)
-                        } else if (request.path == "/api/quick" && request.method == "GET") {
-                            writeJson(out, 200, "OK", listener.onGetQuick(), keepAlive)
-                        } else if (request.method != "POST") {
-                            writeJson(out, 405, "Method Not Allowed", """{"ok":false,"error":"method_not_allowed"}""", keepAlive)
+                            val remainingMs = checkBackoffRemainingMs(clientKey)
+                            if (remainingMs > 0L) {
+                                writeTooManyRequests(out, remainingMs)
+                            } else {
+                                recordAuthFailure(clientKey)
+                                writeJson(out, 401, "Unauthorized", """{"ok":false,"error":"unauthorized"}""", keepAlive)
+                            }
                         } else {
-                            handleApiRequest(request.path, request.body, out, keepAlive)
+                            clearAuthFailures(clientKey)
+                            if (request.path == "/api/ping" && request.method == "GET") {
+                                val port = serverInfo?.port ?: 0
+                                writeJson(out, 200, "OK", """{"ok":true,"port":$port}""", keepAlive)
+                            } else if (request.path == "/api/state" && request.method == "GET") {
+                                writeJson(out, 200, "OK", listener.onGetState(), keepAlive)
+                            } else if (request.path == "/api/quick" && request.method == "GET") {
+                                writeJson(out, 200, "OK", listener.onGetQuick(), keepAlive)
+                            } else if (request.method != "POST") {
+                                writeJson(out, 405, "Method Not Allowed", """{"ok":false,"error":"method_not_allowed"}""", keepAlive)
+                            } else {
+                                handleApiRequest(request.path, request.body, out, keepAlive)
+                            }
                         }
                     }
                     else -> {
@@ -377,6 +414,59 @@ class LanRemoteServer(
             else -> {
                 writeJson(out, 404, "Not Found", """{"ok":false,"error":"not_found"}""", keepAlive)
             }
+        }
+    }
+
+    private fun hasProvidedToken(request: ParsedRequest): Boolean {
+        return !request.headers["x-remote-token"].isNullOrEmpty() ||
+            !request.queryParams["t"].isNullOrEmpty()
+    }
+
+    private fun checkBackoffRemainingMs(clientKey: String): Long {
+        val now = clockMs()
+        synchronized(authFailures) {
+            val state = authFailures[clientKey] ?: return 0L
+            if (now - state.lastFailureMs > AUTH_FAILURE_WINDOW_MS) {
+                authFailures.remove(clientKey)
+                return 0L
+            }
+            return (state.nextAllowedMs - now).coerceAtLeast(0L)
+        }
+    }
+
+    private fun recordAuthFailure(clientKey: String) {
+        val now = clockMs()
+        synchronized(authFailures) {
+            val prev = authFailures[clientKey]
+            val count = if (prev != null && now - prev.lastFailureMs <= AUTH_FAILURE_WINDOW_MS) {
+                prev.count + 1
+            } else {
+                1
+            }
+            val backoffMs = if (count >= AUTH_FAILURE_THRESHOLD) {
+                val shift = (count - AUTH_FAILURE_THRESHOLD).coerceAtMost(4)
+                minOf(AUTH_MAX_BACKOFF_MS, AUTH_BASE_BACKOFF_MS shl shift)
+            } else {
+                0L
+            }
+            authFailures[clientKey] = AuthFailureState(
+                count = count,
+                lastFailureMs = now,
+                nextAllowedMs = if (backoffMs > 0L) now + backoffMs else 0L
+            )
+            while (authFailures.size > MAX_TRACKED_CLIENTS) {
+                val it = authFailures.entries.iterator()
+                if (it.hasNext()) {
+                    it.next()
+                    it.remove()
+                }
+            }
+        }
+    }
+
+    private fun clearAuthFailures(clientKey: String) {
+        synchronized(authFailures) {
+            authFailures.remove(clientKey)
         }
     }
 
@@ -486,6 +576,26 @@ class LanRemoteServer(
         return result
     }
 
+    private fun writeTooManyRequests(out: OutputStream, remainingMs: Long) {
+        val retryAfterSec = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
+        val body = """{"ok":false,"error":"too_many_requests"}""".toByteArray(StandardCharsets.UTF_8)
+        val headers = buildString {
+            append("HTTP/1.1 429 Too Many Requests\r\n")
+            append("Content-Type: application/json; charset=utf-8\r\n")
+            append("Content-Length: ").append(body.size).append("\r\n")
+            append("Retry-After: ").append(retryAfterSec).append("\r\n")
+            append("Cache-Control: no-store, no-cache, must-revalidate\r\n")
+            append("Pragma: no-cache\r\n")
+            append("Expires: 0\r\n")
+            append("Connection: close\r\n")
+            append("X-Content-Type-Options: nosniff\r\n")
+            append("\r\n")
+        }
+        out.write(headers.toByteArray(StandardCharsets.US_ASCII))
+        out.write(body)
+        out.flush()
+    }
+
     private fun writeJson(out: OutputStream, status: Int, reason: String, json: String, keepAlive: Boolean) {
         writeResponse(
             out,
@@ -530,6 +640,8 @@ class LanRemoteServer(
 
     companion object {
         const val DEFAULT_PORT = 8765
+        const val MIN_TOKEN_LENGTH = 16
+        const val DEFAULT_TOKEN_LENGTH = 16
         const val TOKEN_PLACEHOLDER = "{{SESSION_TOKEN}}"
         private val LOGGER = java.util.logging.Logger.getLogger("LanRemoteServer")
 
@@ -557,6 +669,11 @@ class LanRemoteServer(
         private const val CLIENT_TIMEOUT_MS = 5_000
         private const val MAX_HEADER_BYTES = 16 * 1024
         private const val MAX_BODY_BYTES = 32 * 1024
+        private const val AUTH_FAILURE_THRESHOLD = 3
+        private const val AUTH_FAILURE_WINDOW_MS = 60_000L
+        private const val AUTH_BASE_BACKOFF_MS = 500L
+        private const val AUTH_MAX_BACKOFF_MS = 5_000L
+        private const val MAX_TRACKED_CLIENTS = 64
         private const val TOKEN_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         private const val DEFAULT_STATE_JSON =
             """{"title":"","url":"","isHome":true,"toolbarOpen":false,"fullscreen":false,"playing":false,"muted":false,"inputFocused":false,"inputTarget":"none","inputText":""}"""
@@ -570,13 +687,13 @@ class LanRemoteServer(
             "dpad_up", "dpad_down", "dpad_left", "dpad_right", "dpad_center",
             "mode_dpad", "mode_pointer", "zoom_in", "zoom_out"
         )
-        private val MANIFEST_JSON_BYTES = """{"name":"StreamSurf Remote","short_name":"StreamSurf","display":"standalone","orientation":"portrait","theme_color":"#090B10","background_color":"#090B10","start_url":"/","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}"""
+        private val MANIFEST_JSON_BYTES = """{"name":"StreamSurf Remote","short_name":"StreamSurf","display":"standalone","orientation":"portrait","theme_color":"#0B0B0B","background_color":"#0B0B0B","start_url":"/","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}"""
             .toByteArray(StandardCharsets.UTF_8)
-        private val ICON_SVG_BYTES = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#090B10"/><path fill="#8F94FF" d="M 145.8,164.8 Q 145.8,124.6 182.1,141.9 L 295.9,195.7 C 249.0,217.7 213.7,258.1 145.8,258.1 Z"/><path fill="#D6D8FF" d="M 145.8,300.5 C 239.0,300.5 270.8,224.2 355.6,224.2 L 385.0,238.6 Q 421.4,256.0 385.0,273.4 L 182.1,370.1 Q 145.8,387.4 145.8,347.2 Z"/></svg>"""
+        private val ICON_SVG_BYTES = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="3" fill="#0B0B0B"/><path fill="#FFFFFF" d="M 145.8,164.8 Q 145.8,124.6 182.1,141.9 L 295.9,195.7 C 249.0,217.7 213.7,258.1 145.8,258.1 Z"/><path fill="#737373" d="M 145.8,300.5 C 239.0,300.5 270.8,224.2 355.6,224.2 L 385.0,238.6 Q 421.4,256.0 385.0,273.4 L 182.1,370.1 Q 145.8,387.4 145.8,347.2 Z"/></svg>"""
             .toByteArray(StandardCharsets.UTF_8)
         private val RANDOM = SecureRandom()
 
-        fun generateToken(length: Int = 6): String {
+        fun generateToken(length: Int = DEFAULT_TOKEN_LENGTH): String {
             val sb = StringBuilder(length)
             repeat(length) {
                 sb.append(TOKEN_CHARS[RANDOM.nextInt(TOKEN_CHARS.length)])

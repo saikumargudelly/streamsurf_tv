@@ -5,12 +5,14 @@
     android:id="@+id/webErrorOverlayRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000"
+    android:background="@color/bg_canvas"
     android:clickable="true"
     android:clipChildren="false"
     android:clipToPadding="false"
     android:descendantFocusability="afterDescendants"
-    android:elevation="10dp"
+    android:elevation="0dp"
+    android:outlineProvider="none"
+    android:translationZ="10dp"
     android:focusable="false"
     android:visibility="gone">
 
@@ -99,7 +101,7 @@
                 android:paddingStart="28dp"
                 android:paddingEnd="28dp"
                 android:text="@string/error_action_retry"
-                android:textColor="@color/bg_canvas"
+                android:textColor="@color/color_cta_invert_text"
                 android:textSize="@dimen/tv_text_card_title"
                 android:textStyle="bold" />
 

@@ -111,7 +111,7 @@ object ContinueWatchingThumbCache {
     }
 
     fun prefetchRemoteThumbnail(context: Context, pageUrl: String, remoteUrl: String) {
-        if (remoteUrl.isBlank()) return
+        if (ContinueWatchingValidator.sanitizeHttpUrl(remoteUrl) == null) return
         val appCtx = context.applicationContext
         val key = hashUrl(pageUrl)
         val outFile = getThumbFile(appCtx, pageUrl)
@@ -219,28 +219,41 @@ object ContinueWatchingThumbCache {
     }
 
     private fun downloadAndSave(context: Context, pageUrl: String, remoteUrl: String): Bitmap? {
-        var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(remoteUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5000
-                readTimeout = 5000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mozilla/5.0")
-            }
-            if (conn.responseCode !in 200..299) return null
-            val bytes = conn.inputStream.use { input ->
-                val bos = ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                var total = 0
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    total += read
-                    if (total > 1_000_000) return null
-                    bos.write(buf, 0, read)
+            val bytes = ContinueWatchingValidator.fetchPublicImageBytes(
+                initialUrl = remoteUrl,
+                maxBytes = ContinueWatchingValidator.MAX_IMAGE_BYTES,
+                maxRedirects = ContinueWatchingValidator.MAX_REDIRECTS,
+                openRequest = { safeUrl ->
+                    val conn = (URL(safeUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 5000
+                        readTimeout = 5000
+                        instanceFollowRedirects = false
+                        setRequestProperty("User-Agent", "Mozilla/5.0")
+                    }
+                    ContinueWatchingValidator.HttpImageResponse(
+                        statusCode = conn.responseCode,
+                        location = conn.getHeaderField("Location"),
+                        contentType = conn.contentType,
+                        readBodyBounded = { maxBytes ->
+                            conn.inputStream.use { input ->
+                                val bos = ByteArrayOutputStream()
+                                val buf = ByteArray(8192)
+                                var total = 0
+                                while (true) {
+                                    val read = input.read(buf)
+                                    if (read <= 0) break
+                                    total += read
+                                    if (total > maxBytes) return@use null
+                                    bos.write(buf, 0, read)
+                                }
+                                bos.toByteArray()
+                            }
+                        },
+                        disconnect = { conn.disconnect() }
+                    )
                 }
-                bos.toByteArray()
-            }
+            ) ?: return null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -274,8 +287,6 @@ object ContinueWatchingThumbCache {
             scaled
         } catch (_: Exception) {
             null
-        } finally {
-            conn?.disconnect()
         }
     }
 

@@ -5,17 +5,26 @@
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_dark">
+    android:background="@null">
 
-    <!-- 0. Full-Bleed 16:9 Home Hero Backdrop (Behind Home ScrollView) -->
+    <!-- 0. Compact Hero Watermark Backdrop (Behind Home ScrollView; window background is cleared in MainActivity.onCreate) -->
     <FrameLayout
         android:id="@+id/homeBackdropContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/bg_hero_artwork_default"
+        android:background="@null"
         android:focusable="false"
         android:importantForAccessibility="no"
         android:visibility="visible">
+
+        <ImageView
+            android:id="@+id/imgHeroWatermark"
+            android:layout_width="420dp"
+            android:layout_height="420dp"
+            android:layout_gravity="end|center_vertical"
+            android:layout_marginEnd="24dp"
+            android:scaleType="fitCenter"
+            tools:ignore="ContentDescription" />
 
         <ImageView
             android:id="@+id/imgHeroBackground"
@@ -30,7 +39,8 @@
             android:id="@+id/scrimHeroBackground"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@drawable/bg_hero_card_scrim" />
+            android:background="@drawable/bg_hero_card_scrim"
+            android:visibility="gone" />
     </FrameLayout>
 
     <!-- 1. HOME SCREEN CONTAINER (Reference Layout with Obsidian Theme) -->
@@ -100,6 +110,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="24dp"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -121,7 +133,7 @@
                         android:nextFocusRight="@+id/btnNavPillTabs"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
-                    <!-- Tabs (N) Pill -->
+                    <!-- Tabs · N Pill -->
                     <TextView
                         android:id="@+id/btnNavPillTabs"
                         android:layout_width="wrap_content"
@@ -130,13 +142,14 @@
                         android:background="@drawable/bg_nav_pill_selector"
                         android:clickable="true"
                         android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:fontFeatureSettings="tnum"
                         android:gravity="center"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp"
-                        android:text="Tabs (1)"
+                        android:text="Tabs · 1"
                         android:textColor="@color/color_nav_pill_text"
                         android:textSize="14sp"
-                        android:fontFamily="sans-serif-medium"
                         android:nextFocusLeft="@+id/btnNavPillHome"
                         android:nextFocusRight="@+id/btnNavPillHistory"
                         android:nextFocusDown="@+id/btnHeroResume" />
@@ -186,42 +199,80 @@
                         android:focusable="true"
                         android:padding="8dp"
                         android:src="@drawable/ic_ref_search"
-                        app:tint="@color/icon_default"
+                        app:tint="@color/color_icon_button_tint"
                         android:nextFocusLeft="@+id/btnNavPillHistory"
                         android:nextFocusRight="@+id/btnTopPhoneRemote"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
                     <!-- Phone Remote QR Button -->
-                    <ImageButton
-                        android:id="@+id/btnTopPhoneRemote"
+                    <FrameLayout
                         android:layout_width="34dp"
                         android:layout_height="34dp"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/bg_circle_icon_button"
-                        android:clickable="true"
-                        android:contentDescription="Phone Remote QR"
-                        android:focusable="true"
-                        android:padding="8dp"
-                        android:src="@drawable/ic_nav_phone_remote"
-                        app:tint="@color/icon_default"
-                        android:nextFocusLeft="@+id/btnTopSearch"
-                        android:nextFocusRight="@+id/btnTileSettings"
-                        android:nextFocusDown="@+id/btnHeroResume" />
+                        android:layout_marginStart="12dp"
+                        android:clipChildren="false"
+                        android:clipToPadding="false">
+
+                        <ImageButton
+                            android:id="@+id/btnTopPhoneRemote"
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:background="@drawable/bg_circle_icon_button"
+                            android:clickable="true"
+                            android:contentDescription="Phone Remote QR"
+                            android:focusable="true"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_nav_phone_remote"
+                            app:tint="@color/color_icon_button_tint"
+                            android:nextFocusLeft="@+id/btnTopSearch"
+                            android:nextFocusRight="@+id/btnTileSettings"
+                            android:nextFocusDown="@+id/btnHeroResume" />
+
+                        <View
+                            android:id="@+id/dotTopRemoteActive"
+                            android:layout_width="7dp"
+                            android:layout_height="7dp"
+                            android:layout_gravity="top|end"
+                            android:layout_marginTop="3dp"
+                            android:layout_marginEnd="3dp"
+                            android:background="@drawable/bg_chip_status"
+                            android:backgroundTint="@color/semantic_live"
+                            android:clickable="false"
+                            android:focusable="false"
+                            android:importantForAccessibility="no"
+                            android:visibility="gone" />
+                    </FrameLayout>
 
                     <!-- Consolidated Settings Button (Ad Shield, Pointer, Storage & Cache) -->
                     <ImageButton
                         android:id="@+id/btnTileSettings"
                         android:layout_width="34dp"
                         android:layout_height="34dp"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="12dp"
                         android:background="@drawable/bg_circle_icon_button"
                         android:clickable="true"
                         android:contentDescription="Settings"
                         android:focusable="true"
                         android:padding="8dp"
-                        android:src="@android:drawable/ic_menu_preferences"
-                        app:tint="@color/icon_default"
+                        android:src="@drawable/ic_nav_settings"
+                        app:tint="@color/color_icon_button_tint"
                         android:nextFocusLeft="@+id/btnTopPhoneRemote"
+                        android:nextFocusRight="@+id/imgHeaderShieldStatus"
+                        android:nextFocusDown="@+id/btnHeroResume" />
+
+                    <!-- Remote-Operable Ad Shield Status Toggle (Active checkmark vs. Inactive slash) -->
+                    <ImageButton
+                        android:id="@+id/imgHeaderShieldStatus"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="12dp"
+                        android:background="@drawable/bg_circle_icon_button"
+                        android:clickable="true"
+                        android:contentDescription="Ad Shield Status"
+                        android:focusable="true"
+                        android:padding="8dp"
+                        android:src="@drawable/ic_ref_shield"
+                        app:tint="@color/color_icon_button_tint"
+                        android:nextFocusLeft="@+id/btnTileSettings"
                         android:nextFocusRight="@+id/btnHomeUpdate"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
@@ -239,10 +290,10 @@
                         android:paddingEnd="12dp"
                         android:text="Update Available"
                         android:textAllCaps="false"
-                        android:textColor="@color/text_primary"
+                        android:textColor="@color/color_nav_pill_text"
                         android:textSize="@dimen/tv_text_control_label"
                         android:visibility="gone"
-                        android:nextFocusLeft="@+id/btnTileSettings"
+                        android:nextFocusLeft="@+id/imgHeaderShieldStatus"
                         android:nextFocusDown="@+id/btnHeroResume" />
 
                     <!-- Live Digital Clock (Tabular numerals) -->
@@ -251,13 +302,21 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="14dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:fontFeatureSettings="tnum"
                         android:format12Hour="h:mm a"
                         android:format24Hour="HH:mm"
                         android:textColor="@color/text_muted"
-                        android:textSize="@dimen/tv_text_meta"
-                        android:fontFamily="sans-serif-medium" />
+                        android:textSize="@dimen/tv_text_meta" />
                 </LinearLayout>
             </LinearLayout>
+
+            <!-- Crisp 1dp structural hairline separating top header from hero -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="8dp"
+                android:background="#1F1F1F" />
 
             <LinearLayout
                 android:id="@+id/layoutHomeMainContent"
@@ -268,178 +327,146 @@
                 android:clipToPadding="false"
                 android:visibility="visible">
 
-            <!-- 3. Big Last-Watched / Welcome Hero Card (Transparent over full-bleed backdrop) -->
+            <!-- 3. Compact Last-Watched / Continue Watching Hero Strip (112dp, fixed text boxes prevent relayouts) -->
             <FrameLayout
                 android:id="@+id/cardHeroContinue"
                 android:layout_width="match_parent"
-                android:layout_height="288dp"
-                android:layout_marginTop="14dp"
-                android:layout_marginBottom="14dp"
+                android:layout_height="112dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="8dp"
                 android:background="@android:color/transparent"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:focusable="false">
 
-                <!-- Bottom Right Status Chips -->
+                <!-- Kept gone for binding compatibility -->
+                <TextView
+                    android:id="@+id/chipHeroTime"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:visibility="gone" />
+
+                <ProgressBar
+                    android:id="@+id/barHeroProgress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:max="100"
+                    android:progress="40"
+                    android:progressDrawable="@drawable/bg_progress_bar_hero"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/tvHeroDescription"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:visibility="gone" />
+
                 <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="bottom|end"
-                    android:layout_marginEnd="24dp"
-                    android:layout_marginBottom="20dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <!-- Chip 1: Ad Blocking / NextDNS -->
-                    <TextView
-                        android:id="@+id/chipHeroShield"
-                        android:layout_width="wrap_content"
-                        android:layout_height="28dp"
-                        android:background="@drawable/bg_chip_status"
-                        android:gravity="center"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
-                        android:text="Ad blocking on"
-                        android:textColor="@color/text_primary"
-                        android:textSize="@dimen/tv_text_badge"
-                        android:fontFamily="sans-serif-medium" />
-
-                    <!-- Chip 2: Recency (Removed duplicate chip, kept for binding compatibility) -->
-                    <TextView
-                        android:id="@+id/chipHeroTime"
-                        android:layout_width="wrap_content"
-                        android:layout_height="28dp"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/bg_chip_status"
-                        android:gravity="center"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
-                        android:text="Last visited today"
-                        android:textColor="@color/text_primary"
-                        android:textSize="@dimen/tv_text_badge"
-                        android:fontFamily="sans-serif-medium"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <!-- Left Content Stack: Overline, Big Title, Metadata, Action buttons -->
-                <LinearLayout
-                    android:layout_width="480dp"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="bottom|start"
-                    android:layout_marginStart="28dp"
-                    android:layout_marginBottom="18dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
                     android:clipChildren="false"
                     android:clipToPadding="false"
-                    android:orientation="vertical">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="24dp"
+                    android:paddingEnd="8dp">
 
-                    <!-- Overline: CONTINUE WATCHING in signature Iris -->
-                    <TextView
-                        android:id="@+id/tvHeroOverline"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:letterSpacing="0.18"
-                        android:text="CONTINUE WATCHING"
-                        android:textColor="@color/accent_iris"
-                        android:textSize="@dimen/tv_text_badge"
-                        android:textStyle="bold" />
-
-                    <!-- Headline: Large Bold Title (34sp) -->
-                    <TextView
-                        android:id="@+id/tvHeroTitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:ellipsize="end"
-                        android:fontFamily="sans-serif-medium"
-                        android:letterSpacing="-0.02"
-                        android:maxLines="1"
-                        android:text="Ready to Stream"
-                        android:textColor="@color/text_primary"
-                        android:textSize="34sp"
-                        android:textStyle="bold" />
-
-                    <!-- Metadata Row: Platform squircle mark + Name • Last visited -->
+                    <!-- Left Content Stack: fixed heights prevent ScrollView relayout on setText() -->
                     <LinearLayout
-                        android:id="@+id/layoutHeroMetadata"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_width="0dp"
+                        android:layout_height="96dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="24dp"
                         android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:orientation="vertical">
 
-                        <ImageView
-                            android:id="@+id/imgHeroThumbnail"
-                            android:layout_width="18dp"
+                        <!-- Overline: CONTINUE WATCHING -->
+                        <TextView
+                            android:id="@+id/tvHeroOverline"
+                            android:layout_width="match_parent"
                             android:layout_height="18dp"
-                            android:layout_marginEnd="8dp"
-                            android:scaleType="fitCenter"
-                            android:src="@drawable/ic_ref_play"
-                            tools:ignore="ContentDescription" />
+                            android:ellipsize="end"
+                            android:gravity="center_vertical|start"
+                            android:includeFontPadding="false"
+                            android:letterSpacing="0.18"
+                            android:singleLine="true"
+                            android:text="CONTINUE WATCHING"
+                            android:textColor="@color/accent_primary"
+                            android:textSize="@dimen/tv_text_badge"
+                            android:textStyle="bold" />
 
+                        <!-- Headline: Fixed 52dp box prevents ScrollView relayout on 1-vs-2 line sync -->
                         <TextView
-                            android:id="@+id/tvHeroPlatform"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
+                            android:id="@+id/tvHeroTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="52dp"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
                             android:fontFamily="sans-serif-medium"
-                            android:text="StreamSurf"
+                            android:gravity="center_vertical|start"
+                            android:includeFontPadding="false"
+                            android:letterSpacing="-0.01"
+                            android:lineSpacingMultiplier="0.98"
+                            android:maxLines="2"
+                            android:text="Ready to Stream"
                             android:textColor="@color/text_primary"
-                            android:textSize="@dimen/tv_text_meta" />
+                            android:textSize="20sp"
+                            android:textStyle="bold" />
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="  •  "
-                            android:textColor="@color/text_muted"
-                            android:textSize="@dimen/tv_text_meta" />
+                        <!-- Metadata Row: Platform squircle mark + Name • Subtitle (Fixed 22dp height) -->
+                        <LinearLayout
+                            android:id="@+id/layoutHeroMetadata"
+                            android:layout_width="match_parent"
+                            android:layout_height="22dp"
+                            android:layout_marginTop="2dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
 
-                        <TextView
-                            android:id="@+id/tvHeroSubtitle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Last visited"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="@dimen/tv_text_meta" />
+                            <ImageView
+                                android:id="@+id/imgHeroThumbnail"
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:layout_marginEnd="8dp"
+                                android:scaleType="fitCenter"
+                                android:src="@drawable/ic_ref_play"
+                                tools:ignore="ContentDescription" />
+
+                            <TextView
+                                android:id="@+id/tvHeroPlatform"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center_vertical|start"
+                                android:singleLine="true"
+                                android:text="StreamSurf"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/tv_text_meta" />
+
+                            <TextView
+                                android:id="@+id/tvHeroSubtitle"
+                                android:layout_width="0dp"
+                                android:layout_height="0dp"
+                                android:singleLine="true"
+                                android:text="Last visited"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/tv_text_meta"
+                                android:visibility="gone" />
+                        </LinearLayout>
                     </LinearLayout>
-
-                    <!-- Progress Bar (Hidden unless real playback position exists) -->
-                    <ProgressBar
-                        android:id="@+id/barHeroProgress"
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="230dp"
-                        android:layout_height="4dp"
-                        android:layout_marginTop="10dp"
-                        android:max="100"
-                        android:progress="40"
-                        android:progressDrawable="@drawable/bg_progress_bar_hero"
-                        android:visibility="gone" />
-
-                    <!-- Subtitle / Pick up description (Hidden for clean cinematic layout) -->
-                    <TextView
-                        android:id="@+id/tvHeroDescription"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:lineSpacingExtra="3dp"
-                        android:maxLines="2"
-                        android:text="Pick up right where you left off. Press OK to resume playback in your last tab."
-                        android:textColor="@color/text_secondary"
-                        android:textSize="@dimen/tv_text_body"
-                        android:visibility="gone" />
 
                     <!-- Action Buttons: Solid High-Contrast White Resume + Translucent Dark Open New Tab -->
                     <LinearLayout
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:layout_marginStart="-8dp"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp"
-                        android:paddingTop="8dp"
-                        android:paddingBottom="8dp"
+                        android:layout_height="54dp"
                         android:clipChildren="false"
                         android:clipToPadding="false"
                         android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:orientation="horizontal"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp">
 
                         <!-- High-Contrast Solid White Resume Pill -->
                         <LinearLayout
@@ -449,7 +476,7 @@
                             android:background="@drawable/bg_pill_resume_white"
                             android:clickable="true"
                             android:focusable="true"
-                                android:defaultFocusHighlightEnabled="false"
+                            android:defaultFocusHighlightEnabled="false"
                             android:gravity="center"
                             android:orientation="horizontal"
                             android:paddingStart="22dp"
@@ -462,16 +489,18 @@
                                 android:layout_width="12dp"
                                 android:layout_height="12dp"
                                 android:layout_marginEnd="8dp"
+                                android:duplicateParentState="true"
                                 android:src="@drawable/ic_ref_play"
-                                app:tint="@color/bg_canvas"
+                                app:tint="@color/color_cta_invert_text"
                                 tools:ignore="ContentDescription" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:duplicateParentState="true"
                                 android:fontFamily="sans-serif-medium"
                                 android:text="Resume"
-                                android:textColor="@color/bg_canvas"
+                                android:textColor="@color/color_cta_invert_text"
                                 android:textSize="@dimen/tv_text_control_label"
                                 android:textStyle="bold" />
                         </LinearLayout>
@@ -485,7 +514,7 @@
                             android:background="@drawable/bg_pill_new_tab_dark"
                             android:clickable="true"
                             android:focusable="true"
-                                android:defaultFocusHighlightEnabled="false"
+                            android:defaultFocusHighlightEnabled="false"
                             android:gravity="center"
                             android:orientation="horizontal"
                             android:paddingStart="18dp"
@@ -498,7 +527,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:fontFamily="sans-serif-medium"
-                                android:text="Open new tab"
+                                android:text="Search"
                                 android:textColor="@color/text_primary"
                                 android:textSize="@dimen/tv_text_control_label" />
                         </LinearLayout>
@@ -533,44 +562,53 @@
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
                     <TextView
                         android:id="@+id/tvContinueWatchingHint"
+                        style="@style/Veyra.Text.KeycapAction"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:fontFamily="sans-serif"
-                        android:text="Hold OK or press Menu for options"
-                        android:textColor="@color/text_muted"
-                        android:textSize="14sp" />
+                        android:text="MENU: OPTIONS" />
                 </LinearLayout>
 
-                <HorizontalScrollView
-                    android:id="@+id/scrollShelfContinueWatching"
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="6dp"
                     android:clipChildren="false"
-                    android:clipToPadding="false"
-                    android:descendantFocusability="afterDescendants"
-                    android:focusable="false"
-                    android:overScrollMode="never"
-                    android:scrollbars="none">
+                    android:clipToPadding="false">
 
-                    <LinearLayout
-                        android:id="@+id/containerContinueWatching"
-                        android:layout_width="wrap_content"
+                    <HorizontalScrollView
+                        android:id="@+id/scrollShelfContinueWatching"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:clipChildren="false"
                         android:clipToPadding="false"
-                        android:orientation="horizontal" />
-                </HorizontalScrollView>
+                        android:descendantFocusability="afterDescendants"
+                        android:focusable="false"
+                        android:overScrollMode="never"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/containerContinueWatching"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:clipChildren="false"
+                            android:clipToPadding="false"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+                </FrameLayout>
             </LinearLayout>
 
             <!-- 4. Streaming Shelf (Unified 144dp x 88dp Tiles) -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="10dp"
                 android:fontFamily="sans-serif-medium"
                 android:letterSpacing="-0.01"
                 android:text="Streaming"
@@ -582,7 +620,7 @@
                 android:id="@+id/scrollShelfStreaming"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="6dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:descendantFocusability="afterDescendants"
@@ -1088,7 +1126,7 @@
             android:focusable="false"
             android:focusableInTouchMode="false"
             android:descendantFocusability="afterDescendants"
-            android:background="#000000" />
+            android:background="@color/bg_canvas" />
 
         <!-- Lazy Native TV Error Overlay (Inflated only when auto-retries fail or offline) -->
         <ViewStub
@@ -1105,7 +1143,10 @@
             android:layout_width="match_parent"
             android:layout_height="3dp"
             android:layout_gravity="top"
-            android:elevation="14dp"
+            android:elevation="0dp"
+            android:outlineProvider="none"
+            android:stateListAnimator="@null"
+            android:translationZ="14dp"
             android:indeterminate="true"
             android:indeterminateTint="@color/accent_primary"
             android:max="100"
@@ -1117,10 +1158,12 @@
             android:id="@+id/navToolbarScrim"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:alpha="0"
-            android:background="#B3000000"
+            android:background="@color/scrim_osd"
             android:clickable="false"
-            android:elevation="10dp"
+            android:elevation="0dp"
+            android:outlineProvider="none"
+            android:stateListAnimator="@null"
+            android:translationZ="10dp"
             android:focusable="false"
             android:focusableInTouchMode="false"
             android:importantForAccessibility="no"
@@ -1135,7 +1178,10 @@
             android:layout_marginStart="@dimen/tv_overscan_horizontal"
             android:layout_marginTop="@dimen/tv_overscan_vertical"
             android:layout_marginEnd="@dimen/tv_overscan_horizontal"
-            android:elevation="12dp"
+            android:elevation="0dp"
+            android:outlineProvider="none"
+            android:stateListAnimator="@null"
+            android:translationZ="12dp"
             android:background="@drawable/bg_toolbar_overlay"
             android:gravity="center_vertical"
             android:clipChildren="false"
@@ -1156,7 +1202,7 @@
                 android:nextFocusRight="@+id/btnNavForward"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_nav_back"
-                app:tint="@color/icon_default" />
+                app:tint="@color/color_icon_button_tint" />
 
             <ImageButton
                 android:id="@+id/btnNavForward"
@@ -1171,7 +1217,7 @@
                 android:nextFocusRight="@+id/btnNavReload"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_nav_forward"
-                app:tint="@color/icon_default" />
+                app:tint="@color/color_icon_button_tint" />
 
             <ImageButton
                 android:id="@+id/btnNavReload"
@@ -1186,7 +1232,7 @@
                 android:nextFocusRight="@+id/btnNavHome"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_nav_reload"
-                app:tint="@color/icon_default" />
+                app:tint="@color/color_icon_button_tint" />
 
             <ImageButton
                 android:id="@+id/btnNavHome"
@@ -1201,7 +1247,7 @@
                 android:nextFocusRight="@+id/tvCurrentUrl"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_nav_home"
-                app:tint="@color/icon_default" />
+                app:tint="@color/color_icon_button_tint" />
 
             <!-- 2. Center Omnibar Address Capsule -->
             <TextView
@@ -1238,7 +1284,7 @@
                 android:nextFocusRight="@+id/btnNavPointer"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_nav_bookmark"
-                app:tint="@color/icon_default" />
+                app:tint="@color/color_icon_button_tint" />
 
             <!-- 3. Right Quick Controls -->
             <ImageButton
@@ -1254,7 +1300,7 @@
                 android:nextFocusRight="@+id/btnNavPhoneRemote"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_ref_pointer"
-                app:tint="@color/icon_default" />
+                app:tint="@color/color_icon_button_tint" />
 
             <!-- Phone Remote QR Button -->
             <FrameLayout
@@ -1277,7 +1323,7 @@
                     android:nextFocusRight="@+id/btnNavMore"
                     android:nextFocusDown="@+id/activeWebView"
                     android:src="@drawable/ic_nav_phone_remote"
-                    app:tint="@color/icon_default" />
+                    app:tint="@color/color_icon_button_tint" />
 
                 <View
                     android:id="@+id/dotRemoteActive"
@@ -1308,7 +1354,7 @@
                 android:nextFocusLeft="@+id/btnNavPhoneRemote"
                 android:nextFocusDown="@+id/activeWebView"
                 android:src="@drawable/ic_nav_more"
-                app:tint="@color/icon_default" />
+                app:tint="@color/color_icon_button_tint" />
         </LinearLayout>
     </FrameLayout>
 
@@ -1317,7 +1363,7 @@
         android:id="@+id/fullscreenContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#000000"
+        android:background="@color/bg_canvas"
         android:visibility="gone" />
 
     <!-- 4. VIRTUAL TV CURSOR OVERLAY (Always floats on top of everything) -->
@@ -1325,7 +1371,10 @@
         android:id="@+id/tvCursorView"
         android:layout_width="44dp"
         android:layout_height="44dp"
-        android:elevation="50dp"
+        android:elevation="0dp"
+        android:outlineProvider="none"
+        android:stateListAnimator="@null"
+        android:translationZ="50dp"
         android:src="@drawable/ic_tv_pointer"
         android:visibility="gone"
         android:importantForAccessibility="no" />
@@ -1341,7 +1390,10 @@
         android:layout_marginEnd="@dimen/tv_overscan_horizontal"
         android:background="@drawable/bg_hud_pill"
         android:clickable="false"
-        android:elevation="60dp"
+        android:elevation="0dp"
+        android:outlineProvider="none"
+        android:stateListAnimator="@null"
+        android:translationZ="60dp"
         android:focusable="false"
         android:focusableInTouchMode="false"
         android:gravity="center"
@@ -1375,8 +1427,8 @@
             android:gravity="center"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
-            android:textColor="@color/bg_canvas"
-            android:textSize="13sp"
+            android:textColor="@color/color_cta_invert_text"
+            android:textSize="14sp"
             android:textStyle="bold"
             android:visibility="gone"
             tools:text="Undo" />
@@ -1390,7 +1442,10 @@
         android:layout_gravity="top|end"
         android:layout_marginTop="@dimen/tv_overscan_vertical"
         android:layout_marginEnd="@dimen/tv_overscan_horizontal"
-        android:elevation="62dp"
+        android:elevation="0dp"
+        android:outlineProvider="none"
+        android:stateListAnimator="@null"
+        android:translationZ="62dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:focusable="false"

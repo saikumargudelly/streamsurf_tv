@@ -96,16 +96,11 @@ class TvSearchModalController(
         val root = rootView ?: return
         root.visibility = View.VISIBLE
         root.bringToFront()
-        root.alpha = 0f
+        root.alpha = 1f
         cardView.translationY = -16f * activity.resources.displayMetrics.density
 
         root.animate().cancel()
         cardView.animate().cancel()
-        root.animate()
-            .alpha(1f)
-            .setDuration(150L)
-            .setInterpolator(DecelerateInterpolator(1.6f))
-            .start()
         cardView.animate()
             .translationY(0f)
             .setDuration(160L)

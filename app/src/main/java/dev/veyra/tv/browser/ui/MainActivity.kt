@@ -22,6 +22,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -76,7 +77,7 @@ class MainActivity : AppCompatActivity() {
     private var lanRemoteServer: LanRemoteServer? = null
     private var remoteNsdAdvertiser: dev.veyra.tv.browser.remote.RemoteNsdAdvertiser? = null
     private var remoteWifiLock: android.net.wifi.WifiManager.WifiLock? = null
-    private var activeRemoteDialog: android.app.Dialog? = null
+    private var activeRemoteDialog: RemoteDialog.OverlayHandle? = null
     private var networkBannerAutoHideRunnable: Runnable? = null
     private val handler = Handler(Looper.getMainLooper())
     private var isNavToolbarVisible: Boolean = true
@@ -168,7 +169,10 @@ class MainActivity : AppCompatActivity() {
     }
     private val toolbarAutoHideRunnable = Runnable {
         if (!isFinishing && !isDestroyed && binding.browserContainer.visibility == View.VISIBLE) {
-            if (!::sideDrawerController.isInitialized || (!sideDrawerController.isOpen && !binding.navToolbar.hasFocus())) {
+            val drawerOpen = ::sideDrawerController.isInitialized && sideDrawerController.isOpen
+            val searchOpen = ::searchModalController.isInitialized && searchModalController.isOpen
+            val remoteOpen = activeRemoteDialog?.isShowing == true
+            if (shouldAutoHideToolbar(drawerOpen, searchOpen, remoteOpen, binding.navToolbar.hasFocus())) {
                 hideNavToolbar()
             } else {
                 scheduleToolbarAutoHide()
@@ -208,8 +212,95 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private var consumedActionDownKey: Int = KeyEvent.KEYCODE_UNKNOWN
+    private var deferredTvAppBackDown: Boolean = false
+    private var tvAppBackLongPressFired: Boolean = false
     private var pointerOverrideHost: String? = null
     private var currentInputMode: BrowserPreferences.SiteInputMode = BrowserPreferences.SiteInputMode.POINTER
+    private var pendingTopUpCheckRunnable: Runnable? = null
+    private var lastDpadModeHintHost: String? = null
+
+    private fun cancelPendingTopUpCheck() {
+        pendingTopUpCheckRunnable?.let { handler.removeCallbacks(it) }
+        pendingTopUpCheckRunnable = null
+    }
+
+    private fun isWebViewAtTop(): Boolean {
+        val wv = controller.webView ?: return true
+        return !wv.canScrollVertically(-1) && wv.scrollY <= 0
+    }
+
+    private fun installTopUpNavTracker() {
+        val wv = controller.webView ?: return
+        wv.evaluateJavascript(TOP_UP_NAV_TRACKER_JS, null)
+    }
+
+    private fun scheduleTopUpToolbarCheck(pressElapsedMs: Long) {
+        cancelPendingTopUpCheck()
+        val wv = controller.webView ?: return
+        val check = Runnable {
+            pendingTopUpCheckRunnable = null
+            if (isFinishing || isDestroyed ||
+                binding.browserContainer.visibility != View.VISIBLE ||
+                isNavToolbarVisible ||
+                webChromeClient.isFullscreen ||
+                pointerController.isPointerModeActive ||
+                sideDrawerController.isOpen ||
+                (::searchModalController.isInitialized && searchModalController.isOpen) ||
+                activeRemoteDialog?.isShowing == true
+            ) {
+                return@Runnable
+            }
+            val nowMs = SystemClock.elapsedRealtime()
+            val elapsedSincePress = (nowMs - pressElapsedMs).coerceAtLeast(1L)
+            val probeJs = """
+                (function() {
+                    try {
+                        if (!window.__veyraTopUpInstalled) {
+                            $TOP_UP_NAV_TRACKER_JS
+                            return 'installed';
+                        }
+                        var age = Date.now() - (window.__veyraLastNavChange || 0);
+                        if (age < ${elapsedSincePress + 60}) return 'moved';
+                        if ((window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0) > 2) return 'scrolled';
+                        var el = document.activeElement;
+                        var p = el;
+                        while (p && p !== document.body && p !== document.documentElement) {
+                            if (p.scrollTop > 2 && p.scrollHeight > p.clientHeight) return 'scrolled';
+                            p = p.parentElement;
+                        }
+                        var videos = document.querySelectorAll('video');
+                        for (var i = 0; i < videos.length; i++) {
+                            var v = videos[i];
+                            var r = v.getBoundingClientRect();
+                            if (!v.paused && !v.ended && r.width > window.innerWidth * 0.5 && r.height > window.innerHeight * 0.5) {
+                                return 'video';
+                            }
+                        }
+                        return 'top_stuck';
+                    } catch (e) {
+                        return 'error';
+                    }
+                })();
+            """.trimIndent()
+            wv.evaluateJavascript(probeJs) { result ->
+                if (result?.trim('"') == "top_stuck" &&
+                    !isFinishing && !isDestroyed &&
+                    binding.browserContainer.visibility == View.VISIBLE &&
+                    !isNavToolbarVisible &&
+                    !webChromeClient.isFullscreen &&
+                    !pointerController.isPointerModeActive &&
+                    !sideDrawerController.isOpen &&
+                    (!::searchModalController.isInitialized || !searchModalController.isOpen) &&
+                    activeRemoteDialog?.isShowing != true
+                ) {
+                    showNavToolbar()
+                    binding.btnNavHome.requestFocus()
+                }
+            }
+        }
+        pendingTopUpCheckRunnable = check
+        handler.postDelayed(check, 90L)
+    }
     private var pendingReleaseUpdate: GitHubUpdateChecker.ReleaseInfo? = null
     private var isDownloadingUpdate: Boolean = false
     private var isActivityResumed: Boolean = false
@@ -244,16 +335,12 @@ class MainActivity : AppCompatActivity() {
         if (!commitLoggedForCurrentLoad && loadStartElapsedMs > 0L && url != "about:blank") {
             commitLoggedForCurrentLoad = true
             val elapsed = SystemClock.elapsedRealtime() - loadStartElapsedMs
-            android.util.Log.i("VeyraPerf", "firstVisualCommit ($reason) in ${elapsed}ms url=${url ?: controller.currentUrl}")
+            android.util.Log.i("VeyraPerf", "firstVisualCommit ($reason) in ${elapsed}ms host=${UrlHandler.extractHostForLog(url ?: controller.currentUrl)}")
         }
         val wv = controller.webView ?: return
         if (wv.alpha < 1f) {
             wv.animate().cancel()
-            wv.animate()
-                .alpha(1f)
-                .setDuration(140L)
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
-                .start()
+            wv.alpha = 1f
         }
     }
     private val dnsExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -296,13 +383,9 @@ class MainActivity : AppCompatActivity() {
             binding.webViewContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
 
+        binding.navToolbarScrim.alpha = 1f
         binding.navToolbarScrim.visibility = View.VISIBLE
         binding.navToolbarScrim.bringToFront()
-        binding.navToolbarScrim.animate()
-            .alpha(1f)
-            .setDuration(120L)
-            .setInterpolator(android.view.animation.DecelerateInterpolator())
-            .start()
 
         binding.navToolbar.visibility = View.VISIBLE
         binding.navToolbar.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -353,15 +436,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             (56f + 27f) * resources.displayMetrics.density
         }
-        binding.navToolbarScrim.animate()
-            .alpha(0f)
-            .setDuration(100L)
-            .withEndAction {
-                if (!isNavToolbarVisible) {
-                    binding.navToolbarScrim.visibility = View.GONE
-                }
-            }
-            .start()
+        binding.navToolbarScrim.visibility = View.GONE
         binding.navToolbar.animate()
             .translationY(-hideDistance)
             .alpha(0f)
@@ -381,6 +456,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         window.setBackgroundDrawable(null)
+        loadAlpha8HeroWatermark()
 
         setupController()
         setupPointerController()
@@ -448,6 +524,15 @@ class MainActivity : AppCompatActivity() {
                 cancelMenuAutoClose()
                 if (isWebErrorOverlayVisible) {
                     btnWebErrorRetryView?.requestFocus()
+                } else if (isNavToolbarVisible && binding.browserContainer.visibility == View.VISIBLE) {
+                    val inToolbar = restoreTarget != null &&
+                        restoreTarget.isShown && restoreTarget.isFocusable &&
+                        isDescendantOf(restoreTarget, binding.navToolbar)
+                    if (inToolbar) {
+                        restoreTarget?.requestFocus()
+                    } else {
+                        binding.btnNavHome.requestFocus()
+                    }
                 } else if (restoreTarget != null && restoreTarget.isShown && restoreTarget.isFocusable) {
                     restoreTarget.requestFocus()
                 } else {
@@ -473,7 +558,7 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onSubmitQuery = { query ->
-                loadWebPage(UrlHandler.resolveInput(query))
+                loadWebPage(UrlHandler.resolveInput(query), fromUserNavigation = true)
             },
             onModalClosed = { restoreTarget ->
                 if (restoreTarget != null && restoreTarget.isShown && restoreTarget.isFocusable) {
@@ -482,6 +567,9 @@ class MainActivity : AppCompatActivity() {
                     controller.webView?.requestFocus()
                 } else {
                     defaultHomeFocusTarget().requestFocus()
+                }
+                if (isNavToolbarVisible && binding.browserContainer.visibility == View.VISIBLE) {
+                    scheduleToolbarAutoHide()
                 }
             }
         )
@@ -508,6 +596,11 @@ class MainActivity : AppCompatActivity() {
         pointerController.onTopEdgeDwellReveal = {
             if (binding.browserContainer.visibility == View.VISIBLE && !isNavToolbarVisible) {
                 showNavToolbar()
+            }
+        }
+        pointerController.onWebClick = {
+            if (binding.browserContainer.visibility == View.VISIBLE && !isNavToolbarVisible) {
+                controller.markSessionInputGesture()
             }
         }
         pointerController.onPointerAutoHidden = {
@@ -664,6 +757,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 hideWebErrorOverlay()
                 controller.updateCurrentUrl(url)
+                controller.recordSessionNavigation(url)
                 setPageLoadingState(true)
                 binding.tvCurrentUrl.text = url
                 updateBookmarkButtonState(url)
@@ -676,17 +770,20 @@ class MainActivity : AppCompatActivity() {
                     return@VeyraWebViewClient
                 }
                 controller.updateCurrentUrl(url)
+                controller.onSessionPageFinished(url)
                 if (pendingErrorRetryRunnable == null && !isWebErrorOverlayVisible) {
                     setPageLoadingState(false)
                     revealActiveWebView(reason = "pageFinished", url = url)
                 }
                 if (url != "about:blank") {
                     binding.tvCurrentUrl.text = url
+                    installTopUpNavTracker()
                     updateToolbarNavigationState()
                     controller.applyZoom()
                     applyPerSitePageMemoryOnLoad(url)
                     updateBookmarkButtonState(url)
                     updateLastVisited(url, controller.webView?.title)
+                    cacheTabThumbnailIfNeeded(url)
                 }
             },
             onSslErrorCallback = { url, error ->
@@ -718,6 +815,7 @@ class MainActivity : AppCompatActivity() {
             isDesktopModeSupplier = { controller.isDesktopMode },
             onHistoryUpdatedCallback = { url ->
                 controller.updateCurrentUrl(url)
+                controller.recordSessionNavigation(url)
                 updateToolbarNavigationState()
                 updateLastVisited(url, controller.webView?.title)
             },
@@ -731,12 +829,16 @@ class MainActivity : AppCompatActivity() {
                     errorRetryTracker.reset()
                     currentFailedUrl = null
                     hideWebErrorOverlay()
+                    installTopUpNavTracker()
                     revealActiveWebView(reason = "onPageCommitVisible", url = url)
                 }
             },
             isOnlineSupplier = { networkMonitor.isCurrentlyOnline() },
             onMainFrameErrorCallback = { errorCode, description, failingUrl ->
                 handleMainFrameWebError(errorCode, description, failingUrl)
+            },
+            onUserGestureNavigationCallback = {
+                controller.markSessionUserGesture()
             }
         )
 
@@ -751,6 +853,9 @@ class MainActivity : AppCompatActivity() {
     private fun setupHomeActions() {
         binding.btnTopPhoneRemote.setOnClickListener {
             openPhoneRemoteDialog()
+        }
+        binding.imgHeaderShieldStatus.setOnClickListener {
+            toggleShield()
         }
         binding.btnTileSettings.setOnClickListener {
             showHomeSettingsDialog()
@@ -790,10 +895,10 @@ class MainActivity : AppCompatActivity() {
             showHomePage()
         }
         binding.btnNavPillTabs.setOnClickListener {
-            showTabsPage()
+            showTabsPage(opener = binding.btnNavPillTabs)
         }
         binding.btnNavPillHistory.setOnClickListener {
-            showHistoryPage()
+            showHistoryPage(opener = binding.btnNavPillHistory)
         }
 
         // Top Search Action Button: Opens top-anchored Search & URL modal
@@ -805,8 +910,8 @@ class MainActivity : AppCompatActivity() {
         updateHeroCard()
         binding.cardHeroContinue.isFocusable = false
         binding.btnHeroResume.setOnClickListener {
-            val lastUrl = BrowserPreferences.getLastVisitedUrl(this)
-            loadWebPage(lastUrl)
+            val targetUrl = activeHeroTarget?.url ?: BrowserPreferences.getLastVisitedUrl(this)
+            loadWebPage(targetUrl)
             controller.webView?.post {
                 controller.webView?.requestFocus()
             }
@@ -850,10 +955,12 @@ class MainActivity : AppCompatActivity() {
                 parentHorizontalScroll = binding.scrollShelfStreaming,
                 parentVerticalScroll = binding.homeContainer,
                 onFocusChanged = { _, hasFocus ->
+                    updateStreamingRowLayer(streamingTiles, hasFocus)
                     dev.veyra.tv.browser.engine.SpeculativeLoadManager.onTileFocusChanged(url, hasFocus)
                 }
             )
         }
+        restoreStreamingRowLayerIfUnfocused()
 
         updateDpadFocusGraph()
 
@@ -865,11 +972,37 @@ class MainActivity : AppCompatActivity() {
         ).forEach { pill ->
             TvMotionHelper.attachTvFocusAnimation(pill, scaleFactor = 1.05f, parentVerticalScroll = binding.homeContainer)
         }
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTopSearch, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnTileSettings, scaleFactor = 1.08f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTopSearch, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTopPhoneRemote, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(binding.btnTileSettings, scaleFactor = 1.04f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(
+            binding.imgHeaderShieldStatus,
+            scaleFactor = 1.04f,
+            parentVerticalScroll = binding.homeContainer,
+            onFocusChanged = { _, hasFocus ->
+                binding.imgHeaderShieldStatus.alpha =
+                    if (hasFocus || ContentBlocker.isEnabled) 1.0f else SHIELD_INACTIVE_ALPHA
+            }
+        )
         TvMotionHelper.attachTvFocusAnimation(binding.btnHomeUpdate, scaleFactor = 1.05f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnHeroResume, scaleFactor = 1.05f, elevationDp = 0f, parentVerticalScroll = binding.homeContainer)
-        TvMotionHelper.attachTvFocusAnimation(binding.btnHeroNewTab, scaleFactor = 1.05f, elevationDp = 0f, parentVerticalScroll = binding.homeContainer)
+        TvMotionHelper.attachTvFocusAnimation(
+            binding.btnHeroResume,
+            scaleFactor = 1.05f,
+            elevationDp = 0f,
+            parentVerticalScroll = binding.homeContainer,
+            onFocusChanged = { _, hasFocus ->
+                if (!hasFocus) scheduleHeroRevertToRecent()
+            }
+        )
+        TvMotionHelper.attachTvFocusAnimation(
+            binding.btnHeroNewTab,
+            scaleFactor = 1.05f,
+            elevationDp = 0f,
+            parentVerticalScroll = binding.homeContainer,
+            onFocusChanged = { _, hasFocus ->
+                if (!hasFocus) scheduleHeroRevertToRecent()
+            }
+        )
 
         selectNavPill(binding.btnNavPillHome)
         updateTabsPillLabel()
@@ -894,10 +1027,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateTabsPillLabel() {
         val count = BrowserPreferences.getTabs(this).size
-        binding.btnNavPillTabs.text = "Tabs ($count)"
+        binding.btnNavPillTabs.text = "Tabs · $count"
     }
 
+    private var lastFocusedCwPosition: Int = -1
+    private var lastFocusedCwCard: View? = null
+
     private fun defaultHomeFocusTarget(): View {
+        val cw = binding.containerContinueWatching
+        if (lastFocusedCwPosition in 0 until cw.childCount &&
+            binding.layoutContinueWatchingSection.visibility == View.VISIBLE
+        ) {
+            return cw.getChildAt(lastFocusedCwPosition)
+        }
         return if (binding.btnHeroResume.isShown) {
             binding.btnHeroResume
         } else {
@@ -915,12 +1057,74 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var restoreStreamingLayerRunnable: Runnable? = null
+
+    private fun cancelPendingStreamingLayerRestore() {
+        val pending = restoreStreamingLayerRunnable ?: return
+        restoreStreamingLayerRunnable = null
+        if (::binding.isInitialized) {
+            binding.scrollShelfStreaming.removeCallbacks(pending)
+        }
+    }
+
+    private fun releaseStreamingRowLayer() {
+        cancelPendingStreamingLayerRestore()
+        if (!::binding.isInitialized) return
+        val row = binding.scrollShelfStreaming
+        if (row.layerType != View.LAYER_TYPE_NONE) {
+            row.setLayerType(View.LAYER_TYPE_NONE, null)
+        }
+    }
+
+    private fun restoreStreamingRowLayerIfUnfocused() {
+        cancelPendingStreamingLayerRestore()
+        if (!::binding.isInitialized || isFinishing || isDestroyed) return
+        if (binding.homeContainer.visibility != View.VISIBLE) return
+        val row = binding.scrollShelfStreaming
+        if (streamingTilesList().none { it.hasFocus() } && row.layerType != View.LAYER_TYPE_HARDWARE) {
+            row.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
+    }
+
+    private fun updateStreamingRowLayer(streamingTiles: List<View>, hasFocus: Boolean) {
+        val row = binding.scrollShelfStreaming
+        cancelPendingStreamingLayerRestore()
+        if (hasFocus) {
+            if (row.layerType != View.LAYER_TYPE_NONE) {
+                row.setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+        } else {
+            val runnable = Runnable {
+                restoreStreamingLayerRunnable = null
+                if (isFinishing || isDestroyed || !isActivityResumed || binding.homeContainer.visibility != View.VISIBLE) {
+                    return@Runnable
+                }
+                if (streamingTiles.none { it.hasFocus() } && row.layerType != View.LAYER_TYPE_HARDWARE) {
+                    row.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                }
+            }
+            restoreStreamingLayerRunnable = runnable
+            row.postDelayed(runnable, 120L)
+        }
+    }
+
+    private fun streamingTilesList(): List<View> = listOf(
+        binding.tileYoutube,
+        binding.tilePrime,
+        binding.tileHotstar,
+        binding.tileNetflix,
+        binding.tileSonyLiv,
+        binding.tileZee5,
+        binding.tileJioCinema,
+        binding.tileAppleTv
+    )
+
     private fun updateDpadFocusGraph() {
-        val firstContinueCardId = if (
-            binding.layoutContinueWatchingSection.visibility == View.VISIBLE &&
-            binding.containerContinueWatching.childCount > 0
-        ) {
-            binding.containerContinueWatching.getChildAt(0).id.takeIf { it != View.NO_ID }
+        val cwContainer = binding.containerContinueWatching
+        val hasCw = binding.layoutContinueWatchingSection.visibility == View.VISIBLE &&
+            cwContainer.childCount > 0
+        val firstContinueCardId = if (hasCw) {
+            cwContainer.getChildAt(0).id.takeIf { it != View.NO_ID }
         } else {
             null
         }
@@ -930,7 +1134,9 @@ class MainActivity : AppCompatActivity() {
             binding.btnNavPillTabs.nextFocusDownId = downTarget
             binding.btnNavPillHistory.nextFocusDownId = downTarget
             binding.btnTopSearch.nextFocusDownId = downTarget
+            binding.btnTopPhoneRemote.nextFocusDownId = downTarget
             binding.btnTileSettings.nextFocusDownId = downTarget
+            binding.imgHeaderShieldStatus.nextFocusDownId = downTarget
             binding.btnHomeUpdate.nextFocusDownId = downTarget
 
             btnClearHistoryView?.nextFocusUpId = R.id.btnNavPillHistory
@@ -939,7 +1145,9 @@ class MainActivity : AppCompatActivity() {
             binding.btnNavPillTabs.nextFocusDownId = R.id.btnTabsNewTab
             binding.btnNavPillHistory.nextFocusDownId = R.id.btnTabsNewTab
             binding.btnTopSearch.nextFocusDownId = R.id.btnTabsNewTab
+            binding.btnTopPhoneRemote.nextFocusDownId = R.id.btnTabsNewTab
             binding.btnTileSettings.nextFocusDownId = R.id.btnTabsNewTab
+            binding.imgHeaderShieldStatus.nextFocusDownId = R.id.btnTabsNewTab
             binding.btnHomeUpdate.nextFocusDownId = R.id.btnTabsNewTab
 
             btnTabsNewTabView?.nextFocusUpId = R.id.btnNavPillTabs
@@ -951,7 +1159,9 @@ class MainActivity : AppCompatActivity() {
             binding.btnNavPillTabs.nextFocusDownId = R.id.btnHeroResume
             binding.btnNavPillHistory.nextFocusDownId = R.id.btnHeroResume
             binding.btnTopSearch.nextFocusDownId = R.id.btnHeroResume
+            binding.btnTopPhoneRemote.nextFocusDownId = R.id.btnHeroResume
             binding.btnTileSettings.nextFocusDownId = R.id.btnHeroResume
+            binding.imgHeaderShieldStatus.nextFocusDownId = R.id.btnHeroResume
             binding.btnHomeUpdate.nextFocusDownId = R.id.btnHeroResume
 
             binding.btnHeroResume.nextFocusUpId = R.id.btnNavPillHome
@@ -966,10 +1176,14 @@ class MainActivity : AppCompatActivity() {
 
         val updateVisible = binding.btnHomeUpdate.visibility == View.VISIBLE
         binding.btnTopSearch.nextFocusLeftId = R.id.btnNavPillHistory
-        binding.btnTopSearch.nextFocusRightId = R.id.btnTileSettings
-        binding.btnTileSettings.nextFocusLeftId = R.id.btnTopSearch
-        binding.btnTileSettings.nextFocusRightId = if (updateVisible) R.id.btnHomeUpdate else View.NO_ID
-        binding.btnHomeUpdate.nextFocusLeftId = R.id.btnTileSettings
+        binding.btnTopSearch.nextFocusRightId = R.id.btnTopPhoneRemote
+        binding.btnTopPhoneRemote.nextFocusLeftId = R.id.btnTopSearch
+        binding.btnTopPhoneRemote.nextFocusRightId = R.id.btnTileSettings
+        binding.btnTileSettings.nextFocusLeftId = R.id.btnTopPhoneRemote
+        binding.btnTileSettings.nextFocusRightId = R.id.imgHeaderShieldStatus
+        binding.imgHeaderShieldStatus.nextFocusLeftId = R.id.btnTileSettings
+        binding.imgHeaderShieldStatus.nextFocusRightId = if (updateVisible) R.id.btnHomeUpdate else View.NO_ID
+        binding.btnHomeUpdate.nextFocusLeftId = R.id.imgHeaderShieldStatus
 
         binding.btnHeroResume.nextFocusRightId = R.id.btnHeroNewTab
         binding.btnHeroNewTab.nextFocusLeftId = R.id.btnHeroResume
@@ -977,26 +1191,48 @@ class MainActivity : AppCompatActivity() {
         binding.btnHeroResume.nextFocusDownId = heroDownTargetId
         binding.btnHeroNewTab.nextFocusDownId = heroDownTargetId
 
-        val streamingUpTargetId = firstContinueCardId ?: R.id.btnHeroResume
-        listOf(
-            binding.tileYoutube,
-            binding.tilePrime,
-            binding.tileHotstar,
-            binding.tileNetflix,
-            binding.tileSonyLiv,
-            binding.tileZee5,
-            binding.tileJioCinema,
-            binding.tileAppleTv
-        ).forEach { it.nextFocusUpId = streamingUpTargetId }
+        val streamingTiles = streamingTilesList()
+        val bmContainer = binding.containerBookmarks
+        val hasBookmarks = binding.scrollShelfBookmarks.visibility == View.VISIBLE &&
+            bmContainer.childCount > 0
+
+        if (hasCw) {
+            for (i in 0 until cwContainer.childCount) {
+                val cwCard = cwContainer.getChildAt(i)
+                cwCard.nextFocusUpId = R.id.btnHeroResume
+                cwCard.nextFocusDownId = streamingTiles[i.coerceAtMost(streamingTiles.lastIndex)].id
+                cwCard.nextFocusLeftId = if (i > 0) cwContainer.getChildAt(i - 1).id else View.NO_ID
+                cwCard.nextFocusRightId = if (i < cwContainer.childCount - 1) cwContainer.getChildAt(i + 1).id else View.NO_ID
+            }
+        }
+
+        streamingTiles.forEachIndexed { i, tile ->
+            tile.nextFocusUpId = if (hasCw) {
+                cwContainer.getChildAt(i.coerceAtMost(cwContainer.childCount - 1)).id
+            } else {
+                R.id.btnHeroResume
+            }
+            tile.nextFocusDownId = if (hasBookmarks) {
+                bmContainer.getChildAt(i.coerceAtMost(bmContainer.childCount - 1)).id
+            } else {
+                View.NO_ID
+            }
+        }
+
+        if (hasBookmarks) {
+            for (i in 0 until bmContainer.childCount) {
+                val bmCard = bmContainer.getChildAt(i)
+                bmCard.nextFocusUpId = streamingTiles[i.coerceAtMost(streamingTiles.lastIndex)].id
+                bmCard.nextFocusDownId = View.NO_ID
+                bmCard.nextFocusLeftId = if (i > 0) bmContainer.getChildAt(i - 1).id else View.NO_ID
+                bmCard.nextFocusRightId = if (i < bmContainer.childCount - 1) bmContainer.getChildAt(i + 1).id else View.NO_ID
+            }
+        }
     }
 
     private fun setupToolbarActions() {
         binding.btnNavBack.setOnClickListener {
-            if (controller.canGoBack()) {
-                controller.goBack()
-            } else {
-                showHomeScreen()
-            }
+            executeBackDecision(isToolbarButton = true)
         }
 
         binding.btnNavForward.setOnClickListener {
@@ -1048,6 +1284,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.tvCurrentUrl.setOnClickListener {
+            cancelPendingTopUpCheck()
+            handler.removeCallbacks(toolbarAutoHideRunnable)
             searchModalController.show(controller.webView?.url)
         }
 
@@ -1108,7 +1346,7 @@ class MainActivity : AppCompatActivity() {
                 lower.contains("disneyplus.com/begin")
     }
 
-    fun loadWebPage(url: String) {
+    fun loadWebPage(url: String, fromUserNavigation: Boolean = false) {
         handler.removeCallbacks(idleParkRunnable)
         cancelPendingErrorRetry()
         errorRetryTracker.reset()
@@ -1141,19 +1379,20 @@ class MainActivity : AppCompatActivity() {
             controller.webView?.settings?.userAgentString =
                 if (domainDesktop) SecurityPolicy.DESKTOP_USER_AGENT else null
         }
+        val launchedFromHome = binding.homeContainer.visibility == View.VISIBLE || controller.needsFreshSession
         if (binding.homeContainer.visibility == View.VISIBLE && currentFocus != null) {
             lastFocusedHomeView = currentFocus
         }
         binding.homeContainer.animate().cancel()
         binding.homeContainer.visibility = View.GONE
         binding.homeBackdropContainer.visibility = View.GONE
+        releaseStreamingRowLayer()
         binding.browserContainer.animate().cancel()
-        binding.browserContainer.alpha = 0f
+        binding.browserContainer.alpha = 1f
         binding.browserContainer.scaleX = 0.98f
         binding.browserContainer.scaleY = 0.98f
         binding.browserContainer.visibility = View.VISIBLE
         binding.browserContainer.animate()
-            .alpha(1f)
             .scaleX(1.0f)
             .scaleY(1.0f)
             .setDuration(180L)
@@ -1188,10 +1427,16 @@ class MainActivity : AppCompatActivity() {
         controller.setRendererActive(true)
         controller.onResume()
         if (controller.webView?.url != resolved) {
+            if (fromUserNavigation && !launchedFromHome) {
+                controller.markSessionUserGesture()
+            }
             prepareWebViewForReveal()
             setPageLoadingState(true)
-            controller.loadUrl(resolved)
+            controller.loadUrl(resolved, newSession = launchedFromHome)
         } else {
+            if (launchedFromHome) {
+                controller.startNewSession(resolved)
+            }
             revealActiveWebView(reason = "alreadyLoaded", url = resolved)
         }
 
@@ -1226,19 +1471,18 @@ class MainActivity : AppCompatActivity() {
             lastFocusedHomeView = currentFocus
         }
         binding.homeContainer.animate().cancel()
-        binding.homeContainer.alpha = 0f
+        binding.homeContainer.alpha = 1f
         binding.homeContainer.visibility = View.VISIBLE
         binding.homeBackdropContainer.visibility = View.VISIBLE
-        binding.homeContainer.animate()
-            .alpha(1f)
-            .setDuration(180L)
-            .setInterpolator(android.view.animation.DecelerateInterpolator())
-            .start()
         showHomePage()
+        cancelPendingTopUpCheck()
+        deferredTvAppBackDown = false
+        tvAppBackLongPressFired = false
         handler.removeCallbacks(revealWebViewFallbackRunnable)
         cancelPendingErrorRetry()
         currentFailedUrl = null
         lastRequestedUrl = null
+        lastDpadModeHintHost = null
         hideWebErrorOverlay()
         controller.resetForHome()
         controller.onPause()
@@ -1256,9 +1500,29 @@ class MainActivity : AppCompatActivity() {
             val restoreTarget = lastFocusedHomeView?.takeIf { it.isShown && it.isFocusable } ?: defaultHomeFocusTarget()
             restoreTarget.requestFocus()
         }
-        showNavToolbar()
         handler.removeCallbacks(idleParkRunnable)
         handler.postDelayed(idleParkRunnable, 75_000L)
+    }
+
+    private fun loadAlpha8HeroWatermark() {
+        try {
+            val opts = android.graphics.BitmapFactory.Options().apply {
+                inScaled = false
+                inPreferredConfig = android.graphics.Bitmap.Config.ALPHA_8
+            }
+            val decoded = android.graphics.BitmapFactory.decodeResource(resources, R.drawable.ic_hero_watermark, opts)
+                ?: return
+            val alpha8 = if (decoded.config == android.graphics.Bitmap.Config.ALPHA_8) {
+                decoded
+            } else {
+                decoded.extractAlpha().also { decoded.recycle() }
+            }
+            val drawable = android.graphics.drawable.BitmapDrawable(resources, alpha8).apply {
+                paint.color = 0xFFEAEAEA.toInt()
+                paint.isFilterBitmap = true
+            }
+            binding.imgHeroWatermark.setImageDrawable(drawable)
+        } catch (_: Throwable) {}
     }
 
     private fun updateLastVisited(url: String?, title: String?) {
@@ -1281,18 +1545,16 @@ class MainActivity : AppCompatActivity() {
 
         BrowserPreferences.setLastVisited(this, url, displayTitle)
         binding.homeContainer.post { updateHeroCard() }
+    }
 
-        // Fetch and cache program/video thumbnail if not already present
-        if (HeroThumbnailCache.get(this, url) == null) {
-            val ytId = extractYouTubeVideoId(url)
-            if (ytId != null) {
-                HeroThumbnailCache.fetchAndCache(this, url, "https://img.youtube.com/vi/$ytId/maxresdefault.jpg") {
-                    updateHeroCard()
-                }
-            } else {
-                extractAndCachePageThumbnail(url)
-                handler.postDelayed({ extractAndCachePageThumbnail(url) }, 1500)
-            }
+    private fun cacheTabThumbnailIfNeeded(url: String) {
+        if (BrowserPreferences.getTabs(this).none { it.url == url }) return
+        if (HeroThumbnailCache.hasCached(this, url)) return
+        val ytId = extractYouTubeVideoId(url)
+        if (ytId != null) {
+            HeroThumbnailCache.fetchAndCache(this, url, "https://i.ytimg.com/vi/$ytId/hqdefault.jpg")
+        } else {
+            extractAndCachePageThumbnail(url)
         }
     }
 
@@ -1347,9 +1609,7 @@ class MainActivity : AppCompatActivity() {
                 else -> null
             }
             if (!imgUrl.isNullOrBlank()) {
-                HeroThumbnailCache.fetchAndCache(this, pageUrl, imgUrl) {
-                    updateHeroCard()
-                }
+                HeroThumbnailCache.fetchAndCache(this, pageUrl, imgUrl)
             }
         }
     }
@@ -1370,44 +1630,6 @@ class MainActivity : AppCompatActivity() {
         return h1.isNotEmpty() && h1 == h2
     }
 
-    private fun sanitizeHeroTitle(rawTitle: String): String {
-        if (rawTitle.isBlank()) return "Ready to Stream"
-        var title = rawTitle.trim()
-            .replace("&amp;", "&")
-            .replace("&#39;", "'")
-            .replace("&quot;", "\"")
-
-        // Strip "Watch " or "Watching " prefix (case-insensitive)
-        if (title.startsWith("Watch ", ignoreCase = true)) {
-            title = title.substring(6).trim()
-        } else if (title.startsWith("Watching ", ignoreCase = true)) {
-            title = title.substring(9).trim()
-        }
-
-        // Strip " - Site" or " | Site" or " — Site" suffix
-        val separators = listOf(" - ", " — ", " – ", " | ", " · ")
-        for (sep in separators) {
-            val lastIdx = title.lastIndexOf(sep)
-            if (lastIdx > 0) {
-                val prefix = title.substring(0, lastIdx).trim()
-                if (prefix.isNotEmpty()) {
-                    title = prefix
-                    break
-                }
-            }
-        }
-
-        // Strip trailing " on <Platform>" (e.g. " on JioHotstar", " on Netflix", " on Prime Video")
-        val onSitePattern = Regex("""(?i)\s+on\s+[A-Za-z0-9+\s]+$""")
-        title = title.replace(onSitePattern, "").trim()
-
-        if (title.length > 70) {
-            title = title.take(67).trimEnd() + "..."
-        }
-
-        return if (title.isNotBlank()) title else rawTitle.trim()
-    }
-
     private fun applyOttOrFavicon(
         imgView: ImageView,
         url: String,
@@ -1418,7 +1640,10 @@ class MainActivity : AppCompatActivity() {
             imgView.setImageResource(ott.iconResId)
             imgView.imageTintList = null
         } else {
-            val favicon = FaviconCache.get(this, url) { loaded ->
+            val targetPx = imgView.layoutParams?.width?.takeIf { it > 0 }
+                ?: imgView.width.takeIf { it > 0 }
+                ?: FaviconCache.defaultTargetPx(this)
+            val favicon = FaviconCache.get(this, url, targetPx) { loaded ->
                 if (!isFinishing && !isDestroyed && !loaded.isRecycled) {
                     imgView.setImageBitmap(loaded)
                     imgView.imageTintList = null
@@ -1436,54 +1661,144 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateHeaderShieldIcon(enabled: Boolean) {
+        binding.imgHeaderShieldStatus.setImageResource(
+            if (enabled) R.drawable.ic_ref_shield else R.drawable.ic_ref_shield_off
+        )
+        binding.imgHeaderShieldStatus.alpha = if (enabled) 1.0f else SHIELD_INACTIVE_ALPHA
+        binding.imgHeaderShieldStatus.contentDescription =
+            if (enabled) "Ad Shield active — press OK to disable" else "Ad Shield inactive — press OK to enable"
+    }
+
+    private data class HeroTarget(
+        val url: String,
+        val title: String,
+        val subtitle: String
+    )
+
+    private var activeHeroTarget: HeroTarget? = null
+    private var heroSyncRunnable: Runnable? = null
+
     private fun updateHeroCard() {
+        cancelPendingHeroSync()
         val lastUrl = BrowserPreferences.getLastVisitedUrl(this)
         val lastTitle = BrowserPreferences.getLastVisitedTitle(this)
-        val ott = OttPlatformRegistry.findByUrl(lastUrl)
-
         val rawTitle = if (lastTitle.isNotBlank()) lastTitle else "Ready to Stream"
-        binding.tvHeroTitle.text = sanitizeHeroTitle(rawTitle)
-
-        val platformName = ott?.displayName
-            ?: UrlHandler.extractDomain(lastUrl).takeIf { it.isNotEmpty() }?.replaceFirstChar { it.uppercase() }
-            ?: "StreamSurf"
-        binding.tvHeroPlatform.text = platformName
-        binding.tvHeroSubtitle.text = "Last visited"
-        binding.chipHeroShield.text = if (ContentBlocker.isEnabled) "Ad blocking on" else "Ad blocking off"
+        syncHeroContent(
+            url = lastUrl,
+            rawTitle = rawTitle,
+            subtitle = "Last visited",
+            dedupeByContent = false
+        )
+        updateHeaderShieldIcon(ContentBlocker.isEnabled)
         binding.chipHeroTime.visibility = View.GONE
         binding.barHeroProgress.visibility = View.GONE
         binding.tvHeroDescription.visibility = View.GONE
 
-        val cachedThumb = HeroThumbnailCache.get(this, lastUrl)
-        if (cachedThumb != null && !cachedThumb.isRecycled && cachedThumb.width >= 640) {
-            binding.imgHeroBackground.setImageBitmap(cachedThumb)
-            binding.imgHeroBackground.visibility = View.VISIBLE
-            binding.scrimHeroBackground.visibility = View.VISIBLE
-        } else {
-            val cleanLast = lastUrl.substringBefore('#').substringBefore('?')
-            val matchingCw = BrowserPreferences.getContinueWatchingItems(this).firstOrNull { item ->
-                val cleanItem = item.url.substringBefore('#').substringBefore('?')
-                item.url == lastUrl || cleanItem == cleanLast
-            }
-            val remoteThumb = matchingCw?.thumbnailUrl?.takeIf { it.startsWith("http", ignoreCase = true) }
-            if (remoteThumb != null) {
-                binding.imgHeroBackground.visibility = View.GONE
-                HeroThumbnailCache.fetchAndCache(this, lastUrl, remoteThumb) {
-                    runOnUiThread {
-                        val bmp = HeroThumbnailCache.get(this, lastUrl)
-                        if (!isFinishing && !isDestroyed && bmp != null && !bmp.isRecycled && bmp.width >= 640) {
-                            binding.imgHeroBackground.setImageBitmap(bmp)
-                            binding.imgHeroBackground.visibility = View.VISIBLE
-                            binding.scrimHeroBackground.visibility = View.VISIBLE
-                        }
-                    }
-                }
-            } else {
-                binding.imgHeroBackground.visibility = View.GONE
+        // Option 1: Strict Obsidian & Chalk — keep clean architectural backdrop (no webpage screenshots).
+        binding.imgHeroBackground.setImageDrawable(null)
+        binding.imgHeroBackground.visibility = View.GONE
+        binding.scrimHeroBackground.visibility = View.GONE
+    }
+
+    private fun syncHeroContent(
+        url: String,
+        rawTitle: String,
+        subtitle: String,
+        dedupeByContent: Boolean
+    ) {
+        val sanitizedTitle = UrlHandler.sanitizeTitle(rawTitle, fallback = "Ready to Stream")
+        val nextTarget = HeroTarget(url = url, title = sanitizedTitle, subtitle = subtitle)
+        if (dedupeByContent && activeHeroTarget == nextTarget) return
+        activeHeroTarget = nextTarget
+
+        val ott = OttPlatformRegistry.findByUrl(url)
+        val platformName = ott?.displayName
+            ?: UrlHandler.extractDomain(url).takeIf { it.isNotEmpty() }?.replaceFirstChar { it.uppercase() }
+            ?: "StreamSurf"
+
+        binding.tvHeroTitle.text = sanitizedTitle
+        val sep = "  •  "
+        val combinedMeta = android.text.SpannableStringBuilder(platformName).apply {
+            val sepStart = length
+            append(sep)
+            setSpan(
+                android.text.style.ForegroundColorSpan(ContextCompat.getColor(this@MainActivity, R.color.text_muted)),
+                sepStart,
+                length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            if (subtitle.isNotBlank()) {
+                val subStart = length
+                append(subtitle)
+                setSpan(
+                    android.text.style.ForegroundColorSpan(ContextCompat.getColor(this@MainActivity, R.color.text_secondary)),
+                    subStart,
+                    length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
             }
         }
+        binding.tvHeroPlatform.text = combinedMeta
+        binding.tvHeroSubtitle.text = subtitle
+        applyOttOrFavicon(binding.imgHeroThumbnail, url, R.drawable.ic_ref_play)
+    }
 
-        applyOttOrFavicon(binding.imgHeroThumbnail, lastUrl, R.drawable.ic_ref_play)
+    private fun cancelPendingHeroSync() {
+        heroSyncRunnable?.let { binding.cardHeroContinue.removeCallbacks(it) }
+        heroSyncRunnable = null
+    }
+
+    private fun scheduleHeroSyncToItem(item: BrowserPreferences.ContinueWatchingItem) {
+        cancelPendingHeroSync()
+        val runnable = Runnable {
+            heroSyncRunnable = null
+            if (isFinishing || isDestroyed) return@Runnable
+            val subtitle = if (item.durationSeconds > 0L) {
+                val pct = ((item.progressSeconds.toFloat() / item.durationSeconds.toFloat()) * 100f)
+                    .toInt()
+                    .coerceIn(1, 99)
+                "$pct% watched"
+            } else {
+                "Continue watching"
+            }
+            syncHeroContent(
+                url = item.url,
+                rawTitle = item.cleanedTitle.ifBlank { item.domain },
+                subtitle = subtitle,
+                dedupeByContent = true
+            )
+        }
+        heroSyncRunnable = runnable
+        binding.cardHeroContinue.postDelayed(runnable, HERO_SYNC_DELAY_MS)
+    }
+
+    private fun scheduleHeroRevertToRecent() {
+        cancelPendingHeroSync()
+        val runnable = Runnable {
+            heroSyncRunnable = null
+            if (isFinishing || isDestroyed) return@Runnable
+            val cwContainer = binding.containerContinueWatching
+            val anyCwFocused = (0 until cwContainer.childCount).any { idx ->
+                cwContainer.getChildAt(idx).hasFocus()
+            }
+            val heroCtaFocused = binding.btnHeroResume.hasFocus() ||
+                binding.btnHeroNewTab.hasFocus() ||
+                binding.cardHeroContinue.hasFocus()
+            if (!anyCwFocused && !heroCtaFocused) {
+                resetContinueWatchingRowAlpha(cwContainer)
+                val lastUrl = BrowserPreferences.getLastVisitedUrl(this)
+                val lastTitle = BrowserPreferences.getLastVisitedTitle(this)
+                syncHeroContent(
+                    url = lastUrl,
+                    rawTitle = if (lastTitle.isNotBlank()) lastTitle else "Ready to Stream",
+                    subtitle = "Last visited",
+                    dedupeByContent = true
+                )
+            }
+        }
+        heroSyncRunnable = runnable
+        binding.cardHeroContinue.postDelayed(runnable, HERO_SYNC_DELAY_MS)
     }
 
     private var zoomOverlayRunnable: Runnable? = null
@@ -1688,10 +2003,70 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateToolbarNavigationState() {
-        binding.btnNavBack.alpha = if (controller.canGoBack()) 1.0f else 0.5f
+        binding.btnNavBack.alpha = if (controller.canGoBackInSession()) 1.0f else 0.5f
         val canForward = controller.canGoForward()
         binding.btnNavForward.visibility = if (canForward) View.VISIBLE else View.GONE
         binding.btnNavForward.alpha = if (canForward) 1.0f else 0.5f
+    }
+
+    private fun executeBackDecision(isLongPress: Boolean = false, isToolbarButton: Boolean = false) {
+        val currentBrowserUrl = controller.webView?.url ?: ""
+        val inTvApp = binding.browserContainer.visibility == View.VISIBLE && isTvAppUrl(currentBrowserUrl)
+        val decision = controller.decideBack(
+            isOverlayOpen = false,
+            isToolbarVisible = if (isToolbarButton) false else isNavToolbarVisible,
+            isFullscreen = webChromeClient.isFullscreen,
+            isErrorOverlayVisible = isWebErrorOverlayVisible,
+            isInTvApp = inTvApp,
+            isLongPress = isLongPress
+        )
+        when (decision) {
+            dev.veyra.tv.browser.engine.BackDecision.DismissOverlay -> Unit
+            dev.veyra.tv.browser.engine.BackDecision.HideToolbar -> {
+                hideNavToolbar()
+                if (isWebErrorOverlayVisible) {
+                    btnWebErrorRetryView?.requestFocus()
+                } else {
+                    controller.webView?.requestFocus()
+                }
+            }
+            dev.veyra.tv.browser.engine.BackDecision.ExitFullscreen -> {
+                webChromeClient.onHideCustomView()
+            }
+            dev.veyra.tv.browser.engine.BackDecision.ShowToolbar -> {
+                showNavToolbar()
+                binding.btnNavHome.requestFocus()
+            }
+            dev.veyra.tv.browser.engine.BackDecision.DelegateToWebViewBackOrExit -> {
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                if (imm?.isAcceptingText == true) {
+                    controller.webView?.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
+                    controller.webView?.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+                }
+                controller.handleBackOrExitInWebView {
+                    if (binding.browserContainer.visibility == View.VISIBLE) {
+                        showHomeScreen()
+                    }
+                }
+            }
+            is dev.veyra.tv.browser.engine.BackDecision.GoBackTo -> {
+                if (!controller.navigateBackToIndex(decision.targetIndex)) {
+                    showHomeScreen()
+                }
+            }
+            dev.veyra.tv.browser.engine.BackDecision.ExitToHome -> {
+                showHomeScreen()
+            }
+        }
+    }
+
+    private fun isDescendantOf(child: View, ancestor: ViewGroup): Boolean {
+        var cur: android.view.ViewParent? = child.parent
+        while (cur != null) {
+            if (cur === ancestor) return true
+            cur = cur.parent
+        }
+        return false
     }
 
 
@@ -1747,7 +2122,7 @@ class MainActivity : AppCompatActivity() {
                 pendingErrorRetryRunnable = retryTask
                 android.util.Log.i(
                     "VeyraNav",
-                    "Auto-retry ${decision.attemptNumber}/${dev.veyra.tv.browser.engine.WebErrorRecovery.RETRY_DELAYS_MS.size} in ${decision.delayMs}ms for ${lastRequestedUrl ?: targetUrl}"
+                    "Auto-retry ${decision.attemptNumber}/${dev.veyra.tv.browser.engine.WebErrorRecovery.RETRY_DELAYS_MS.size} in ${decision.delayMs}ms for host=${UrlHandler.extractHostForLog(lastRequestedUrl ?: targetUrl)}"
                 )
                 handler.postDelayed(retryTask, decision.delayMs)
             }
@@ -1854,7 +2229,7 @@ class MainActivity : AppCompatActivity() {
         val target = url
             ?.takeIf { it.isNotBlank() && !dev.veyra.tv.browser.engine.WebErrorRecovery.isErrorPageUrl(it) }
             ?: return
-        android.util.Log.i("VeyraNav", "Manual Retry clicked -> loading $target")
+        android.util.Log.i("VeyraNav", "Manual Retry clicked -> loading host=${UrlHandler.extractHostForLog(target)}")
         cancelPendingErrorRetry()
         errorRetryTracker.reset()
         hideWebErrorOverlay()
@@ -1962,11 +2337,12 @@ class MainActivity : AppCompatActivity() {
         )
         banner.background = GradientDrawable().apply {
             setColor(bgColor)
-            cornerRadius = 999f
+            cornerRadius = 0f
             setStroke((1 * density).toInt().coerceAtLeast(1), accentColor)
         }
         binding.dotNetworkStatus.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 0f
             setColor(accentColor)
         }
         binding.tvNetworkStatusText.text = if (isOnline) {
@@ -2018,14 +2394,39 @@ class MainActivity : AppCompatActivity() {
      * 4. WebView back stack -> navigates back in page history
      * 5. Home view -> standard Android exit
      */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN &&
+            binding.browserContainer.visibility == View.VISIBLE &&
+            !isNavToolbarVisible &&
+            (!::sideDrawerController.isInitialized || !sideDrawerController.isOpen) &&
+            (!::searchModalController.isInitialized || !searchModalController.isOpen)
+        ) {
+            controller.markSessionInputGesture()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun dispatchKeyEvent(rawEvent: KeyEvent): Boolean {
         val event = TvKeyTranslator.translate(rawEvent)
         val isEditingText = currentFocus is android.widget.EditText
+
+        activeRemoteDialog?.let { overlay ->
+            if (overlay.isShowing && overlay.handleKeyEvent(event)) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    consumedActionDownKey = event.keyCode
+                } else if (event.action == KeyEvent.ACTION_UP && consumedActionDownKey == event.keyCode) {
+                    consumedActionDownKey = KeyEvent.KEYCODE_UNKNOWN
+                }
+                return true
+            }
+        }
 
         if (::sideDrawerController.isInitialized && sideDrawerController.isOpen) {
             if (sideDrawerController.handleKeyEvent(event)) {
                 if (event.action == KeyEvent.ACTION_DOWN) {
                     consumedActionDownKey = event.keyCode
+                } else if (event.action == KeyEvent.ACTION_UP && consumedActionDownKey == event.keyCode) {
+                    consumedActionDownKey = KeyEvent.KEYCODE_UNKNOWN
                 }
                 return true
             }
@@ -2035,6 +2436,8 @@ class MainActivity : AppCompatActivity() {
             if (searchModalController.handleKeyEvent(event)) {
                 if (event.action == KeyEvent.ACTION_DOWN) {
                     consumedActionDownKey = event.keyCode
+                } else if (event.action == KeyEvent.ACTION_UP && consumedActionDownKey == event.keyCode) {
+                    consumedActionDownKey = KeyEvent.KEYCODE_UNKNOWN
                 }
                 return true
             }
@@ -2067,6 +2470,13 @@ class MainActivity : AppCompatActivity() {
                 event.keyCode == KeyEvent.KEYCODE_BUTTON_A)
         ) {
             dev.veyra.tv.browser.engine.RedirectGuard.recordUserGesture()
+            if (binding.browserContainer.visibility == View.VISIBLE && !isNavToolbarVisible) {
+                controller.markSessionInputGesture()
+            }
+        }
+
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode != KeyEvent.KEYCODE_DPAD_UP) {
+            cancelPendingTopUpCheck()
         }
 
         if (zapperController.isActive && !isEditingText && !isWebErrorOverlayVisible) {
@@ -2092,6 +2502,24 @@ class MainActivity : AppCompatActivity() {
             }
 
             when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (binding.browserContainer.visibility == View.VISIBLE &&
+                        !webChromeClient.isFullscreen &&
+                        !isNavToolbarVisible &&
+                        !pointerController.isPointerModeActive &&
+                        !sideDrawerController.isOpen &&
+                        !isEditingText &&
+                        !isWebErrorOverlayVisible &&
+                        (event.isLongPress || event.repeatCount == 12) &&
+                        (isWebViewAtTop() || inTvApp)
+                    ) {
+                        cancelPendingTopUpCheck()
+                        showNavToolbar()
+                        binding.btnNavHome.requestFocus()
+                        consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
+                        return true
+                    }
+                }
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (binding.browserContainer.visibility == View.VISIBLE && !sideDrawerController.isOpen && isNavToolbarVisible) {
                         hideNavToolbar()
@@ -2114,67 +2542,38 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 KeyEvent.KEYCODE_BACK -> {
-                    if (binding.browserContainer.visibility == View.VISIBLE && isNavToolbarVisible) {
-                        hideNavToolbar()
+                    if (isHistoryPageVisible() || isTabsPageVisible()) {
+                        val restoreTarget = if (isHistoryPageVisible()) historyOpenerView else tabsOpenerView
+                        consumedActionDownKey = KeyEvent.KEYCODE_BACK
+                        showHomePage(restoreFocusTarget = restoreTarget)
+                        return true
+                    }
+                    if (binding.browserContainer.visibility == View.VISIBLE) {
+                        if (inTvApp && !isNavToolbarVisible) {
+                            if (event.repeatCount == 0 && !event.isLongPress) {
+                                deferredTvAppBackDown = true
+                                tvAppBackLongPressFired = false
+                            } else if ((event.repeatCount == 0 || !tvAppBackLongPressFired) &&
+                                (event.isLongPress || event.repeatCount == 12)
+                            ) {
+                                tvAppBackLongPressFired = true
+                                deferredTvAppBackDown = false
+                                consumedActionDownKey = KeyEvent.KEYCODE_BACK
+                                executeBackDecision(isLongPress = true)
+                            }
+                            return true
+                        }
+                        if (event.repeatCount > 0 && tvAppBackLongPressFired) {
+                            return true
+                        }
+                        if (event.repeatCount == 0 || isNavToolbarVisible || (webChromeClient.isFullscreen && !inTvApp)) {
+                            executeBackDecision(isLongPress = false)
+                        }
                         return true
                     }
                     if (webChromeClient.isFullscreen && !inTvApp) {
                         webChromeClient.onHideCustomView()
                         return true
-                    }
-                    if (isHistoryPageVisible() || isTabsPageVisible()) {
-                        showHomePage()
-                        return true
-                    }
-                    if (binding.browserContainer.visibility == View.VISIBLE) {
-                        if (binding.navToolbar.hasFocus()) {
-                            hideNavToolbar()
-                            if (isWebErrorOverlayVisible) {
-                                btnWebErrorRetryView?.requestFocus()
-                            } else {
-                                controller.webView?.requestFocus()
-                            }
-                            return true
-                        }
-                        if (isWebErrorOverlayVisible) {
-                            showHomeScreen()
-                            return true
-                        }
-                        if (inTvApp) {
-                            if (event.isLongPress) {
-                                showNavToolbar()
-                                binding.btnNavHome.requestFocus()
-                                return true
-                            }
-                            if (event.repeatCount == 0) {
-                                val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-                                if (imm?.isAcceptingText == true) {
-                                    controller.webView?.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
-                                    controller.webView?.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
-                                }
-                                controller.handleBackOrExitInWebView {
-                                    if (binding.browserContainer.visibility == View.VISIBLE) {
-                                        showHomeScreen()
-                                    }
-                                }
-                            }
-                            return true
-                        }
-                        if (isNavToolbarVisible) {
-                            hideNavToolbar()
-                            controller.webView?.requestFocus()
-                            return true
-                        }
-                        if (controller.isAuthOrTrapUrl(currentBrowserUrl) && !controller.lastTvEntryUrl.isNullOrBlank()) {
-                            showHomeScreen()
-                            return true
-                        }
-                        if (controller.goBackSkippingAuth()) {
-                            return true
-                        } else {
-                            showHomeScreen()
-                            return true
-                        }
                     }
                 }
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
@@ -2263,9 +2662,22 @@ class MainActivity : AppCompatActivity() {
         if (event.action == KeyEvent.ACTION_UP) {
             if (consumedActionDownKey != KeyEvent.KEYCODE_UNKNOWN && event.keyCode == consumedActionDownKey) {
                 consumedActionDownKey = KeyEvent.KEYCODE_UNKNOWN
+                if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    deferredTvAppBackDown = false
+                    tvAppBackLongPressFired = false
+                }
                 return true
             }
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (deferredTvAppBackDown) {
+                    val wasLongPress = tvAppBackLongPressFired
+                    deferredTvAppBackDown = false
+                    tvAppBackLongPressFired = false
+                    if (!wasLongPress && !event.isCanceled && binding.browserContainer.visibility == View.VISIBLE) {
+                        executeBackDecision(isLongPress = false)
+                    }
+                    return true
+                }
                 if (binding.browserContainer.visibility == View.VISIBLE || webChromeClient.isFullscreen) {
                     return true
                 }
@@ -2281,6 +2693,19 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        val isDpadTopUpCandidate =
+            event.action == KeyEvent.ACTION_DOWN &&
+                event.repeatCount == 0 &&
+                event.keyCode == KeyEvent.KEYCODE_DPAD_UP &&
+                binding.browserContainer.visibility == View.VISIBLE &&
+                !webChromeClient.isFullscreen &&
+                !inTvApp &&
+                !isNavToolbarVisible &&
+                !binding.navToolbar.hasFocus() &&
+                !pointerController.isPointerModeActive &&
+                !isEditingText &&
+                !isWebErrorOverlayVisible
+        val upPressElapsedMs = if (isDpadTopUpCandidate) SystemClock.elapsedRealtime() else 0L
         val handled = super.dispatchKeyEvent(event)
         if (!handled &&
             event.action == KeyEvent.ACTION_DOWN &&
@@ -2290,12 +2715,16 @@ class MainActivity : AppCompatActivity() {
             !inTvApp &&
             !binding.navToolbar.hasFocus()
         ) {
+            cancelPendingTopUpCheck()
             if (!isNavToolbarVisible) {
                 showNavToolbar()
             }
             binding.btnNavHome.requestFocus()
             consumedActionDownKey = KeyEvent.KEYCODE_DPAD_UP
             return true
+        }
+        if (handled && isDpadTopUpCandidate && isWebViewAtTop()) {
+            scheduleTopUpToolbarCheck(upPressElapsedMs)
         }
         return handled
     }
@@ -2342,6 +2771,7 @@ class MainActivity : AppCompatActivity() {
             controller.setRendererActive(true)
             controller.onResume()
         } else if (binding.homeContainer.visibility == View.VISIBLE) {
+            restoreStreamingRowLayerIfUnfocused()
             refreshContinueWatchingShelf()
         }
     }
@@ -2350,8 +2780,18 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         isActivityResumed = false
         cancelPendingErrorRetry()
+        cancelPendingTopUpCheck()
+        deferredTvAppBackDown = false
+        tvAppBackLongPressFired = false
+        cancelPendingStreamingLayerRestore()
         cancelMenuAutoClose()
         handler.removeCallbacks(toolbarAutoHideRunnable)
+        heroSyncRunnable?.let { binding.cardHeroContinue.removeCallbacks(it) }
+        heroSyncRunnable = null
+        val cwContainer = binding.containerContinueWatching
+        for (i in 0 until cwContainer.childCount) {
+            cwContainer.getChildAt(i).animate().cancel()
+        }
         if (::pointerController.isInitialized) {
             pointerController.cancelTopEdgeDwell()
         }
@@ -2364,8 +2804,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        releaseStreamingRowLayer()
         if (!playerLaunchInFlight) {
-            stopLanRemoteServer(clearPersistence = false)
+            stopLanRemoteServer(clearPersistence = false, restoreFocus = false)
         }
         networkMonitor.stop()
         abandonPlaybackAudioFocus()
@@ -2382,6 +2823,7 @@ class MainActivity : AppCompatActivity() {
         super.onTrimMemory(level)
         when {
             level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                releaseStreamingRowLayer()
                 // UI is hidden or app is in background LRU: onPause() has already flushed cookies.
                 // Ensure controller timers/state are paused if browserContainer was hidden.
                 if (binding.browserContainer.visibility != View.VISIBLE) {
@@ -2407,8 +2849,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        stopLanRemoteServer(clearPersistence = false)
+        stopLanRemoteServer(clearPersistence = false, restoreFocus = false)
         cancelPendingErrorRetry()
+        cancelPendingTopUpCheck()
+        deferredTvAppBackDown = false
+        tvAppBackLongPressFired = false
+        cancelPendingStreamingLayerRestore()
         cancelMenuAutoClose()
         handler.removeCallbacks(toolbarAutoHideRunnable)
         if (::pointerController.isInitialized) {
@@ -2766,7 +3212,9 @@ class MainActivity : AppCompatActivity() {
     // --- On-Demand Embedded LAN Phone Web Remote ---
 
     private fun openPhoneRemoteDialog() {
-        activeRemoteDialog?.dismiss()
+        handler.removeCallbacks(toolbarAutoHideRunnable)
+        val preservedFocus = activeRemoteDialog?.takeIf { it.isShowing }?.previousFocus
+        activeRemoteDialog?.dismiss(restoreFocus = false)
         activeRemoteDialog = null
 
         val existing = lanRemoteServer
@@ -2779,21 +3227,7 @@ class MainActivity : AppCompatActivity() {
                     existing.serverInfo
                 }
                 updateRemoteIndicator(true)
-                activeRemoteDialog = RemoteDialog.show(
-                    context = this,
-                    info = info,
-                    errorMessage = null,
-                    onStopRequested = { stopLanRemoteServer(clearPersistence = true) },
-                    onNewQrRequested = { rotatePhoneRemoteToken() },
-                    onRetryRequested = {
-                        stopLanRemoteServer(clearPersistence = false)
-                        startLanRemoteServer(
-                            showDialog = true,
-                            rotateToken = false,
-                            preferredPortOverride = LanRemoteServer.DEFAULT_PORT
-                        )
-                    }
-                )
+                showRemoteOverlay(info = info, errorMessage = null, initialPreviousFocus = preservedFocus)
                 return
             } else {
                 // Instance exists but socket died; cleanly rebind
@@ -2801,12 +3235,68 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        startLanRemoteServer(showDialog = true, rotateToken = false)
+        startLanRemoteServer(showDialog = true, rotateToken = false, initialPreviousFocus = preservedFocus)
     }
 
-    private fun rotatePhoneRemoteToken() {
-        stopLanRemoteServer(clearPersistence = true)
-        startLanRemoteServer(showDialog = true, rotateToken = true)
+    private fun showRemoteOverlay(
+        info: LanRemoteServer.ServerInfo?,
+        errorMessage: String?,
+        initialPreviousFocus: View? = null,
+        onRetryOverride: (() -> Unit)? = null
+    ) {
+        cancelPendingTopUpCheck()
+        handler.removeCallbacks(toolbarAutoHideRunnable)
+        val preservedFocus = initialPreviousFocus
+            ?: activeRemoteDialog?.takeIf { it.isShowing }?.previousFocus
+            ?: binding.rootContainer.findFocus()
+        activeRemoteDialog?.dismiss(restoreFocus = false)
+        activeRemoteDialog = null
+
+        val overlay = RemoteDialog.show(
+            container = binding.rootContainer,
+            info = info,
+            errorMessage = errorMessage,
+            previousFocusOverride = preservedFocus,
+            onStopRequested = { stopLanRemoteServer(clearPersistence = true) },
+            onNewQrRequested = if (info != null && errorMessage == null) {
+                { rotatePhoneRemoteToken(preservedFocus = preservedFocus) }
+            } else null,
+            onRetryRequested = onRetryOverride ?: if (info == null) {
+                { startLanRemoteServer(showDialog = true, rotateToken = false, initialPreviousFocus = preservedFocus) }
+            } else {
+                {
+                    stopLanRemoteServer(clearPersistence = false, restoreFocus = false)
+                    startLanRemoteServer(
+                        showDialog = true,
+                        rotateToken = false,
+                        preferredPortOverride = LanRemoteServer.DEFAULT_PORT,
+                        initialPreviousFocus = preservedFocus
+                    )
+                }
+            }
+        )
+        overlay.setOnDismissListener { restoreFocus ->
+            if (activeRemoteDialog === overlay) {
+                activeRemoteDialog = null
+            }
+            if (restoreFocus &&
+                lanRemoteServer?.isActuallyRunning() == true &&
+                binding.browserContainer.visibility == View.VISIBLE
+            ) {
+                hideNavToolbar()
+            } else if (activeRemoteDialog == null &&
+                isNavToolbarVisible &&
+                binding.browserContainer.visibility == View.VISIBLE
+            ) {
+                scheduleToolbarAutoHide()
+            }
+        }
+        activeRemoteDialog = overlay
+    }
+
+    private fun rotatePhoneRemoteToken(preservedFocus: View? = null) {
+        stopLanRemoteServer(clearPersistence = true, restoreFocus = false)
+        startLanRemoteServer(showDialog = true, rotateToken = true, initialPreviousFocus = preservedFocus)
     }
 
     private fun createLanRemoteServer(): LanRemoteServer {
@@ -2965,8 +3455,12 @@ class MainActivity : AppCompatActivity() {
     private fun startLanRemoteServer(
         showDialog: Boolean,
         rotateToken: Boolean,
-        preferredPortOverride: Int? = null
+        preferredPortOverride: Int? = null,
+        initialPreviousFocus: View? = null
     ) {
+        val capturedFocus = initialPreviousFocus
+            ?: activeRemoteDialog?.takeIf { it.isShowing }?.previousFocus
+            ?: currentFocus
         val existing = lanRemoteServer
         val server = existing ?: createLanRemoteServer().also { lanRemoteServer = it }
         val preferredPort = preferredPortOverride ?: BrowserPreferences.getRemoteLastPort(this)
@@ -2977,6 +3471,10 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) {
                     releaseRemoteWifiLock()
+                    server.stop()
+                    return@runOnUiThread
+                }
+                if (lanRemoteServer !== server) {
                     server.stop()
                     return@runOnUiThread
                 }
@@ -2992,43 +3490,16 @@ class MainActivity : AppCompatActivity() {
                     }).register(info.port)
                     updateRemoteIndicator(true)
                     if (showDialog) {
-                        activeRemoteDialog = RemoteDialog.show(
-                            context = this,
-                            info = info,
-                            errorMessage = null,
-                            onStopRequested = { stopLanRemoteServer(clearPersistence = true) },
-                            onNewQrRequested = { rotatePhoneRemoteToken() },
-                            onRetryRequested = {
-                                stopLanRemoteServer(clearPersistence = false)
-                                startLanRemoteServer(
-                                    showDialog = true,
-                                    rotateToken = false,
-                                    preferredPortOverride = LanRemoteServer.DEFAULT_PORT
-                                )
-                            }
-                        ).also { dialog ->
-                            dialog.setOnDismissListener {
-                                if (activeRemoteDialog === dialog) {
-                                    activeRemoteDialog = null
-                                }
-                                if (lanRemoteServer?.isActuallyRunning() == true &&
-                                    binding.browserContainer.visibility == View.VISIBLE
-                                ) {
-                                    hideNavToolbar()
-                                }
-                            }
-                        }
+                        showRemoteOverlay(info = info, errorMessage = null, initialPreviousFocus = capturedFocus)
                     }
                 }.onFailure { err ->
                     releaseRemoteWifiLock()
                     updateRemoteIndicator(false)
                     if (showDialog) {
-                        activeRemoteDialog = RemoteDialog.show(
-                            context = this,
+                        showRemoteOverlay(
                             info = null,
                             errorMessage = err.message ?: "No Wi-Fi/Ethernet LAN connection detected.",
-                            onStopRequested = {},
-                            onRetryRequested = { startLanRemoteServer(showDialog = true, rotateToken = false) }
+                            initialPreviousFocus = capturedFocus
                         )
                     }
                 }
@@ -3072,13 +3543,14 @@ class MainActivity : AppCompatActivity() {
         val dlg = activeRemoteDialog ?: return
         activeRemoteDialog = null
         if (dlg.isShowing) {
-            dlg.dismiss()
+            dlg.dismiss(restoreFocus = true)
         }
     }
 
-    private fun stopLanRemoteServer(clearPersistence: Boolean = true) {
-        activeRemoteDialog?.dismiss()
+    private fun stopLanRemoteServer(clearPersistence: Boolean = true, restoreFocus: Boolean = true) {
+        val dlg = activeRemoteDialog
         activeRemoteDialog = null
+        dlg?.dismiss(restoreFocus = restoreFocus)
         remoteNsdAdvertiser?.unregister()
         lanRemoteServer?.stop()
         lanRemoteServer = null
@@ -3092,10 +3564,10 @@ class MainActivity : AppCompatActivity() {
     private fun updateRemoteIndicator(active: Boolean) {
         val actuallyRunning = active && lanRemoteServer?.isActuallyRunning() == true
         if (::binding.isInitialized) {
-            binding.dotRemoteActive.visibility = if (actuallyRunning) View.VISIBLE else View.GONE
-            val tint = ColorStateList.valueOf(
-                ContextCompat.getColor(this, if (actuallyRunning) R.color.semantic_live else R.color.icon_default)
-            )
+            val dotVisibility = if (actuallyRunning) View.VISIBLE else View.GONE
+            binding.dotRemoteActive.visibility = dotVisibility
+            binding.dotTopRemoteActive.visibility = dotVisibility
+            val tint = ContextCompat.getColorStateList(this, R.color.color_icon_button_tint)
             binding.btnNavPhoneRemote.imageTintList = tint
             binding.btnTopPhoneRemote.imageTintList = tint
         }
@@ -3630,12 +4102,10 @@ class MainActivity : AppCompatActivity() {
         when (action) {
             "back" -> {
                 if (dismissBrowserMenu()) return
-                if (webChromeClient.isFullscreen) {
+                if (binding.browserContainer.visibility == View.VISIBLE) {
+                    executeBackDecision(isLongPress = false)
+                } else if (webChromeClient.isFullscreen) {
                     webChromeClient.onHideCustomView()
-                } else if (binding.browserContainer.visibility == View.VISIBLE && isNavToolbarVisible) {
-                    hideToolbar()
-                } else if (binding.browserContainer.visibility == View.VISIBLE && controller.canGoBack()) {
-                    controller.goBack()
                 } else {
                     showHomeScreen()
                 }
@@ -3906,10 +4376,9 @@ class MainActivity : AppCompatActivity() {
         am?.getMemoryInfo(mi)
         // Always park WebView on native player handoff so open CDN sockets, MSE buffers, and Web Workers
         // terminate cleanly (prevents HTTP 429 concurrent-request limits and frees ~122 MB+ on 2 GB TVs).
-        val redactedPage = dev.veyra.tv.browser.media.MediaPlayerHelper.redactUrlForLog(pageUrl)
         val wv = controller.webView
         if (!pageUrl.isNullOrBlank()) {
-            android.util.Log.i("VeyraPlayer", "PARK_RELEASE availMb=${mi.availMem / (1024 * 1024)} url=$redactedPage")
+            android.util.Log.i("VeyraPlayer", "PARK_RELEASE availMb=${mi.availMem / (1024 * 1024)} host=${UrlHandler.extractHostForLog(pageUrl)}")
             parkedPlayerPageUrl = pageUrl
             if (wv != null) {
                 try {
@@ -4228,7 +4697,7 @@ class MainActivity : AppCompatActivity() {
         val isBookmarked = BrowserPreferences.isBookmarked(this, current)
         if (isBookmarked) {
             binding.btnNavBookmark.setImageResource(R.drawable.ic_nav_bookmark_filled)
-            binding.btnNavBookmark.setColorFilter(getColor(R.color.star_gold))
+            binding.btnNavBookmark.setColorFilter(getColor(R.color.accent_primary))
         } else {
             binding.btnNavBookmark.setImageResource(R.drawable.ic_nav_bookmark)
             binding.btnNavBookmark.setColorFilter(getColor(R.color.icon_default))
@@ -4260,25 +4729,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshBookmarksShelf() {
         val bookmarks = BrowserPreferences.getBookmarks(this)
-        val streamingTiles = listOf(
-            binding.tileYoutube,
-            binding.tilePrime,
-            binding.tileHotstar,
-            binding.tileNetflix,
-            binding.tileSonyLiv,
-            binding.tileZee5,
-            binding.tileJioCinema,
-            binding.tileAppleTv
-        )
-
-        updateDpadFocusGraph()
 
         if (bookmarks.isEmpty()) {
             binding.tvHomeBookmarksCount.text = getString(R.string.home_bookmarks)
             binding.sectionBookmarksHeader.visibility = View.GONE
             binding.scrollShelfBookmarks.visibility = View.GONE
             binding.containerBookmarks.removeAllViews()
-            streamingTiles.forEach { it.nextFocusDownId = View.NO_ID }
+            updateDpadFocusGraph()
             return
         }
 
@@ -4310,13 +4767,7 @@ class MainActivity : AppCompatActivity() {
             binding.containerBookmarks.addView(itemView)
         }
 
-        // Configure deterministic bidirectional focus chaining for bookmarks
         for ((index, itemView) in bookmarkViews.withIndex()) {
-            itemView.nextFocusLeftId = if (index > 0) bookmarkViews[index - 1].id else View.NO_ID
-            itemView.nextFocusRightId = if (index < bookmarkViews.size - 1) bookmarkViews[index + 1].id else View.NO_ID
-            itemView.nextFocusDownId = View.NO_ID
-            itemView.nextFocusUpId = if (index < streamingTiles.size) streamingTiles[index].id else streamingTiles.last().id
-
             TvMotionHelper.attachTvFocusAnimation(
                 itemView,
                 scaleFactor = 1.05f,
@@ -4328,10 +4779,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Connect Streaming shelf tiles DOWN to bookmarks row
-        streamingTiles.forEachIndexed { i, tile ->
-            tile.nextFocusDownId = if (i < bookmarkViews.size) bookmarkViews[i].id else bookmarkViews.last().id
-        }
+        updateDpadFocusGraph()
     }
 
     private fun toggleShield() {
@@ -4354,6 +4802,16 @@ class MainActivity : AppCompatActivity() {
         if (savedMode != null) {
             pointerOverrideHost = null
             applyInputMode(savedMode, persistForCurrentSite = false, showToast = false)
+            if (savedMode == BrowserPreferences.SiteInputMode.DPAD &&
+                !isTvAppUrl(url) &&
+                binding.browserContainer.visibility == View.VISIBLE
+            ) {
+                val host = UrlHandler.extractHost(url).lowercase()
+                if (host.isNotBlank() && host != lastDpadModeHintHost) {
+                    lastDpadModeHintHost = host
+                    showHudToast("D-Pad Mode • Hold OK for cursor")
+                }
+            }
             return
         }
         val host = UrlHandler.extractHost(url).lowercase()
@@ -4501,7 +4959,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateShieldStatusUI(enabled: Boolean) {
-        binding.chipHeroShield.text = if (enabled) "Ad blocking on" else "Ad blocking off"
+        updateHeaderShieldIcon(enabled)
     }
 
     private fun showDeleteBookmarkDialog(bm: Bookmark) {
@@ -4565,6 +5023,8 @@ class MainActivity : AppCompatActivity() {
 
     private var activeNavTabIndex: Int = 0
     private var lastFocusedHomeView: View? = null
+    private var tabsOpenerView: View? = null
+    private var historyOpenerView: View? = null
 
     private fun animateTabTransition(outgoing: View?, incoming: View, targetIndex: Int) {
         val slidePx = 24f * resources.displayMetrics.density
@@ -4576,13 +5036,11 @@ class MainActivity : AppCompatActivity() {
         if (outgoing != null && outgoing !== incoming && outgoing.visibility == View.VISIBLE) {
             outgoing.animate().cancel()
             outgoing.animate()
-                .alpha(0f)
                 .translationX(outOffset)
                 .setDuration(150L)
                 .setInterpolator(interp)
                 .withEndAction {
                     outgoing.visibility = View.GONE
-                    outgoing.alpha = 1f
                     outgoing.translationX = 0f
                 }
                 .start()
@@ -4591,11 +5049,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         incoming.animate().cancel()
-        incoming.alpha = 0f
         incoming.translationX = inOffset
         incoming.visibility = View.VISIBLE
         incoming.animate()
-            .alpha(1f)
             .translationX(0f)
             .setDuration(150L)
             .setInterpolator(interp)
@@ -4731,8 +5187,10 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    fun showHomePage() {
+    fun showHomePage(restoreFocusTarget: View? = null) {
         selectNavPill(binding.btnNavPillHome)
+        binding.imgHeroWatermark.visibility = View.VISIBLE
+        restoreStreamingRowLayerIfUnfocused()
         val outgoing = when {
             isHistoryPageVisible() -> historyPageView
             isTabsPageVisible() -> tabsPageView
@@ -4742,12 +5200,16 @@ class MainActivity : AppCompatActivity() {
         binding.homeContainer.scrollTo(0, 0)
         updateDpadFocusGraph()
         if (!pointerController.isPointerModeActive) {
-            defaultHomeFocusTarget().requestFocus()
+            val target = restoreFocusTarget?.takeIf { it.isShown && it.isFocusable }
+                ?: defaultHomeFocusTarget()
+            target.requestFocus()
         }
     }
 
-    fun showHistoryPage() {
+    fun showHistoryPage(opener: View? = binding.btnNavPillHistory) {
+        historyOpenerView = opener ?: binding.btnNavPillHistory
         selectNavPill(binding.btnNavPillHistory)
+        binding.imgHeroWatermark.visibility = View.GONE
         val page = ensureHistoryPageInflated()
         val outgoing = when {
             binding.layoutHomeMainContent.visibility == View.VISIBLE -> binding.layoutHomeMainContent
@@ -4762,8 +5224,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun showTabsPage() {
+    fun showTabsPage(opener: View? = binding.btnNavPillTabs) {
+        tabsOpenerView = opener ?: binding.btnNavPillTabs
         selectNavPill(binding.btnNavPillTabs)
+        binding.imgHeroWatermark.visibility = View.GONE
         val page = ensureTabsPageInflated()
         val outgoing = when {
             binding.layoutHomeMainContent.visibility == View.VISIBLE -> binding.layoutHomeMainContent
@@ -4838,8 +5302,12 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) {}
     }
 
+    private val continueWatchingRateLimiter =
+        dev.veyra.tv.browser.storage.ContinueWatchingValidator.RateLimiter()
+
     @Keep
     private inner class ContinueWatchingBridge {
+        @Keep
         @JavascriptInterface
         fun reportPlayback(
             rawTitle: String?,
@@ -4851,27 +5319,42 @@ class MainActivity : AppCompatActivity() {
             relW: Double,
             relH: Double
         ) {
-            val cur = currentTimeSec.toLong().coerceAtLeast(0L)
-            val dur = durationSec.toLong().coerceAtLeast(0L)
-            if (cur < 5L) return
+            val validated = dev.veyra.tv.browser.storage.ContinueWatchingValidator.validatePlaybackArgs(
+                rawTitle = rawTitle,
+                currentTimeSec = currentTimeSec,
+                durationSec = durationSec,
+                posterUrl = posterUrl,
+                relX = relX,
+                relY = relY,
+                relW = relW,
+                relH = relH
+            ) ?: return
+            if (!continueWatchingRateLimiter.allowGlobal()) return
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val rawUrl = controller.webView?.url
-                val url = if (controller.isAuthOrTrapUrl(rawUrl) && !controller.lastTvEntryUrl.isNullOrBlank()) {
+                val candidateUrl = if (controller.isAuthOrTrapUrl(rawUrl) && !controller.lastTvEntryUrl.isNullOrBlank()) {
                     controller.lastTvEntryUrl
                 } else {
                     rawUrl
                 }
-                if (url.isNullOrBlank() || url == "about:blank") return@runOnUiThread
+                val url = dev.veyra.tv.browser.storage.ContinueWatchingValidator.sanitizeHttpUrl(candidateUrl)
+                    ?: return@runOnUiThread
+                if (!continueWatchingRateLimiter.allowUrl(url)) return@runOnUiThread
                 val host = UrlHandler.extractDomain(url)
                 val genericPlayerTitles = setOf("streamvin", "vidsrc", "filemoon", "embed", "player", "video")
-                val candidateTitle = rawTitle?.trim()?.takeIf {
-                    it.isNotBlank() && it.lowercase() !in genericPlayerTitles
-                } ?: controller.webView?.title
-                val title = cleanContinueWatchingTitle(candidateTitle, url)
-                android.util.Log.i("VeyraCW", "reportPlayback url=$url cur=$cur dur=$dur title=$title")
+                val candidateTitle = validated.sanitizedTitle?.takeIf {
+                    it.lowercase() !in genericPlayerTitles
+                } ?: dev.veyra.tv.browser.storage.ContinueWatchingValidator.sanitizeTitleInput(controller.webView?.title)
+                val title = UrlHandler.sanitizeTitle(
+                    candidateTitle,
+                    fallback = UrlHandler.extractDomain(url).ifEmpty { url }
+                ).take(dev.veyra.tv.browser.storage.ContinueWatchingValidator.MAX_TITLE_LENGTH)
+                val cur = validated.progressSeconds
+                val dur = validated.durationSeconds
+                android.util.Log.i("VeyraCW", "reportPlayback host=${UrlHandler.extractHostForLog(url)} cur=$cur dur=$dur title=$title")
                 val resolvedThumbUrl = ContinueWatchingThumbCache.extractYouTubeThumbnailUrl(url)
-                    ?: posterUrl?.trim()?.takeIf { it.startsWith("http") }
+                    ?: validated.posterUrl
 
                 BrowserPreferences.saveContinueWatchingItem(
                     context = this@MainActivity,
@@ -4884,55 +5367,12 @@ class MainActivity : AppCompatActivity() {
                 )
                 if (resolvedThumbUrl != null) {
                     ContinueWatchingThumbCache.prefetchRemoteThumbnail(this@MainActivity, url, resolvedThumbUrl)
-                } else if (binding.browserContainer.visibility == View.VISIBLE) {
-                    val isFs = binding.fullscreenContainer.visibility == View.VISIBLE
-                    if (isFs || (relW > 0.25 && relH > 0.25)) {
-                        val targetView = if (isFs) {
-                            binding.fullscreenContainer
-                        } else {
-                            controller.webView ?: binding.browserContainer
-                        }
-                        ContinueWatchingThumbCache.capturePixelCopyFallback(
-                            activity = this@MainActivity,
-                            targetView = targetView,
-                            pageUrl = url,
-                            relX = if (isFs) 0f else relX.toFloat(),
-                            relY = if (isFs) 0f else relY.toFloat(),
-                            relW = if (isFs) 1f else relW.toFloat(),
-                            relH = if (isFs) 1f else relH.toFloat()
-                        )
-                    }
                 }
                 if (binding.homeContainer.visibility == View.VISIBLE) {
                     refreshContinueWatchingShelf()
                 }
             }
         }
-    }
-
-    private fun cleanContinueWatchingTitle(rawTitle: String?, url: String): String {
-        var title = (rawTitle ?: "").trim()
-        if (title.isBlank()) {
-            return UrlHandler.extractDomain(url).ifEmpty { url }
-        }
-        val bracketedTags = Regex("\\s*[\\[\\(](?:1080p|720p|480p|4K|UHD|HD|CAM|HDRip|WEB-DL|BluRay)[^\\]\\)]*[\\]\\)]", RegexOption.IGNORE_CASE)
-        title = title.replace(bracketedTags, "")
-        val seoSuffixes = listOf(
-            " - Watch Online", " | Watch Online", " - Full Movie", " | Full Movie",
-            " - Free Streaming", " | Free Streaming", " - Watch Free", " | Watch Free",
-            " - YouTube", " | YouTube", " - JioHotstar", " | JioHotstar",
-            " - Hotstar", " | Hotstar", " - Netflix", " | Netflix",
-            " - Prime Video", " | Prime Video", " - SonyLIV", " | SonyLIV",
-            " - ZEE5", " | ZEE5", " - MX Player", " | MX Player"
-        )
-        for (suffix in seoSuffixes) {
-            val idx = title.indexOf(suffix, ignoreCase = true)
-            if (idx > 0) {
-                title = title.substring(0, idx)
-            }
-        }
-        title = title.trim(' ', '-', '|', '•', ':', '—', '–')
-        return title.ifBlank { UrlHandler.extractDomain(url).ifEmpty { url } }
     }
 
     private var lastRenderedContinueWatchingHash: Int? = null
@@ -4947,25 +5387,31 @@ class MainActivity : AppCompatActivity() {
             return
         }
         lastRenderedContinueWatchingHash = dataHash
+        lastFocusedCwCard = null
         val container = binding.containerContinueWatching
         container.removeAllViews()
 
         binding.cardHeroContinue.visibility = View.VISIBLE
 
         if (items.isEmpty()) {
+            lastFocusedCwPosition = -1
             binding.layoutContinueWatchingSection.visibility = View.GONE
             updateDpadFocusGraph()
             return
+        }
+
+        if (lastFocusedCwPosition >= items.size) {
+            lastFocusedCwPosition = items.lastIndex
         }
 
         binding.layoutContinueWatchingSection.visibility = View.VISIBLE
         val density = resources.displayMetrics.density
         val cardMarginEndPx = (12 * density).toInt()
         val cardWidthPx = (200 * density).toInt()
-        val cardHeightPx = (112 * density).toInt()
+        val cardHeightPx = (106 * density).toInt()
 
         items.forEachIndexed { index, item ->
-            val card = createContinueWatchingCard(item, cardWidthPx, cardHeightPx, cardMarginEndPx, index == items.lastIndex)
+            val card = createContinueWatchingCard(item, index, cardWidthPx, cardHeightPx, cardMarginEndPx, index == items.lastIndex)
             container.addView(card)
         }
 
@@ -4974,15 +5420,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun createContinueWatchingCard(
         item: BrowserPreferences.ContinueWatchingItem,
+        index: Int,
         widthPx: Int,
         heightPx: Int,
         marginEndPx: Int,
         isLast: Boolean
     ): FrameLayout {
         val density = resources.displayMetrics.density
+        val footerHeightPx = (48 * density).toInt()
         val card = FrameLayout(this).apply {
             id = View.generateViewId()
-            layoutParams = LinearLayout.LayoutParams(widthPx, heightPx).apply {
+            layoutParams = LinearLayout.LayoutParams(widthPx, heightPx + footerHeightPx).apply {
                 marginEnd = if (isLast) 0 else marginEndPx
             }
             isFocusable = true
@@ -4990,9 +5438,24 @@ class MainActivity : AppCompatActivity() {
             isClickable = true
             nextFocusUpId = R.id.btnHeroResume
             nextFocusDownId = R.id.tileYoutube
-            background = buildDomainGradientDrawable(item.domain, density)
+            background = buildContinueWatchingCardBackground(density)
             foreground = buildContinueWatchingFocusBorder(density)
             clipToOutline = true
+        }
+
+        val cardColumn = LinearLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val thumbContainer = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                heightPx
+            )
         }
 
         val thumbView = ImageView(this).apply {
@@ -5003,52 +5466,46 @@ class MainActivity : AppCompatActivity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = View.GONE
         }
-        val scrimView = View(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.TRANSPARENT, Color.parseColor("#660A0B0F"), Color.parseColor("#E60A0B0F"))
-            )
-        }
-        card.addView(thumbView)
-        card.addView(scrimView)
+        thumbContainer.addView(thumbView)
 
         val cachedThumb = ContinueWatchingThumbCache.loadThumbnail(this@MainActivity, item) { loadedBmp ->
             if (!isFinishing && !isDestroyed && !loadedBmp.isRecycled) {
                 thumbView.setImageBitmap(loadedBmp)
                 thumbView.visibility = View.VISIBLE
+                thumbContainer.background = null
             }
         }
         if (cachedThumb != null && !cachedThumb.isRecycled) {
             thumbView.setImageBitmap(cachedThumb)
             thumbView.visibility = View.VISIBLE
+            thumbContainer.background = null
+        } else {
+            thumbContainer.background = buildDomainGradientDrawable(item.domain)
         }
 
-        val content = LinearLayout(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-            orientation = LinearLayout.VERTICAL
-            val padH = (8 * density).toInt()
-            val padV = (7 * density).toInt()
-            setPadding(padH, padV, padH, padV)
-        }
-
-        // Top row: favicon + domain
+        // Top row: favicon + domain inside a crisp #D90B0B0B micro-bar
         val topRow = LinearLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START
+            ).apply {
+                val m = (8 * density).toInt()
+                setMargins(m, m, m, 0)
+            }
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            val chipPadH = (6 * density).toInt()
+            val chipPadV = (3 * density).toInt()
+            setPadding(chipPadH, chipPadV, chipPadH, chipPadV)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#D90B0B0B"))
+                cornerRadius = 3f * density
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#2A2A2A"))
+            }
         }
 
-        val faviconSize = (12 * density).toInt()
+        val faviconSize = (16 * density).toInt()
         val faviconSlot = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(faviconSize, faviconSize).apply {
                 marginEnd = (4 * density).toInt()
@@ -5061,12 +5518,14 @@ class MainActivity : AppCompatActivity() {
             )
             gravity = Gravity.CENTER
             text = (item.domain.firstOrNull()?.uppercaseChar() ?: 'W').toString()
-            textSize = 7.5f
+            textSize = 12f
+            includeFontPadding = false
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#44FFFFFF"))
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 3f * density
+                setColor(ContextCompat.getColor(this@MainActivity, R.color.border_strong))
             }
         }
         val faviconView = ImageView(this).apply {
@@ -5080,7 +5539,7 @@ class MainActivity : AppCompatActivity() {
         faviconSlot.addView(monogram)
         faviconSlot.addView(faviconView)
 
-        val cached = FaviconCache.get(this@MainActivity, item.domain) { loadedBmp ->
+        val cached = FaviconCache.get(this@MainActivity, item.domain, faviconSize) { loadedBmp ->
             if (!isFinishing && !isDestroyed && !loadedBmp.isRecycled) {
                 faviconView.setImageBitmap(loadedBmp)
                 faviconView.visibility = View.VISIBLE
@@ -5094,23 +5553,57 @@ class MainActivity : AppCompatActivity() {
         }
 
         val domainView = TextView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            maxWidth = (152 * density).toInt()
             text = item.domain.ifBlank { "web" }
-            textSize = 9.5f
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+            textSize = 12f
+            includeFontPadding = false
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END
         }
 
         topRow.addView(faviconSlot)
         topRow.addView(domainView)
+        thumbContainer.addView(topRow)
 
-        val spacer = View(this).apply {
+        // 2dp progress bar pinned flush along the seam between thumbnail and footer band
+        if (item.durationSeconds > 0L) {
+            val pct = (item.progressSeconds.toFloat() / item.durationSeconds.toFloat()).coerceIn(0.03f, 1f)
+            val barTrack = FrameLayout(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    (2 * density).toInt().coerceAtLeast(2),
+                    Gravity.BOTTOM
+                )
+                setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.border_subtle))
+            }
+            val barFill = View(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    (widthPx * pct).toInt().coerceAtLeast((6 * density).toInt()),
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+                setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.accent_primary))
+            }
+            barTrack.addView(barFill)
+            thumbContainer.addView(barTrack)
+        }
+
+        val restingTitleColor = Color.parseColor("#A8A8A8")
+        val focusedTitleColor = Color.parseColor("#EAEAEA")
+        val footerBand = LinearLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
+                footerHeightPx
             )
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            val padH = (10 * density).toInt()
+            val padV = (4 * density).toInt()
+            setPadding(padH, padV, padH, padV)
         }
 
         val titleView = TextView(this).apply {
@@ -5118,49 +5611,39 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-            text = item.cleanedTitle
-            textSize = 11f
+            text = UrlHandler.sanitizeTitle(
+                item.cleanedTitle,
+                fallback = item.domain.ifBlank { item.url }
+            )
+            textSize = 14f
+            includeFontPadding = false
             setTypeface(Typeface.DEFAULT_BOLD)
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+            setTextColor(restingTitleColor)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
 
-        content.addView(topRow)
-        content.addView(spacer)
-        content.addView(titleView)
-        card.addView(content)
-
-        // 4dp bottom progress bar when durationSeconds > 0
-        if (item.durationSeconds > 0L) {
-            val pct = (item.progressSeconds.toFloat() / item.durationSeconds.toFloat()).coerceIn(0.03f, 1f)
-            val barTrack = FrameLayout(this).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    (4 * density).toInt(),
-                    Gravity.BOTTOM
-                )
-                setBackgroundColor(Color.parseColor("#44FFFFFF"))
-            }
-            val barFill = View(this).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    (widthPx * pct).toInt().coerceAtLeast((6 * density).toInt()),
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-                setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.accent_iris))
-            }
-            barTrack.addView(barFill)
-            card.addView(barTrack)
-        }
+        footerBand.addView(titleView)
+        cardColumn.addView(thumbContainer)
+        cardColumn.addView(footerBand)
+        card.addView(cardColumn)
 
         TvMotionHelper.attachTvFocusAnimation(
             view = card,
-            scaleFactor = 1.05f,
+            scaleFactor = 1.02f,
             elevationDp = 0f,
             parentHorizontalScroll = binding.scrollShelfContinueWatching,
             parentVerticalScroll = binding.homeContainer,
-            onFocusChanged = { _, hasFocus ->
+            onFocusChanged = { focusedView, hasFocus ->
                 dev.veyra.tv.browser.engine.SpeculativeLoadManager.onTileFocusChanged(item.url, hasFocus)
+                titleView.setTextColor(if (hasFocus) focusedTitleColor else restingTitleColor)
+                if (hasFocus) {
+                    lastFocusedCwPosition = index
+                    updateContinueWatchingFocusTransition(binding.containerContinueWatching, focusedView)
+                    scheduleHeroSyncToItem(item)
+                } else {
+                    scheduleHeroRevertToRecent()
+                }
             }
         )
 
@@ -5198,43 +5681,86 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateContinueWatchingFocusTransition(container: LinearLayout, incoming: View) {
+        val outgoing = lastFocusedCwCard
+        if (outgoing == null) {
+            for (i in 0 until container.childCount) {
+                val child = container.getChildAt(i)
+                child.alpha = if (child === incoming) 1.0f else 0.78f
+            }
+        } else if (outgoing !== incoming) {
+            outgoing.alpha = 0.78f
+            incoming.alpha = 1.0f
+        } else {
+            incoming.alpha = 1.0f
+        }
+        lastFocusedCwCard = incoming
+    }
+
+    private fun resetContinueWatchingRowAlpha(container: LinearLayout) {
+        if (lastFocusedCwCard == null) return
+        lastFocusedCwCard = null
+        for (i in 0 until container.childCount) {
+            container.getChildAt(i).alpha = 1.0f
+        }
+    }
+
+    private fun buildContinueWatchingCardBackground(density: Float): GradientDrawable {
+        return GradientDrawable().apply {
+            cornerRadius = 4f * density
+            setColor(Color.parseColor("#141414"))
+        }
+    }
+
     private fun buildContinueWatchingFocusBorder(density: Float): StateListDrawable {
+        val strokeFocusPx = (2 * density).toInt().coerceAtLeast(2)
+        val strokeSubtlePx = (1 * density).toInt().coerceAtLeast(1)
+
         val focused = GradientDrawable().apply {
-            cornerRadius = 10f * density
+            cornerRadius = 4f * density
             setColor(Color.TRANSPARENT)
-            setStroke((2 * density).toInt().coerceAtLeast(2), ContextCompat.getColor(this@MainActivity, R.color.focus_ring))
+            setStroke(strokeFocusPx, ContextCompat.getColor(this@MainActivity, R.color.focus_ring))
         }
         val normal = GradientDrawable().apply {
-            cornerRadius = 10f * density
+            cornerRadius = 4f * density
             setColor(Color.TRANSPARENT)
-            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#2EFFFFFF"))
+            setStroke(strokeSubtlePx, ContextCompat.getColor(this@MainActivity, R.color.border_subtle))
         }
+
         return StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), focused)
             addState(intArrayOf(), normal)
         }
     }
 
-    private fun buildDomainGradientDrawable(domain: String, density: Float): GradientDrawable {
+    private fun buildDomainGradientDrawable(domain: String): GradientDrawable {
         val palettes = arrayOf(
-            intArrayOf(Color.parseColor("#4C1D24"), Color.parseColor("#111827")), // Crimson / Slate (YouTube)
-            intArrayOf(Color.parseColor("#1E2952"), Color.parseColor("#0F172A")), // Indigo / Navy (Hotstar)
-            intArrayOf(Color.parseColor("#13382C"), Color.parseColor("#0F172A")), // Emerald / Charcoal
-            intArrayOf(Color.parseColor("#422D15"), Color.parseColor("#111827")), // Amber / Slate
-            intArrayOf(Color.parseColor("#2E1D47"), Color.parseColor("#111827"))  // Violet / Slate
+            intArrayOf(Color.parseColor("#161616"), Color.parseColor("#0D0D0D")),
+            intArrayOf(Color.parseColor("#1C1C1C"), Color.parseColor("#0D0D0D")),
+            intArrayOf(Color.parseColor("#222222"), Color.parseColor("#0D0D0D")),
+            intArrayOf(Color.parseColor("#1F1F1F"), Color.parseColor("#111111")),
+            intArrayOf(Color.parseColor("#191919"), Color.parseColor("#0B0B0B"))
         )
         val idx = when {
             domain.contains("youtube") -> 0
             domain.contains("hotstar") -> 1
             else -> kotlin.math.abs(domain.hashCode()) % palettes.size
         }
-        return GradientDrawable(GradientDrawable.Orientation.TL_BR, palettes[idx]).apply {
-            cornerRadius = 10f * density
-            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#2EFFFFFF"))
-        }
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, palettes[idx])
     }
 
     companion object {
+        internal fun shouldAutoHideToolbar(
+            drawerOpen: Boolean,
+            searchOpen: Boolean,
+            remoteOpen: Boolean,
+            toolbarHasFocus: Boolean
+        ): Boolean = !drawerOpen && !searchOpen && !remoteOpen && !toolbarHasFocus
+
         private const val MENU_AUTO_CLOSE_MS = 8_000L
+        private const val HERO_SYNC_DELAY_MS = 180L
+        private const val SHIELD_INACTIVE_ALPHA = 0.55f
+        private const val TOP_UP_NAV_TRACKER_JS =
+            "(function(){if(window.__veyraTopUpInstalled)return;window.__veyraTopUpInstalled=true;window.__veyraLastNavChange=Date.now();var mark=function(){window.__veyraLastNavChange=Date.now();};document.addEventListener('focusin',mark,true);document.addEventListener('scroll',mark,true);window.addEventListener('hashchange',mark,true);})();"
     }
 }

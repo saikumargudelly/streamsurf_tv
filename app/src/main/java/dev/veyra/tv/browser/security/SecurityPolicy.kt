@@ -348,8 +348,8 @@ object SecurityPolicy {
                             var s = String(nextUrlOrHash || location.hash || '').toLowerCase();
                             if (!userRequestedAccountSwitch && s.indexOf('who-is-watching') !== -1) {
                                 // Only intercept Back-triggered redirects back to who-is-watching after Home was already seen
-                                if (window.__veyra_yt_home_seen && window.VeyraBridge && window.VeyraBridge.exitToBrowserHome) {
-                                    window.VeyraBridge.exitToBrowserHome();
+                                if (window.__veyra_yt_home_seen && window.__veyraYtBridge && typeof window.__veyraYtBridge.postMessage === 'function') {
+                                    window.__veyraYtBridge.postMessage(JSON.stringify({ type: 'exitToBrowserHome' }));
                                     return true;
                                 }
                             }
@@ -475,13 +475,13 @@ object SecurityPolicy {
                                 return true;
                             }
 
-                            if (window.VeyraBridge && window.VeyraBridge.exitToBrowserHome) {
-                                window.VeyraBridge.exitToBrowserHome();
+                            if (window.__veyraYtBridge && typeof window.__veyraYtBridge.postMessage === 'function') {
+                                window.__veyraYtBridge.postMessage(JSON.stringify({ type: 'exitToBrowserHome' }));
                             }
                             return true;
                         } catch(e) {
-                            if (window.VeyraBridge && window.VeyraBridge.exitToBrowserHome) {
-                                window.VeyraBridge.exitToBrowserHome();
+                            if (window.__veyraYtBridge && typeof window.__veyraYtBridge.postMessage === 'function') {
+                                window.__veyraYtBridge.postMessage(JSON.stringify({ type: 'exitToBrowserHome' }));
                             }
                             return true;
                         }

@@ -1,8 +1,10 @@
 package dev.veyra.tv.browser.storage
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HeroThumbnailCacheTest {
@@ -19,5 +21,13 @@ class HeroThumbnailCacheTest {
 
         val hotstarHash = HeroThumbnailCache.hashKey("https://www.hotstar.com/in/movies/126017")
         assertNotEquals(h1, hotstarHash)
+    }
+
+    @Test
+    fun testShouldRecycleAfterPersistNeverRecyclesCallerBitmap() {
+        assertFalse(HeroThumbnailCache.shouldRecycleAfterPersist(cacheInMemory = false, ownsScaledBitmap = false))
+        assertFalse(HeroThumbnailCache.shouldRecycleAfterPersist(cacheInMemory = true, ownsScaledBitmap = false))
+        assertFalse(HeroThumbnailCache.shouldRecycleAfterPersist(cacheInMemory = true, ownsScaledBitmap = true))
+        assertTrue(HeroThumbnailCache.shouldRecycleAfterPersist(cacheInMemory = false, ownsScaledBitmap = true))
     }
 }

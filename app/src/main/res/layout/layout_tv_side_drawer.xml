@@ -4,7 +4,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:clickable="true"
-    android:elevation="45dp"
+    android:elevation="0dp"
+    android:outlineProvider="none"
+    android:translationZ="45dp"
     android:focusable="false"
     android:visibility="gone">
 
@@ -13,20 +15,20 @@
         android:id="@+id/tvDrawerScrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#B30A0B10"
+        android:background="@color/scrim_osd"
         android:clickable="true"
         android:focusable="false" />
 
-    <!-- Right-aligned 380dp TV side-drawer panel with 48dp/27dp overscan safe-zone -->
+    <!-- Right-aligned 488dp TV side-drawer panel with 48dp/27dp overscan safe-zone -->
     <LinearLayout
         android:id="@+id/tvDrawerPanel"
-        android:layout_width="380dp"
+        android:layout_width="488dp"
         android:layout_height="match_parent"
         android:layout_gravity="end"
         android:background="@color/bg_surface_1"
         android:clickable="true"
-        android:clipChildren="false"
-        android:clipToPadding="false"
+        android:clipChildren="true"
+        android:clipToPadding="true"
         android:descendantFocusability="afterDescendants"
         android:focusable="false"
         android:orientation="vertical"
@@ -66,18 +68,22 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:clipChildren="false"
-            android:clipToPadding="false"
+            android:clipChildren="true"
+            android:clipToPadding="true"
             android:descendantFocusability="afterDescendants"
+            android:fadeScrollbars="false"
             android:focusable="false"
-            android:scrollbars="none">
+            android:scrollbarSize="3dp"
+            android:scrollbarStyle="insideOverlay"
+            android:scrollbarThumbVertical="@color/text_muted"
+            android:scrollbars="vertical">
 
             <LinearLayout
                 android:id="@+id/tvDrawerRowsContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:clipChildren="false"
-                android:clipToPadding="false"
+                android:clipChildren="true"
+                android:clipToPadding="true"
                 android:orientation="vertical"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp" />

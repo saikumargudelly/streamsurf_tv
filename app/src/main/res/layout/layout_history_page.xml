@@ -22,7 +22,7 @@
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:src="@drawable/ic_nav_history"
-            app:tint="@color/accent_iris"
+            app:tint="@color/accent_primary"
             tools:ignore="ContentDescription" />
 
         <TextView
@@ -84,7 +84,7 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:src="@drawable/ic_nav_history"
-            app:tint="#4A4E5E"
+            app:tint="@color/text_muted"
             tools:ignore="ContentDescription" />
 
         <TextView

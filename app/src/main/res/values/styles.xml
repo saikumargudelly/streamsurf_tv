@@ -5,7 +5,8 @@
         <item name="android:textStyle">bold</item>
         <item name="android:textSize">@dimen/tv_text_hero_display</item>
         <item name="android:textColor">@color/text_primary</item>
-        <item name="android:letterSpacing">-0.02</item>
+        <item name="android:letterSpacing">-0.015</item>
+        <item name="android:lineSpacingMultiplier">0.95</item>
     </style>
 
     <style name="Veyra.Text.SectionHeader" parent="TextAppearance.AppCompat">
@@ -40,5 +41,15 @@
         <item name="android:textStyle">bold</item>
         <item name="android:textSize">@dimen/tv_text_badge</item>
         <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.08</item>
+    </style>
+
+    <style name="Veyra.Text.KeycapAction" parent="TextAppearance.AppCompat">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/text_muted</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.08</item>
     </style>
 </resources>

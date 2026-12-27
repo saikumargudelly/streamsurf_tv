@@ -4,9 +4,6 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
--keepclassmembers class dev.veyra.tv.browser.engine.VeyraWebViewController$VeyraJsBridge {
-    *;
-}
 -keepclassmembers class * extends android.webkit.WebViewClient {
     <methods>;
 }

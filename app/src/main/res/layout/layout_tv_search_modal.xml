@@ -6,7 +6,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:clickable="true"
-    android:elevation="46dp"
+    android:elevation="0dp"
+    android:outlineProvider="none"
+    android:translationZ="46dp"
     android:focusable="false"
     android:visibility="gone">
 
@@ -15,7 +17,7 @@
         android:id="@+id/tvSearchModalScrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#B30A0B10"
+        android:background="@color/scrim_osd"
         android:clickable="true"
         android:focusable="false" />
 
@@ -81,7 +83,7 @@
                 android:padding="7dp"
                 android:src="@drawable/ic_clear"
                 android:visibility="gone"
-                app:tint="@color/icon_default" />
+                app:tint="@color/color_icon_button_tint" />
 
             <ImageButton
                 android:id="@+id/btnSearchModalVoice"
@@ -94,7 +96,7 @@
                 android:padding="7dp"
                 android:src="@drawable/ic_mic"
                 android:visibility="gone"
-                app:tint="@color/icon_default" />
+                app:tint="@color/color_icon_button_tint" />
 
             <ImageButton
                 android:id="@+id/btnSearchModalGo"
@@ -106,7 +108,7 @@
                 android:focusable="true"
                 android:padding="7dp"
                 android:src="@drawable/ic_nav_forward"
-                app:tint="@color/accent_iris" />
+                app:tint="@color/color_icon_button_tint" />
         </LinearLayout>
 
         <!-- Horizontal 1-Click TLD & Shortcut Chips -->
@@ -132,7 +134,7 @@
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
                 android:text=".com"
-                android:textColor="@color/text_primary"
+                android:textColor="@color/color_nav_pill_text"
                 android:textSize="14sp" />
 
             <TextView
@@ -148,7 +150,7 @@
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
                 android:text=".tv"
-                android:textColor="@color/text_primary"
+                android:textColor="@color/color_nav_pill_text"
                 android:textSize="14sp" />
 
             <TextView
@@ -164,7 +166,7 @@
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
                 android:text=".in"
-                android:textColor="@color/text_primary"
+                android:textColor="@color/color_nav_pill_text"
                 android:textSize="14sp" />
 
             <TextView
@@ -180,7 +182,7 @@
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
                 android:text="youtube.com"
-                android:textColor="@color/text_primary"
+                android:textColor="@color/color_nav_pill_text"
                 android:textSize="14sp" />
         </LinearLayout>
 

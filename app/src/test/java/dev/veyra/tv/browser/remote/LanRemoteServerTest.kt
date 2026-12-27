@@ -51,7 +51,7 @@ class LanRemoteServerTest {
                 }
 
                 override fun onGetState(): String {
-                    return """{"title":"HiAnime","url":"https://hianime.to","isHome":false,"toolbarOpen":true,"fullscreen":false,"playing":true,"muted":false,"inputFocused":true}"""
+                    return """{"title":"Example","url":"https://example.com","isHome":false,"toolbarOpen":true,"fullscreen":false,"playing":true,"muted":false,"inputFocused":true}"""
                 }
 
                 override fun onGetQuick(): String {
@@ -69,15 +69,36 @@ class LanRemoteServerTest {
         val startRes = srv.start(bindAddress = "127.0.0.1")
         assertTrue(startRes.isSuccess)
         val info = startRes.getOrThrow()
-        assertEquals(6, info.token.length)
+        assertEquals(LanRemoteServer.DEFAULT_TOKEN_LENGTH, info.token.length)
         assertTrue(srv.isRunning)
 
-        // GET / injects session token and sends strict no-store Cache-Control
+        // GET / without token does NOT leak session token
+        val unauthHtmlConn = URL("http://${info.host}:${info.port}/").openConnection() as HttpURLConnection
+        assertEquals(200, unauthHtmlConn.responseCode)
+        val unauthHtmlBody = unauthHtmlConn.inputStream.bufferedReader().readText()
+        assertFalse(unauthHtmlBody.contains(info.token))
+        assertEquals("<html></html>", unauthHtmlBody)
+
+        // GET /index.html without token does NOT leak session token
+        val unauthIndexConn = URL("http://${info.host}:${info.port}/index.html").openConnection() as HttpURLConnection
+        assertEquals(200, unauthIndexConn.responseCode)
+        val unauthIndexBody = unauthIndexConn.inputStream.bufferedReader().readText()
+        assertFalse(unauthIndexBody.contains(info.token))
+        assertEquals("<html></html>", unauthIndexBody)
+
+        // GET / with valid token injects session token and sends strict no-store Cache-Control
         val htmlConn = URL("http://${info.host}:${info.port}/?t=${info.token}").openConnection() as HttpURLConnection
         assertEquals(200, htmlConn.responseCode)
         assertEquals("no-store, no-cache, must-revalidate", htmlConn.getHeaderField("Cache-Control"))
         val htmlBody = htmlConn.inputStream.bufferedReader().readText()
         assertEquals("<html>${info.token}</html>", htmlBody)
+
+        // GET / with valid X-Remote-Token header also injects session token
+        val hdrHtmlConn = (URL("http://${info.host}:${info.port}/").openConnection() as HttpURLConnection).apply {
+            setRequestProperty("X-Remote-Token", info.token)
+        }
+        assertEquals(200, hdrHtmlConn.responseCode)
+        assertEquals("<html>${info.token}</html>", hdrHtmlConn.inputStream.bufferedReader().readText())
 
         // GET /manifest.json and /icon.svg work without token
         val manifestConn = URL("http://${info.host}:${info.port}/manifest.json").openConnection() as HttpURLConnection
@@ -85,7 +106,8 @@ class LanRemoteServerTest {
         assertTrue(manifestConn.inputStream.bufferedReader().readText().contains("standalone"))
         val iconConn = URL("http://${info.host}:${info.port}/icon.svg").openConnection() as HttpURLConnection
         assertEquals(200, iconConn.responseCode)
-        assertTrue(iconConn.inputStream.bufferedReader().readText().contains("#8F94FF"))
+        val iconSvg = iconConn.inputStream.bufferedReader().readText()
+        assertTrue(iconSvg.contains("#0B0B0B") && iconSvg.contains("#FFFFFF") && iconSvg.contains("#737373"))
 
         // GET /api/state requires auth
         val unauthState = (URL("http://${info.host}:${info.port}/api/state").openConnection() as HttpURLConnection).responseCode
@@ -95,7 +117,7 @@ class LanRemoteServerTest {
         }
         assertEquals(200, stateConn.responseCode)
         assertEquals("no-store, no-cache, must-revalidate", stateConn.getHeaderField("Cache-Control"))
-        assertTrue(stateConn.inputStream.bufferedReader().readText().contains("HiAnime"))
+        assertTrue(stateConn.inputStream.bufferedReader().readText().contains("Example"))
 
         // Missing token -> 401
         val unauthCode = post(
@@ -116,7 +138,7 @@ class LanRemoteServerTest {
         // Authorized calls
         assertEquals(
             200,
-            post("http://${info.host}:${info.port}/api/navigate", """{"input":"hianime.to"}""", info.token)
+            post("http://${info.host}:${info.port}/api/navigate", """{"input":"example.com"}""", info.token)
         )
         assertEquals(
             200,
@@ -172,7 +194,7 @@ class LanRemoteServerTest {
 
         assertEquals(
             listOf(
-                "nav:hianime.to",
+                "nav:example.com",
                 "type:naruto:true",
                 "type:none:false",
                 "ptr:12.5:-4.0:true:20.0",
@@ -439,6 +461,141 @@ class LanRemoteServerTest {
             assertEquals(200, stateConn.responseCode)
             assertTrue(stateConn.inputStream.bufferedReader().readText().contains("LiveTV"))
         }
+    }
+
+    @Test
+    fun start_replacesSavedShorterTokenWithAtLeast16CharToken() {
+        val srv = LanRemoteServer(
+            htmlProvider = { "<html>{{SESSION_TOKEN}}</html>" },
+            listener = object : LanRemoteServer.Listener {
+                override fun onNavigate(input: String) {}
+                override fun onType(text: String, submit: Boolean) {}
+                override fun onPointer(dx: Float, dy: Float, click: Boolean, scrollY: Float) {}
+                override fun onAction(action: String) {}
+            }
+        )
+        server = srv
+
+        val info = srv.start(bindAddress = "127.0.0.1", preferredPort = 0, existingToken = "AB12CD").getOrThrow()
+        assertTrue(info.token.length >= 16)
+        assertTrue(info.token != "AB12CD")
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        assertTrue(info.token.all { it in alphabet })
+    }
+
+    @Test
+    fun allApiRoutes_rejectMissingAndWrongToken() {
+        var nowMs = 1_000L
+        val srv = LanRemoteServer(
+            htmlProvider = { "<html>{{SESSION_TOKEN}}</html>" },
+            listener = object : LanRemoteServer.Listener {
+                override fun onNavigate(input: String) {}
+                override fun onType(text: String, submit: Boolean) {}
+                override fun onPointer(dx: Float, dy: Float, click: Boolean, scrollY: Float) {}
+                override fun onAction(action: String) {}
+            },
+            clockMs = { nowMs }
+        )
+        server = srv
+        val info = srv.start(bindAddress = "127.0.0.1", preferredPort = 0).getOrThrow()
+        val wrong = "WRONGTOKEN123456"
+
+        val getRoutes = listOf("/api/ping", "/api/state", "/api/quick")
+        for (route in getRoutes) {
+            nowMs += 60_001L
+            val missing = getStatus("http://${info.host}:${info.port}$route", token = null)
+            assertEquals("Expected 401 for missing token on GET $route", 401, missing)
+            nowMs += 60_001L
+            val bad = getStatus("http://${info.host}:${info.port}$route", token = wrong)
+            assertEquals("Expected 401 for wrong token on GET $route", 401, bad)
+        }
+
+        val postRoutes = listOf(
+            "/api/navigate" to """{"input":"https://example.com"}""",
+            "/api/type" to """{"text":"hi","submit":false}""",
+            "/api/pointer" to """{"dx":1,"dy":1,"click":false,"scrollY":0}""",
+            "/api/action" to """{"action":"home"}""",
+            "/api/tabs" to """{"action":"new"}"""
+        )
+        for ((route, body) in postRoutes) {
+            nowMs += 60_001L
+            val missing = post("http://${info.host}:${info.port}$route", body, token = null)
+            assertEquals("Expected 401 for missing token on POST $route", 401, missing)
+            nowMs += 60_001L
+            val bad = post("http://${info.host}:${info.port}$route", body, token = wrong)
+            assertEquals("Expected 401 for wrong token on POST $route", 401, bad)
+        }
+    }
+
+    @Test
+    fun authBackoff_throttlesRepeatedFailuresWithoutLockingOutValidToken() {
+        var nowMs = 10_000L
+        val srv = LanRemoteServer(
+            htmlProvider = { "<html>{{SESSION_TOKEN}}</html>" },
+            listener = object : LanRemoteServer.Listener {
+                override fun onNavigate(input: String) {}
+                override fun onType(text: String, submit: Boolean) {}
+                override fun onPointer(dx: Float, dy: Float, click: Boolean, scrollY: Float) {}
+                override fun onAction(action: String) {}
+            },
+            clockMs = { nowMs }
+        )
+        server = srv
+        val info = srv.start(bindAddress = "127.0.0.1", preferredPort = 0).getOrThrow()
+        val wrong = "BADTOKEN12345678"
+
+        // Unauthenticated GET / without any token must not trigger backoff
+        repeat(5) {
+            val conn = URL("http://${info.host}:${info.port}/").openConnection() as HttpURLConnection
+            assertEquals(200, conn.responseCode)
+            assertFalse(conn.inputStream.bufferedReader().readText().contains(info.token))
+        }
+
+        // First 3 wrong tokens return 401; 3rd starts 500ms backoff
+        assertEquals(401, getStatus("http://${info.host}:${info.port}/api/ping", wrong))
+        assertEquals(401, getStatus("http://${info.host}:${info.port}/api/ping", wrong))
+        assertEquals(401, getStatus("http://${info.host}:${info.port}/api/ping", wrong))
+
+        // Immediate retry with wrong token is backed off (429)
+        val throttledConn = (URL("http://${info.host}:${info.port}/api/ping").openConnection() as HttpURLConnection).apply {
+            setRequestProperty("X-Remote-Token", wrong)
+        }
+        assertEquals(429, throttledConn.responseCode)
+        assertTrue((throttledConn.getHeaderField("Retry-After")?.toIntOrNull() ?: 0) >= 1)
+
+        // Valid token still succeeds immediately during backoff and clears failure state
+        assertEquals(200, getStatus("http://${info.host}:${info.port}/api/ping", info.token))
+
+        // Backoff state was cleared, so next wrong token returns 401 again (not 429)
+        assertEquals(401, getStatus("http://${info.host}:${info.port}/api/ping", wrong))
+        assertEquals(401, getStatus("http://${info.host}:${info.port}/api/ping", wrong))
+        assertEquals(401, getStatus("http://${info.host}:${info.port}/api/ping", wrong))
+        assertEquals(429, getStatus("http://${info.host}:${info.port}/api/ping", wrong))
+
+        // Advancing past 500ms window allows next attempt (401) and doubles backoff to 1000ms
+        nowMs += 500L
+        assertEquals(401, getStatus("http://${info.host}:${info.port}/api/ping", wrong))
+        nowMs += 600L
+        assertEquals(429, getStatus("http://${info.host}:${info.port}/api/ping", wrong))
+        nowMs += 400L
+        assertEquals(401, getStatus("http://${info.host}:${info.port}/api/ping", wrong))
+
+        // Repeated GET /?t=WRONG also triggers backoff without leaking token
+        nowMs += 60_001L
+        repeat(3) {
+            val badHome = URL("http://${info.host}:${info.port}/?t=$wrong").openConnection() as HttpURLConnection
+            assertEquals(200, badHome.responseCode)
+            assertFalse(badHome.inputStream.bufferedReader().readText().contains(info.token))
+        }
+        val throttledHome = URL("http://${info.host}:${info.port}/?t=$wrong").openConnection() as HttpURLConnection
+        assertEquals(429, throttledHome.responseCode)
+    }
+
+    private fun getStatus(urlStr: String, token: String?): Int {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            if (token != null) setRequestProperty("X-Remote-Token", token)
+        }
+        return conn.responseCode
     }
 
     private fun post(urlStr: String, body: String, token: String?): Int {

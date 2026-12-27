@@ -14,7 +14,7 @@
     <path
         android:pathData="M5.0,3.0 L5.0,18.2 L8.8,14.5 L12.2,21.2 L14.6,20.0 L11.2,13.4 L16.0,13.4 Z"
         android:fillColor="#FFFFFF"
-        android:strokeColor="#0A0E17"
+        android:strokeColor="#0B0B0B"
         android:strokeWidth="1.6"
         android:strokeLineJoin="round"
         android:strokeLineCap="round" />

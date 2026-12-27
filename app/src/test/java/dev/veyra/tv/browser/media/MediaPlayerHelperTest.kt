@@ -274,4 +274,163 @@ class MediaPlayerHelperTest {
         ExternalMediaLauncher.clearDetectedStreams(tabKey)
         assertNull(ExternalMediaLauncher.getCapturedHeaders("https://cdn.example.com/media/v39.mp4"))
     }
+
+    @Test
+    fun classifyVideoFamily_distinguishesCodecAndHdrFamilies() {
+        assertEquals(
+            MediaPlayerHelper.VideoFamilyKey("dv", MediaPlayerHelper.VideoHdrFamily.DOLBY_VISION),
+            MediaPlayerHelper.classifyVideoFamily("video/dolby-vision", "dvh1.05.06", MediaPlayerHelper.COLOR_TRANSFER_ST2084)
+        )
+        assertEquals(
+            MediaPlayerHelper.VideoFamilyKey("hevc", MediaPlayerHelper.VideoHdrFamily.HDR_PQ),
+            MediaPlayerHelper.classifyVideoFamily("video/hevc", "hvc1.2.4.L123.B0", MediaPlayerHelper.COLOR_TRANSFER_ST2084)
+        )
+        assertEquals(
+            MediaPlayerHelper.VideoFamilyKey("hevc", MediaPlayerHelper.VideoHdrFamily.HDR_HLG),
+            MediaPlayerHelper.classifyVideoFamily("video/hevc", "hvc1.2.4.L150.B0", MediaPlayerHelper.COLOR_TRANSFER_HLG)
+        )
+        assertEquals(
+            MediaPlayerHelper.VideoFamilyKey("hevc", MediaPlayerHelper.VideoHdrFamily.SDR),
+            MediaPlayerHelper.classifyVideoFamily("video/hevc", "hvc1.2.20000000.H150.B0", -1)
+        )
+        assertEquals(
+            MediaPlayerHelper.VideoFamilyKey("avc", MediaPlayerHelper.VideoHdrFamily.SDR),
+            MediaPlayerHelper.classifyVideoFamily("video/avc", "avc1.640028", 3)
+        )
+    }
+
+    @Test
+    fun selectAutoVideoFamily_mixedApplePlaylistPinsSingleCompatibleFamily() {
+        val tracks = listOf(
+            // DV PQ
+            MediaPlayerHelper.VideoTrackCandidate(0, 0, true, 1920, 1080, 10_000_000, "video/dolby-vision", "dvh1.05.03", MediaPlayerHelper.COLOR_TRANSFER_ST2084),
+            MediaPlayerHelper.VideoTrackCandidate(0, 1, true, 3840, 2160, 25_000_000, "video/dolby-vision", "dvh1.05.06", MediaPlayerHelper.COLOR_TRANSFER_ST2084),
+            // HEVC HDR10+ PQ (the failing family on Realtek)
+            MediaPlayerHelper.VideoTrackCandidate(0, 2, true, 1024, 576, 3_286_930, "video/hevc", "hvc1.2.4.L123.B0", MediaPlayerHelper.COLOR_TRANSFER_ST2084),
+            MediaPlayerHelper.VideoTrackCandidate(0, 3, true, 1920, 1080, 6_262_643, "video/hevc", "hvc1.2.4.L123.B0", MediaPlayerHelper.COLOR_TRANSFER_ST2084),
+            // HEVC SDR
+            MediaPlayerHelper.VideoTrackCandidate(0, 4, true, 864, 486, 1_923_777, "video/hevc", "hvc1.2.20000000.L123.B0", -1),
+            MediaPlayerHelper.VideoTrackCandidate(0, 5, true, 1920, 1080, 4_813_716, "video/hevc", "hvc1.2.20000000.L123.B0", -1),
+            MediaPlayerHelper.VideoTrackCandidate(0, 6, true, 3840, 2160, 21_623_585, "video/hevc", "hvc1.2.20000000.H150.B0", -1),
+            // AVC SDR
+            MediaPlayerHelper.VideoTrackCandidate(0, 7, true, 1280, 720, 3_500_000, "video/avc", "avc1.64001f", -1),
+            MediaPlayerHelper.VideoTrackCandidate(0, 8, true, 1920, 1080, 10_400_000, "video/avc", "avc1.640028", -1)
+        )
+        val tvCaps = MediaPlayerHelper.VideoFamilyCaps(
+            hwAvc = true, hwHevc = true, hwVp9 = true, hwAv1 = true,
+            supportsHdr10 = true, supportsHlg = true, supportsDv = true
+        )
+
+        // Mixed playlist with DV/HDR + HEVC having unspecified colorTransfer (-1) -> prefer guaranteed AVC SDR
+        val auto = MediaPlayerHelper.selectAutoVideoFamily(tracks, tvCaps)
+        assertNotNull(auto)
+        assertEquals(0, auto?.groupIndex)
+        assertEquals(MediaPlayerHelper.VideoFamilyKey("avc", MediaPlayerHelper.VideoHdrFamily.SDR), auto?.family)
+        assertEquals(listOf(7, 8), auto?.trackIndices)
+
+        // When HEVC SDR has explicit SDR colorTransfer (3) (no ambiguity), prefer HEVC SDR for 4K ABR
+        val explicitTracks = tracks.map {
+            if (it.trackIndex in 4..6) it.copy(colorTransfer = 3) else it
+        }
+        val explicitAuto = MediaPlayerHelper.selectAutoVideoFamily(explicitTracks, tvCaps)
+        assertNotNull(explicitAuto)
+        assertEquals(MediaPlayerHelper.VideoFamilyKey("hevc", MediaPlayerHelper.VideoHdrFamily.SDR), explicitAuto?.family)
+        assertEquals(listOf(4, 5, 6), explicitAuto?.trackIndices)
+
+        // Recovery excluding HEVC SDR prefers safest AVC SDR (indices 7, 8)
+        val recovery = MediaPlayerHelper.selectAutoVideoFamily(
+            explicitTracks, tvCaps,
+            excludedFamilies = setOf(MediaPlayerHelper.VideoFamilyKey("hevc", MediaPlayerHelper.VideoHdrFamily.SDR)),
+            preferSafer = true
+        )
+        assertNotNull(recovery)
+        assertEquals(MediaPlayerHelper.VideoFamilyKey("avc", MediaPlayerHelper.VideoHdrFamily.SDR), recovery?.family)
+        assertEquals(listOf(7, 8), recovery?.trackIndices)
+
+        // TV without HW HEVC selects AVC SDR
+        val avcOnlyTv = MediaPlayerHelper.VideoFamilyCaps(hwAvc = true, hwHevc = false)
+        val fallback = MediaPlayerHelper.selectAutoVideoFamily(explicitTracks, avcOnlyTv)
+        assertEquals(MediaPlayerHelper.VideoFamilyKey("avc", MediaPlayerHelper.VideoHdrFamily.SDR), fallback?.family)
+        assertEquals(listOf(7, 8), fallback?.trackIndices)
+    }
+
+    @Test
+    fun selectAutoVideoFamily_recoveryAllExcludedFallsBackToLowestRung_andIgnoresUnsupported() {
+        val tracks = listOf(
+            MediaPlayerHelper.VideoTrackCandidate(0, 0, false, 3840, 2160, 25_000_000, "video/hevc", "hvc1.2.4.L150.B0", MediaPlayerHelper.COLOR_TRANSFER_ST2084),
+            MediaPlayerHelper.VideoTrackCandidate(0, 1, true, 1920, 1080, 6_000_000, "video/hevc", "hvc1.2.4.L123.B0", MediaPlayerHelper.COLOR_TRANSFER_ST2084),
+            MediaPlayerHelper.VideoTrackCandidate(0, 2, true, 1024, 576, 2_000_000, "video/hevc", "hvc1.2.4.L123.B0", MediaPlayerHelper.COLOR_TRANSFER_ST2084)
+        )
+        val fam = MediaPlayerHelper.VideoFamilyKey("hevc", MediaPlayerHelper.VideoHdrFamily.HDR_PQ)
+        val caps = MediaPlayerHelper.VideoFamilyCaps(hwHevc = true, supportsHdr10 = true)
+        val recovered = MediaPlayerHelper.selectAutoVideoFamily(
+            tracks, caps,
+            excludedFamilies = setOf(fam),
+            preferSafer = true
+        )
+        assertNotNull(recovered)
+        assertEquals(listOf(2), recovered?.trackIndices)
+
+        // No supported tracks -> null
+        assertNull(MediaPlayerHelper.selectAutoVideoFamily(listOf(tracks[0]), caps))
+    }
+
+    @Test
+    fun selectAutoVideoFamily_prefersMultiRungFamilyOverSingleRung() {
+        val tracks = listOf(
+            // Single-rung HEVC SDR
+            MediaPlayerHelper.VideoTrackCandidate(0, 0, true, 3840, 2160, 20_000_000, "video/hevc", "hvc1.2.4.L150.B0", -1),
+            // Multi-rung AVC SDR
+            MediaPlayerHelper.VideoTrackCandidate(1, 0, true, 1280, 720, 3_000_000, "video/avc", "avc1.64001f", -1),
+            MediaPlayerHelper.VideoTrackCandidate(1, 1, true, 1920, 1080, 6_000_000, "video/avc", "avc1.640028", -1)
+        )
+        val caps = MediaPlayerHelper.VideoFamilyCaps(hwAvc = true, hwHevc = true)
+        val picked = MediaPlayerHelper.selectAutoVideoFamily(tracks, caps)
+        assertNotNull(picked)
+        assertEquals(1, picked?.groupIndex)
+        assertEquals(listOf(0, 1), picked?.trackIndices)
+    }
+
+    @Test
+    fun selectAutoVideoFamily_excludesTrickPlayAndNoFrameRateIframeTracks() {
+        val tracks = listOf(
+            // Real 24fps AVC SDR video tracks
+            MediaPlayerHelper.VideoTrackCandidate(0, 0, true, 1024, 576, 3_307_941, "video/avc", "avc1.64001f", -1, frameRate = 23.976f),
+            // I-frame TrickPlay tracks (roleFlags=0, frameRate=-1, as emitted by Media3 HLS)
+            MediaPlayerHelper.VideoTrackCandidate(0, 1, true, 864, 486, 1_382_836, "video/avc", "avc1.64001f", -1, frameRate = -1f),
+            MediaPlayerHelper.VideoTrackCandidate(0, 2, true, 1920, 1080, 6_301_022, "video/avc", "avc1.640028", -1, frameRate = 23.976f),
+            // Explicit ROLE_FLAG_TRICK_PLAY track even with positive frameRate
+            MediaPlayerHelper.VideoTrackCandidate(0, 3, true, 1280, 720, 2_548_095, "video/avc", "avc1.64001f", -1, frameRate = 1f, roleFlags = MediaPlayerHelper.ROLE_FLAG_TRICK_PLAY),
+            MediaPlayerHelper.VideoTrackCandidate(0, 4, true, 1280, 720, 4_909_286, "video/avc", "avc1.64001f", -1, frameRate = 23.976f)
+        )
+        val caps = MediaPlayerHelper.VideoFamilyCaps(hwAvc = true)
+        val picked = MediaPlayerHelper.selectAutoVideoFamily(tracks, caps)
+        assertNotNull(picked)
+        assertEquals(listOf(0, 2, 4), picked?.trackIndices)
+
+        // When ALL tracks lack frameRate (e.g. direct/muxed stream without FRAME-RATE tag), keep all
+        val noFpsTracks = listOf(
+            MediaPlayerHelper.VideoTrackCandidate(0, 0, true, 1920, 1080, 8_000_000, "video/avc", "avc1.640028", -1, frameRate = -1f),
+            MediaPlayerHelper.VideoTrackCandidate(0, 1, true, 3832, 1600, 24_000_000, "video/avc", "avc1.640033", -1, frameRate = -1f)
+        )
+        val pickedNoFps = MediaPlayerHelper.selectAutoVideoFamily(noFpsTracks, caps)
+        assertEquals(listOf(0, 1), pickedNoFps?.trackIndices)
+    }
+
+    @Test
+    fun selectAutoVideoFamily_prunesBitrateInvertedLowerResSameFps_keepsHigherFps() {
+        val tracks = listOf(
+            // Apple adv_dv_atmos pattern: 720p24 @ 6.77 Mbps dominated by 1080p24 @ 6.30 Mbps
+            MediaPlayerHelper.VideoTrackCandidate(0, 0, true, 1280, 720, 4_909_286, "video/avc", "avc1.64001f", -1, frameRate = 23.976f),
+            MediaPlayerHelper.VideoTrackCandidate(0, 1, true, 1280, 720, 6_766_146, "video/avc", "avc1.64001f", -1, frameRate = 23.976f),
+            MediaPlayerHelper.VideoTrackCandidate(0, 2, true, 1920, 1080, 6_301_022, "video/avc", "avc1.640028", -1, frameRate = 23.976f),
+            MediaPlayerHelper.VideoTrackCandidate(0, 3, true, 1920, 1080, 18_352_480, "video/avc", "avc1.640028", -1, frameRate = 23.976f),
+            // Legitimate 720p60 track must NOT be pruned by 1080p24
+            MediaPlayerHelper.VideoTrackCandidate(0, 4, true, 1280, 720, 6_500_000, "video/avc", "avc1.640020", -1, frameRate = 60f)
+        )
+        val caps = MediaPlayerHelper.VideoFamilyCaps(hwAvc = true)
+        val picked = MediaPlayerHelper.selectAutoVideoFamily(tracks, caps)
+        assertNotNull(picked)
+        assertEquals(listOf(0, 2, 3, 4), picked?.trackIndices)
+    }
 }

@@ -574,8 +574,14 @@ object BrowserPreferences {
 
     fun setLastVisited(context: Context, url: String, title: String) {
         if (url.isBlank() || url == "about:blank") return
-        cachedLastUrl = url
-        cachedLastTitle = title
+        synchronized(tabsCacheLock) {
+            cachedLastUrl = url
+            cachedLastTitle = title
+            val current = tabsCacheEntry
+            if (current != null && !current.fromPrefs) {
+                tabsCacheEntry = null
+            }
+        }
         getPrefs(context).edit()
             .putString(KEY_LAST_VISITED_URL, url)
             .putString(KEY_LAST_VISITED_TITLE, title)
@@ -902,32 +908,58 @@ object BrowserPreferences {
 
     private const val KEY_TABS = "pref_tabs_json"
 
+    private data class TabsCacheEntry(
+        val tabs: List<TabSession>,
+        val fromPrefs: Boolean
+    )
+
+    private val tabsCacheLock = Any()
+
+    @Volatile
+    private var tabsCacheEntry: TabsCacheEntry? = null
+
     fun getTabs(context: Context): List<TabSession> {
-        val raw = getPrefs(context).getString(KEY_TABS, null)
-        if (raw.isNullOrBlank()) {
-            val lastUrl = getLastVisitedUrl(context)
-            val lastTitle = getLastVisitedTitle(context)
-            return listOf(TabSession(url = lastUrl, title = lastTitle, isActive = true))
-        }
-        val list = mutableListOf<TabSession>()
-        try {
-            val jsonArray = JSONArray(raw)
-            for (i in 0 until jsonArray.length()) {
-                list.add(TabSession.fromJson(jsonArray.getJSONObject(i)))
+        tabsCacheEntry?.let { return it.tabs }
+        synchronized(tabsCacheLock) {
+            tabsCacheEntry?.let { return it.tabs }
+            val raw = getPrefs(context).getString(KEY_TABS, null)
+            if (raw.isNullOrBlank()) {
+                val fallback = listOf(
+                    TabSession(url = getLastVisitedUrl(context), title = getLastVisitedTitle(context), isActive = true)
+                )
+                tabsCacheEntry = TabsCacheEntry(fallback, fromPrefs = false)
+                return fallback
             }
-        } catch (_: Exception) {}
-        return if (list.isEmpty()) {
-            listOf(TabSession(url = getLastVisitedUrl(context), title = getLastVisitedTitle(context), isActive = true))
-        } else list
+            val list = mutableListOf<TabSession>()
+            try {
+                val jsonArray = JSONArray(raw)
+                for (i in 0 until jsonArray.length()) {
+                    list.add(TabSession.fromJson(jsonArray.getJSONObject(i)))
+                }
+            } catch (_: Exception) {}
+            return if (list.isEmpty()) {
+                val fallback = listOf(
+                    TabSession(url = getLastVisitedUrl(context), title = getLastVisitedTitle(context), isActive = true)
+                )
+                tabsCacheEntry = TabsCacheEntry(fallback, fromPrefs = false)
+                fallback
+            } else {
+                val snapshot = list.toList()
+                tabsCacheEntry = TabsCacheEntry(snapshot, fromPrefs = true)
+                snapshot
+            }
+        }
     }
 
     fun saveTabs(context: Context, tabs: List<TabSession>) {
         val snapshot = tabs.toList()
-        val appCtx = context.applicationContext
-        ioExecutor.execute {
-            val array = JSONArray()
-            snapshot.forEach { array.put(it.toJson()) }
-            getPrefs(appCtx).edit().putString(KEY_TABS, array.toString()).apply()
+        val array = JSONArray()
+        snapshot.forEach { array.put(it.toJson()) }
+        val json = array.toString()
+        val appContext = context.applicationContext
+        synchronized(tabsCacheLock) {
+            getPrefs(appContext).edit().putString(KEY_TABS, json).apply()
+            tabsCacheEntry = TabsCacheEntry(snapshot, fromPrefs = true)
         }
     }
 

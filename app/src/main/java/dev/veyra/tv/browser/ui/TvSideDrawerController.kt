@@ -357,13 +357,11 @@ class TvSideDrawerController(
             root.visibility = View.VISIBLE
             root.bringToFront()
 
-            val slidePx = 380f * activity.resources.displayMetrics.density
+            val slidePx = 488f * activity.resources.displayMetrics.density
             panelView.animate().cancel()
             panelView.translationX = slidePx
-            panelView.alpha = 0f
             panelView.animate()
                 .translationX(0f)
-                .alpha(1f)
                 .setDuration(160L)
                 .setInterpolator(DecelerateInterpolator(1.6f))
                 .start()
@@ -388,12 +386,14 @@ class TvSideDrawerController(
         val rowHeight = (56 * density).toInt()
         val rowMarginBottom = (8 * density).toInt()
         val rowViews = ArrayList<View>(items.size)
+        rowsContainer.setPadding((6 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
 
         items.forEach { item ->
-            val row = buildDrawerRow(item, density)
+            val hasSubtitle = !(item as? DrawerItem.Action)?.subtitle.isNullOrBlank()
+            val row = buildDrawerRow(item, density, hasSubtitle, rowHeight)
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                rowHeight
+                if (hasSubtitle) LinearLayout.LayoutParams.WRAP_CONTENT else rowHeight
             ).apply {
                 bottomMargin = rowMarginBottom
             }
@@ -404,7 +404,7 @@ class TvSideDrawerController(
         wireVerticalFocusLoop(rowViews)
     }
 
-    private fun buildDrawerRow(item: DrawerItem, density: Float): View {
+    private fun buildDrawerRow(item: DrawerItem, density: Float, hasSubtitle: Boolean, minRowHeight: Int): View {
         val row = LinearLayout(activity).apply {
             id = View.generateViewId()
             orientation = LinearLayout.HORIZONTAL
@@ -412,8 +412,10 @@ class TvSideDrawerController(
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
+            minimumHeight = minRowHeight
             val padH = (14 * density).toInt()
-            setPadding(padH, 0, padH, 0)
+            val padV = if (hasSubtitle) (8 * density).toInt() else 0
+            setPadding(padH, padV, padH, padV)
             setBackgroundResource(R.drawable.bg_drawer_row_selector)
             nextFocusLeftId = id
             nextFocusRightId = id
@@ -440,7 +442,7 @@ class TvSideDrawerController(
                 activity,
                 when {
                     isDestructive -> R.color.semantic_warn
-                    initialActive -> R.color.accent_iris
+                    initialActive -> R.color.accent_primary
                     else -> R.color.icon_default
                 }
             )
@@ -484,9 +486,9 @@ class TvSideDrawerController(
                     topMargin = (2 * density).toInt()
                 }
                 text = subtitleText
-                textSize = 12f
+                textSize = 14f
                 setTextColor(ContextCompat.getColor(activity, R.color.text_secondary))
-                maxLines = 1
+                maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }
             textStack.addView(subView)
@@ -516,13 +518,13 @@ class TvSideDrawerController(
                 badgeView.setTextColor(
                     ContextCompat.getColor(
                         activity,
-                        if (active) R.color.accent_iris else R.color.text_secondary
+                        if (active) R.color.accent_primary else R.color.text_secondary
                     )
                 )
                 if (!isDestructive) {
                     val iconTint = ContextCompat.getColor(
                         activity,
-                        if (active) R.color.accent_iris else R.color.icon_default
+                        if (active) R.color.accent_primary else R.color.icon_default
                     )
                     iconView.imageTintList = ColorStateList.valueOf(iconTint)
                 }
@@ -602,7 +604,7 @@ class TvSideDrawerController(
             btnConfirm.setTextColor(
                 ContextCompat.getColor(
                     activity,
-                    if (isDestructive) R.color.semantic_warn else R.color.accent_iris
+                    if (isDestructive) R.color.semantic_warn else R.color.accent_primary
                 )
             )
             btnConfirm.nextFocusLeftId = btnConfirm.id

@@ -123,6 +123,18 @@ object UrlHandler {
         return normalizeHost(rawHost)
     }
 
+    /**
+     * Returns only the normalized host for logging (or "about:blank" / "unknown"),
+     * never including scheme, userinfo, port, path, query, or fragment.
+     */
+    fun extractHostForLog(url: String?): String {
+        if (url.isNullOrBlank()) return "unknown"
+        val trimmed = url.trim()
+        if (trimmed.equals("about:blank", ignoreCase = true)) return "about:blank"
+        if (!trimmed.contains("://")) return "unknown"
+        return extractHostFromUrl(trimmed)?.takeIf { it.isNotBlank() } ?: "unknown"
+    }
+
     private val MULTI_PART_PUBLIC_SUFFIXES: Set<String> = hashSetOf(
         "co.uk", "org.uk", "ac.uk", "gov.uk",
         "com.in", "co.in", "net.in", "org.in", "gen.in", "ind.in",
@@ -354,5 +366,86 @@ object UrlHandler {
             return if (thirdLastDot >= 0) host.substring(thirdLastDot + 1) else host
         }
         return lastTwo
+    }
+
+    private val BRACKETED_TITLE_TAGS = Regex(
+        """\s*[\[\(](?:1080p|720p|480p|360p|2160p|4K|UHD|HD|CAM|HDTC|HDTS|PreDVD|DVDRip|BRRip|HDRip|WEB-DL|WEBRip|BluRay|Telugu|Hindi|Tamil|Malayalam|Kannada|English|Dual Audio|Multi Audio)[^\]\)]*[\]\)]""",
+        RegexOption.IGNORE_CASE
+    )
+    private val BARE_QUALITY_TAGS = Regex(
+        """(?i)(?:^|\s)(?:HDRip|DVDRip|BRRip|WEBRip|WEB-DL|BluRay|HDTC|HDTS|PreDVD|1080p|720p|480p|2160p)(?=\s|$|[|,;:\-–—])"""
+    )
+    private val TITLE_SEO_SUFFIXES = listOf(
+        " - Watch Online", " | Watch Online",
+        " - Watch TV Shows", " | Watch TV Shows",
+        " - Full Movie", " | Full Movie",
+        " - Free Streaming", " | Free Streaming",
+        " - Watch Free", " | Watch Free",
+        " - YouTube", " | YouTube",
+        " - JioHotstar", " | JioHotstar",
+        " - Hotstar", " | Hotstar",
+        " - Netflix", " | Netflix",
+        " - Prime Video", " | Prime Video",
+        " - SonyLIV", " | SonyLIV",
+        " - ZEE5", " | ZEE5",
+        " - MX Player", " | MX Player"
+    )
+    private val TITLE_SEPARATORS = listOf(" - ", " — ", " – ", " | ", " · ")
+    private val ON_PLATFORM_SUFFIX = Regex(
+        """(?i)\s+on\s+(?:Amazon\s+Prime\s+Video|Amazon\s+Prime|Prime\s+Video|Disney\+\s+Hotstar|Disney\+|JioHotstar|Hotstar|Netflix|YouTube|Sony\s*LIV|ZEE5|JioCinema|Apple\s+TV\+?|MX\s+Player|Crunchyroll|Hulu|Peacock|Paramount\+)$"""
+    )
+    private val MULTI_SPACE = Regex("""\s{2,}""")
+
+    /**
+     * Normalizes webpage/player titles for Hero and Continue Watching display by decoding common
+     * HTML entities, stripping "Watch "/"Watching "/"Prime Video: " prefixes, rip/language tags
+     * (e.g. "HDRip", "[Telugu]"), SEO/site suffixes, and trailing "on <Platform>".
+     */
+    fun sanitizeTitle(rawTitle: String?, fallback: String = "", maxLength: Int = 70): String {
+        val raw = rawTitle?.trim().orEmpty()
+        if (raw.isEmpty()) return fallback
+
+        var title = raw
+            .replace("&amp;", "&")
+            .replace("&#39;", "'")
+            .replace("&quot;", "\"")
+
+        if (title.startsWith("Prime Video: ", ignoreCase = true)) {
+            title = title.substring("Prime Video: ".length).trim()
+        }
+        if (title.startsWith("Watching ", ignoreCase = true)) {
+            title = title.substring("Watching ".length).trim()
+        } else if (title.startsWith("Watch ", ignoreCase = true)) {
+            title = title.substring("Watch ".length).trim()
+        }
+
+        for (suffix in TITLE_SEO_SUFFIXES) {
+            val idx = title.indexOf(suffix, ignoreCase = true)
+            if (idx > 0) {
+                title = title.substring(0, idx).trim()
+            }
+        }
+
+        for (sep in TITLE_SEPARATORS) {
+            val lastIdx = title.lastIndexOf(sep)
+            if (lastIdx > 0) {
+                val prefix = title.substring(0, lastIdx).trim()
+                if (prefix.isNotEmpty()) {
+                    title = prefix
+                    break
+                }
+            }
+        }
+
+        title = title.replace(ON_PLATFORM_SUFFIX, "")
+        title = title.replace(BRACKETED_TITLE_TAGS, "")
+        title = title.replace(BARE_QUALITY_TAGS, " ")
+        title = title.replace(MULTI_SPACE, " ").trim(' ', '-', '|', '•', ':', '—', '–')
+
+        if (title.length > maxLength && maxLength > 3) {
+            title = title.take(maxLength - 3).trimEnd() + "..."
+        }
+
+        return title.ifBlank { fallback.ifBlank { raw } }
     }
 }

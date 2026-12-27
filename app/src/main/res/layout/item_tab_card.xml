@@ -34,19 +34,18 @@
         <TextView
             android:id="@+id/tvTabActiveBadge"
             android:layout_width="wrap_content"
-            android:layout_height="22dp"
+            android:layout_height="26dp"
             android:layout_gravity="top|start"
             android:layout_marginStart="10dp"
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_pill_new_tab"
-            android:fontFamily="sans-serif-medium"
             android:gravity="center"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
             android:text="ACTIVE"
-            android:textColor="@color/accent_iris"
-            android:textSize="12sp"
-            android:textStyle="bold"
+            android:textAppearance="@style/Veyra.Text.Badge"
+            android:textColor="@color/accent_primary"
+            android:textSize="14sp"
             android:visibility="gone" />
     </FrameLayout>
 

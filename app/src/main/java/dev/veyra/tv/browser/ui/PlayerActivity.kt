@@ -45,6 +45,8 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -53,6 +55,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import dev.veyra.tv.browser.R
 import dev.veyra.tv.browser.media.ExternalMediaLauncher
+import dev.veyra.tv.browser.media.MediaCapabilityProbe
 import dev.veyra.tv.browser.media.MediaPlayerHelper
 import dev.veyra.tv.browser.navigation.UrlHandler
 import dev.veyra.tv.browser.storage.BrowserPreferences
@@ -181,6 +184,12 @@ class PlayerActivity : AppCompatActivity() {
     private var effectiveRefererHost: String = "none"
     private var lastRateLimitRetryAfterMs: Long = -1L
     private var heroFrameCaptured: Boolean = false
+    private var userManualQualityOverride: Boolean = false
+    private var decoderRecoveryAttempted: Boolean = false
+    private var preferSaferAutoTrack: Boolean = false
+    private val excludedAutoFamilies = HashSet<MediaPlayerHelper.VideoFamilyKey>()
+    private var currentAutoOverride: MediaPlayerHelper.AutoVideoSelection? = null
+    private var lastKnownPositionMs: Long = 0L
     private var cursorView: android.widget.ImageView? = null
     private var pointerX: Float = -1f
     private var pointerY: Float = -1f
@@ -300,7 +309,7 @@ class PlayerActivity : AppCompatActivity() {
                 .setInterpolator(focusInterpolator)
                 .start()
             label?.animate()
-                ?.alpha(if (hasFocus) 1.0f else 0.45f)
+                ?.alpha(if (hasFocus) 1.0f else 0.75f)
                 ?.setDuration(120L)
                 ?.start()
         }
@@ -359,11 +368,8 @@ class PlayerActivity : AppCompatActivity() {
             lastRateLimitRetryAfterMs = -1L
             isScrubbing = false
             errorOverlay.visibility = View.GONE
-            player?.let {
-                isPrepared = true
-                it.prepare()
-                it.play()
-            }
+            val resumePos = (player?.currentPosition?.takeIf { it > 0L } ?: lastKnownPositionMs).coerceAtLeast(0L)
+            recreatePlayerAtPosition(resumePos)
             showOverlayTemporarily()
         }
         errorCloseBtn.setOnClickListener { finish() }
@@ -455,7 +461,7 @@ class PlayerActivity : AppCompatActivity() {
         )
     }
 
-    private fun initPlayer(streamUrl: String) {
+    private fun initPlayer(streamUrl: String, startPositionOverrideMs: Long = -1L) {
         val captured = ExternalMediaLauncher.getCapturedHeaders(streamUrl)
         val headers = HashMap<String, String>(6)
         val effectiveReferer = captured?.referer?.takeIf { it.isNotBlank() }
@@ -532,8 +538,18 @@ class PlayerActivity : AppCompatActivity() {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
             .setEnableDecoderFallback(true)
 
+        val trackSelector = DefaultTrackSelector(
+            this,
+            AdaptiveTrackSelection.Factory(
+                /* minDurationForQualityIncreaseMs = */ 6_000,
+                /* maxDurationForQualityDecreaseMs = */ 25_000,
+                /* minDurationToRetainAfterDiscardMs = */ 25_000,
+                /* bandwidthFraction = */ 0.85f
+            )
+        )
         val exoPlayer = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
             .build()
@@ -564,7 +580,7 @@ class PlayerActivity : AppCompatActivity() {
                     .setUri(audioFallback)
                     .setMimeType("application/vnd.apple.mpegurl")
                     .build()
-                Log.i(TAG, "Using MergingMediaSource (video+audio): ${MediaPlayerHelper.redactUrlForLog(audioFallback)}")
+                Log.i(TAG, "Using MergingMediaSource (video+audio): host=${UrlHandler.extractHostForLog(audioFallback)}")
                 baseSources.add(hlsFactory.createMediaSource(mediaItem))
                 baseSources.add(hlsFactory.createMediaSource(audioItem))
             }
@@ -597,14 +613,19 @@ class PlayerActivity : AppCompatActivity() {
             MergingMediaSource(*baseSources.toTypedArray())
         }
 
-        val startPos = MediaPlayerHelper.clampStartPositionMs(
-            intent.getLongExtra(EXTRA_START_POSITION_MS, 0L),
-            intent.getLongExtra(EXTRA_DURATION_MS, 0L)
-        )
+        val startPos = if (startPositionOverrideMs >= 0L) {
+            startPositionOverrideMs
+        } else {
+            MediaPlayerHelper.clampStartPositionMs(
+                intent.getLongExtra(EXTRA_START_POSITION_MS, 0L),
+                intent.getLongExtra(EXTRA_DURATION_MS, 0L)
+            )
+        }
+        lastKnownPositionMs = startPos
         val settleDelayMs = if (mimeHint == "video/mp4") HANDOFF_SETTLE_DELAY_MP4_MS else HANDOFF_SETTLE_DELAY_MS
         Log.i(
             TAG,
-            "Starting playback (settle=${settleDelayMs}ms refererHost=$effectiveRefererHost): ${MediaPlayerHelper.redactUrlForLog(streamUrl)} mime=${mimeHint ?: "auto"} subs=${subtitleConfigs.size} startMs=$startPos"
+            "Starting playback (settle=${settleDelayMs}ms refererHost=$effectiveRefererHost mime=${mimeHint ?: "auto"} subs=${subtitleConfigs.size} startMs=$startPos)"
         )
         exoPlayer.setMediaSource(mediaSource)
         if (startPos > 0L) exoPlayer.seekTo(startPos)
@@ -657,17 +678,16 @@ class PlayerActivity : AppCompatActivity() {
                 jitterMs = jitterMs
             )
             val retryAfterLabel = if (retryAfterMs >= 0L) retryAfterMs.toString() else "none"
-            val redacted = MediaPlayerHelper.redactUrlForLog(loadErrorInfo.loadEventInfo.uri.toString())
             if (delayMs < 0L) {
                 Log.w(
                     TAG,
-                    "HTTP ${httpEx.responseCode} fail-fast after attempt #${loadErrorInfo.errorCount} retryAfterMs=$retryAfterLabel refererHost=$effectiveRefererHost url=$redacted"
+                    "HTTP ${httpEx.responseCode} fail-fast after attempt #${loadErrorInfo.errorCount} retryAfterMs=$retryAfterLabel refererHost=$effectiveRefererHost"
                 )
                 return C.TIME_UNSET
             }
             Log.i(
                 TAG,
-                "HTTP ${httpEx.responseCode} retry #${loadErrorInfo.errorCount} in ${delayMs}ms retryAfterMs=$retryAfterLabel refererHost=$effectiveRefererHost url=$redacted"
+                "HTTP ${httpEx.responseCode} retry #${loadErrorInfo.errorCount} in ${delayMs}ms retryAfterMs=$retryAfterLabel refererHost=$effectiveRefererHost"
             )
             runOnUiThread {
                 stateLabel.text = "RETRYING (${(delayMs + 999L) / 1000L}s)"
@@ -732,6 +752,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            applyAutoVideoFamilyConstraint(tracks)
             updateStatusPill(tracks)
             applyContentFrameRate(tracks)
             if (trackPicker.visibility == View.VISIBLE && pickerMode != PickerMode.NONE) {
@@ -754,19 +775,149 @@ class PlayerActivity : AppCompatActivity() {
         override fun onPlayerError(error: PlaybackException) {
             val cause = error.cause
             val httpCode = (cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
-            val redacted = MediaPlayerHelper.redactUrlForLog(validatedUrl)
             if (httpCode != null) {
-                Log.e(TAG, "Playback error code=${error.errorCodeName} http=$httpCode url=$redacted")
+                Log.e(TAG, "Playback error code=${error.errorCodeName} http=$httpCode")
                 bufferingView.visibility = View.GONE
                 val msg = MediaPlayerHelper.formatHttpStatusError(httpCode)
                 showError("Could not play stream ($msg).\nTry opening in an external player.")
                 return
             }
-            Log.e(TAG, "Playback error code=${error.errorCodeName} url=$redacted")
+            val isDecoderErr = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+            if (isDecoderErr && !decoderRecoveryAttempted) {
+                decoderRecoveryAttempted = true
+                val failingFamily = getCurrentlySelectedVideoFamily()
+                if (failingFamily != null) excludedAutoFamilies.add(failingFamily)
+                preferSaferAutoTrack = true
+                userManualQualityOverride = false
+                currentAutoOverride = null
+                val resumePos = (player?.currentPosition?.takeIf { it > 0L } ?: lastKnownPositionMs).coerceAtLeast(0L)
+                Log.w(
+                    TAG,
+                    "Decoder error code=${error.errorCodeName}; attempting single recovery at posMs=$resumePos excluded=${excludedAutoFamilies.size}"
+                )
+                errorOverlay.visibility = View.GONE
+                stateLabel.text = "RECOVERING"
+                bufferingView.visibility = View.VISIBLE
+                recreatePlayerAtPosition(resumePos)
+                return
+            }
+            Log.e(TAG, "Playback error code=${error.errorCodeName}")
             bufferingView.visibility = View.GONE
             val detail = error.message?.take(120) ?: error.errorCodeName
             showError("Could not play stream ($detail).\nTry opening in an external player.")
         }
+    }
+
+    private fun buildVideoFamilyCaps(): MediaPlayerHelper.VideoFamilyCaps {
+        return try {
+            val cap = MediaCapabilityProbe.getCapability(this)
+            val hdr = cap.supportedHdrTypes
+            val dvSupported = hdr.contains(android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION) &&
+                (cap.videoProfile(MediaCapabilityProbe.MIME_DV)?.hasHardware == true)
+            val hdr10Supported = hdr.contains(android.view.Display.HdrCapabilities.HDR_TYPE_HDR10)
+            val hlgSupported = hdr.contains(android.view.Display.HdrCapabilities.HDR_TYPE_HLG)
+            MediaPlayerHelper.VideoFamilyCaps(
+                hwAvc = cap.videoProfile(MediaCapabilityProbe.MIME_AVC)?.hasHardware ?: true,
+                hwHevc = cap.videoProfile(MediaCapabilityProbe.MIME_HEVC)?.hasHardware == true,
+                hwVp9 = cap.videoProfile(MediaCapabilityProbe.MIME_VP9)?.hasHardware == true,
+                hwAv1 = cap.videoProfile(MediaCapabilityProbe.MIME_AV1)?.hasHardware == true,
+                supportsHdr10 = hdr10Supported,
+                supportsHlg = hlgSupported,
+                supportsDv = dvSupported
+            )
+        } catch (_: Throwable) {
+            MediaPlayerHelper.VideoFamilyCaps()
+        }
+    }
+
+    private fun getCurrentlySelectedVideoFamily(): MediaPlayerHelper.VideoFamilyKey? {
+        val tracks = player?.currentTracks ?: return currentAutoOverride?.family
+        for (group in tracks.groups) {
+            if (group.type == C.TRACK_TYPE_VIDEO && group.isSelected) {
+                for (i in 0 until group.length) {
+                    if (group.isTrackSelected(i)) {
+                        val f = group.getTrackFormat(i)
+                        return MediaPlayerHelper.classifyVideoFamily(
+                            f.sampleMimeType,
+                            f.codecs,
+                            f.colorInfo?.colorTransfer ?: -1
+                        )
+                    }
+                }
+            }
+        }
+        return currentAutoOverride?.family
+    }
+
+    private fun applyAutoVideoFamilyConstraint(tracks: Tracks) {
+        if (userManualQualityOverride) return
+        val p = player ?: return
+        val candidates = ArrayList<MediaPlayerHelper.VideoTrackCandidate>()
+        val videoGroups = ArrayList<Tracks.Group>()
+        for (group in tracks.groups) {
+            if (group.type != C.TRACK_TYPE_VIDEO) continue
+            val gIdx = videoGroups.size
+            videoGroups.add(group)
+            for (i in 0 until group.length) {
+                val f = group.getTrackFormat(i)
+                candidates.add(
+                    MediaPlayerHelper.VideoTrackCandidate(
+                        groupIndex = gIdx,
+                        trackIndex = i,
+                        supported = group.isTrackSupported(i),
+                        width = f.width,
+                        height = f.height,
+                        bitrate = f.bitrate,
+                        mimeType = f.sampleMimeType,
+                        codecs = f.codecs,
+                        colorTransfer = f.colorInfo?.colorTransfer ?: -1,
+                        frameRate = f.frameRate,
+                        roleFlags = f.roleFlags
+                    )
+                )
+            }
+        }
+        if (candidates.isEmpty()) return
+        val selection = MediaPlayerHelper.selectAutoVideoFamily(
+            candidates = candidates,
+            caps = buildVideoFamilyCaps(),
+            excludedFamilies = excludedAutoFamilies,
+            preferSafer = preferSaferAutoTrack
+        ) ?: return
+        val targetGroup = videoGroups.getOrNull(selection.groupIndex) ?: return
+        val existing = p.trackSelectionParameters.overrides[targetGroup.mediaTrackGroup]
+        if (currentAutoOverride == selection && existing?.trackIndices == selection.trackIndices) {
+            return
+        }
+        currentAutoOverride = selection
+        Log.i(
+            TAG,
+            "Auto video family=${selection.family.codecFamily}/${selection.family.hdrFamily} rungs=${selection.trackIndices.size} safer=$preferSaferAutoTrack"
+        )
+        p.trackSelectionParameters = p.trackSelectionParameters
+            .buildUpon()
+            .setOverrideForType(TrackSelectionOverride(targetGroup.mediaTrackGroup, selection.trackIndices))
+            .build()
+    }
+
+    private fun recreatePlayerAtPosition(resumePosMs: Long) {
+        val url = validatedUrl ?: return
+        pendingPrepareRunnable?.let {
+            handler.removeCallbacks(it)
+            pendingPrepareRunnable = null
+        }
+        player?.let {
+            it.removeListener(playerListener)
+            it.release()
+        }
+        player = null
+        isPrepared = false
+        currentAutoOverride = null
+        initPlayer(url, startPositionOverrideMs = resumePosMs)
     }
 
     private fun applyContentFrameRate(tracks: Tracks) {
@@ -875,8 +1026,8 @@ class PlayerActivity : AppCompatActivity() {
         for (chipText in chips) {
             val tv = TextView(this).apply {
                 text = chipText
-                textSize = 11f
-                setTextColor(0xFFD6D8FF.toInt())
+                textSize = 14f
+                setTextColor(ContextCompat.getColor(this@PlayerActivity, R.color.accent_primary))
                 background = ContextCompat.getDrawable(this@PlayerActivity, R.drawable.bg_player_meta_chip)
                 setPadding(padH, padV, padH, padV)
             }
@@ -887,8 +1038,7 @@ class PlayerActivity : AppCompatActivity() {
             metaChips.addView(tv, lp)
         }
         val resLabel = MediaPlayerHelper.formatResolutionLabel(w, h)
-        val hasVideoOverride = player?.trackSelectionParameters?.overrides?.keys?.any { it.type == C.TRACK_TYPE_VIDEO } == true
-        labelQuality.text = if (hasVideoOverride && resLabel.isNotEmpty()) resLabel else "Auto"
+        labelQuality.text = if (userManualQualityOverride && resLabel.isNotEmpty()) resLabel else "Auto"
     }
 
     private fun openPicker(mode: PickerMode) {
@@ -925,7 +1075,7 @@ class PlayerActivity : AppCompatActivity() {
         val btn = Button(this).apply {
             text = label
             isAllCaps = false
-            textSize = 13f
+            textSize = 14f
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(24, 14, 24, 14)
             background = ContextCompat.getDrawable(this@PlayerActivity, R.drawable.bg_player_picker_row)
@@ -1001,12 +1151,14 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
             PickerMode.QUALITY -> {
-                val hasVideoOverride = p.trackSelectionParameters.overrides.keys.any { it.type == C.TRACK_TYPE_VIDEO }
-                addPickerRow("Auto", !hasVideoOverride) {
+                addPickerRow("Auto", !userManualQualityOverride) {
+                    userManualQualityOverride = false
+                    currentAutoOverride = null
                     p.trackSelectionParameters = p.trackSelectionParameters
                         .buildUpon()
                         .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                         .build()
+                    applyAutoVideoFamilyConstraint(p.currentTracks)
                 }
                 for (group in tracks.groups) {
                     if (group.type != C.TRACK_TYPE_VIDEO) continue
@@ -1022,7 +1174,9 @@ class PlayerActivity : AppCompatActivity() {
                         val label = MediaPlayerHelper.formatVideoTrackLabel(
                             f.width, f.height, f.sampleMimeType, f.codecs, f.frameRate, isHdr, isDv
                         )
-                        addPickerRow(label, hasVideoOverride && group.isTrackSelected(i)) {
+                        addPickerRow(label, userManualQualityOverride && group.isTrackSelected(i)) {
+                            userManualQualityOverride = true
+                            currentAutoOverride = null
                             p.trackSelectionParameters = p.trackSelectionParameters
                                 .buildUpon()
                                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
@@ -1067,7 +1221,7 @@ class PlayerActivity : AppCompatActivity() {
                         val btn = Button(this).apply {
                             text = mode.label
                             isAllCaps = false
-                            textSize = 13f
+                            textSize = 14f
                             maxLines = 1
                             gravity = Gravity.START or Gravity.CENTER_VERTICAL
                             setPadding(18, 12, 18, 12)
@@ -1164,6 +1318,7 @@ class PlayerActivity : AppCompatActivity() {
         val p = player ?: return
         val url = pageUrlForCw ?: return
         val posMs = p.currentPosition.coerceAtLeast(0L)
+        if (posMs > 0L) lastKnownPositionMs = posMs
         val durMs = p.duration.coerceAtLeast(0L)
         if (posMs < 2_000L || durMs <= 0L) return
         if (!heroFrameCaptured && p.playbackState == Player.STATE_READY) {
@@ -1187,16 +1342,19 @@ class PlayerActivity : AppCompatActivity() {
         if (heroFrameCaptured || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         if (surfaceView.width <= 0 || surfaceView.height <= 0 || !surfaceView.holder.surface.isValid) return
         heroFrameCaptured = true
-        val existing = dev.veyra.tv.browser.storage.HeroThumbnailCache.get(this, pageUrl)
-        if (existing != null && !existing.isRecycled && existing.width >= 640) return
+        if (dev.veyra.tv.browser.storage.HeroThumbnailCache.hasCached(this, pageUrl)) return
         try {
-            val outBmp = android.graphics.Bitmap.createBitmap(960, 540, android.graphics.Bitmap.Config.ARGB_8888)
+            val outBmp = android.graphics.Bitmap.createBitmap(
+                dev.veyra.tv.browser.storage.HeroThumbnailCache.MAX_WIDTH,
+                dev.veyra.tv.browser.storage.HeroThumbnailCache.MAX_HEIGHT,
+                android.graphics.Bitmap.Config.ARGB_8888
+            )
             android.view.PixelCopy.request(
                 surfaceView,
                 outBmp,
                 { copyResult ->
                     if (copyResult == android.view.PixelCopy.SUCCESS && !isBlackFrame(outBmp)) {
-                        dev.veyra.tv.browser.storage.HeroThumbnailCache.put(this, pageUrl, outBmp)
+                        dev.veyra.tv.browser.storage.HeroThumbnailCache.put(this, pageUrl, outBmp, cacheInMemory = false)
                     } else {
                         outBmp.recycle()
                         heroFrameCaptured = false

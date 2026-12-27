@@ -30,7 +30,8 @@ class VeyraWebViewClient(
     private val onPageErrorCallback: (() -> Unit)? = null,
     private val onPageCommitVisibleCallback: ((url: String) -> Unit)? = null,
     private val isOnlineSupplier: () -> Boolean = { true },
-    private val onMainFrameErrorCallback: ((errorCode: Int, description: String?, failingUrl: String) -> Unit)? = null
+    private val onMainFrameErrorCallback: ((errorCode: Int, description: String?, failingUrl: String) -> Unit)? = null,
+    private val onUserGestureNavigationCallback: (() -> Unit)? = null
 ) : WebViewClient() {
 
     @Volatile
@@ -200,6 +201,9 @@ class VeyraWebViewClient(
         val isShieldActive = ContentBlocker.isShieldActiveForUrl(currentMainUrl)
         val isRedirect = request?.isRedirect == true
         val hasWebViewGesture = request?.hasGesture() == true
+        if (hasWebViewGesture && !isRedirect) {
+            onUserGestureNavigationCallback?.invoke()
+        }
         if (RedirectGuard.shouldBlockNavigation(
                 currentUrl = currentMainUrl,
                 targetUrl = url,
@@ -519,7 +523,7 @@ class VeyraWebViewClient(
             ?: currentMainUrl?.takeUnless { WebErrorRecovery.isErrorPageUrl(it) }
             ?: view?.url?.takeUnless { WebErrorRecovery.isErrorPageUrl(it) }
             ?: ""
-        android.util.Log.e("VeyraNav", "onReceivedError ($errorCode): $description for $targetUrl")
+        android.util.Log.e("VeyraNav", "onReceivedError ($errorCode): $description for host=${UrlHandler.extractHostForLog(targetUrl)}")
 
         if (WebErrorRecovery.isBenignError(errorCode, description)) {
             return
@@ -557,7 +561,7 @@ class VeyraWebViewClient(
         super.onReceivedHttpError(view, request, errorResponse)
         if (request?.isForMainFrame == true) {
             val statusCode = errorResponse?.statusCode ?: 0
-            android.util.Log.e("VeyraNav", "onReceivedHttpError ($statusCode): ${request.url}")
+            android.util.Log.e("VeyraNav", "onReceivedHttpError ($statusCode): host=${UrlHandler.extractHostForLog(request.url?.toString())}")
             if (statusCode >= 500) {
                 onPageErrorCallback?.invoke()
             }
