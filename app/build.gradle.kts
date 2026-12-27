@@ -42,8 +42,8 @@ android {
         applicationId = "dev.veyra.tv.browser"
         minSdk = 25
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.6.0"
+        versionCode = 16
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
