@@ -29,7 +29,9 @@ class RemoteNsdAdvertiser(context: Context) {
         }
 
         val listener = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(serviceInfo: NsdServiceInfo?) {}
+            override fun onServiceRegistered(serviceInfo: NsdServiceInfo?) {
+                // Intentional no-op
+            }
             override fun onRegistrationFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) {
                 synchronized(this@RemoteNsdAdvertiser) {
                     if (activeListener === this) {
@@ -37,8 +39,12 @@ class RemoteNsdAdvertiser(context: Context) {
                     }
                 }
             }
-            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo?) {}
-            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) {}
+            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo?) {
+                // Intentional no-op
+            }
+            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) {
+                // Intentional no-op
+            }
         }
 
         activeListener = listener

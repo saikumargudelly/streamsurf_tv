@@ -57,7 +57,7 @@ object UrlHandler {
     fun fallbackSearch(query: String, searchBase: String = DEFAULT_SEARCH_URL): String {
         val encoded = try {
             URLEncoder.encode(query.trim(), "UTF-8")
-        } catch (e: Exception) {
+        } catch (_: java.io.UnsupportedEncodingException) {
             query.trim()
         }
         return "$searchBase$encoded"

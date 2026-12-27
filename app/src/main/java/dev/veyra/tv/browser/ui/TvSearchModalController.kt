@@ -206,13 +206,17 @@ class TvSearchModalController(
             }
         }
         etInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                // Intentional no-op
+            }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val hasText = !s.isNullOrEmpty()
                 btnClear.visibility = if (hasText) View.VISIBLE else View.GONE
                 updateFocusGraph()
             }
-            override fun afterTextChanged(s: Editable?) {}
+            override fun afterTextChanged(s: Editable?) {
+                // Intentional no-op
+            }
         })
 
         btnClear.setOnClickListener {

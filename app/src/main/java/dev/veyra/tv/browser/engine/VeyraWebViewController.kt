@@ -734,7 +734,7 @@ class VeyraWebViewController(
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                     try { WebViewCompat.removeWebMessageListener(wv, YOUTUBE_MESSAGE_LISTENER_NAME) } catch (_: Throwable) {}
                 }
-                try { wv.webViewClient = android.webkit.WebViewClient() } catch (_: Throwable) {}
+                try { wv.webViewClient = SafeTeardownWebViewClient } catch (_: Throwable) {}
                 try { wv.webChromeClient = null } catch (_: Throwable) {}
                 try { wv.removeAllViews() } catch (_: Throwable) {}
             }

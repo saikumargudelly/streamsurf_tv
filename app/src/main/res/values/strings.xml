@@ -8,8 +8,6 @@
     <string name="nav_reload">Reload</string>
     <string name="nav_home">Home</string>
     <string name="nav_bookmark">Bookmark</string>
-    <string name="nav_volume_down">Volume Down</string>
-    <string name="nav_volume_up">Volume Up</string>
     <string name="bookmark_added">Added to Bookmarks</string>
     <string name="bookmark_removed">Removed from Bookmarks</string>
     <string name="renderer_crashed_message">The webpage rendering process terminated. The page has been reloaded.</string>
