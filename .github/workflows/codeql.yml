@@ -1,0 +1,109 @@
+name: CodeQL
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '23 4 * * 1'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      security-events: write
+      actions: read
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        language:
+          - actions
+          - java-kotlin
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check if relevant files changed
+        id: changes
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "run_codeql=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            FILES=$(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.sha }}" || true)
+          elif [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ] || [ -z "${{ github.event.before }}" ]; then
+            echo "run_codeql=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          else
+            FILES=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" || true)
+          fi
+
+          if [ -z "$FILES" ]; then
+            echo "No diff detected; running CodeQL as fallback."
+            echo "run_codeql=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Changed files:"
+          echo "$FILES"
+
+          if [ "${{ matrix.language }}" = "actions" ]; then
+            MATCHES=$(echo "$FILES" | grep -E '^\.github/' || true)
+            if [ -z "$MATCHES" ]; then
+              echo "No .github/ changes; skipping CodeQL actions analysis."
+              echo "run_codeql=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "run_codeql=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            NON_DOC=$(echo "$FILES" | grep -vE '(\.md$|^docs/|^LICENSE$)' || true)
+            if [ -z "$NON_DOC" ]; then
+              echo "Doc-only change detected; skipping CodeQL java-kotlin analysis."
+              echo "run_codeql=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "run_codeql=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Set up JDK 17
+        if: steps.changes.outputs.run_codeql == 'true' && matrix.language == 'java-kotlin'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        if: steps.changes.outputs.run_codeql == 'true' && matrix.language == 'java-kotlin'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Initialize CodeQL
+        if: steps.changes.outputs.run_codeql == 'true'
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+
+      - name: Autobuild
+        if: steps.changes.outputs.run_codeql == 'true' && matrix.language == 'java-kotlin'
+        uses: github/codeql-action/autobuild@v4
+
+      - name: Perform CodeQL Analysis
+        if: steps.changes.outputs.run_codeql == 'true'
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
