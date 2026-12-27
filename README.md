@@ -8,7 +8,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9%2B-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Min SDK](https://img.shields.io/badge/Min%20SDK-25%20(Android%207.1%2B)-3DDC84?logo=android&logoColor=white)](https://github.com/saikumargudelly/streamsurf_tv)
 [![Zero GMS](https://img.shields.io/badge/Google%20Play%20Services-None-00C853)](docs/adr/001-zero-gms-and-r8-full-mode.md)
-[![APK Size](https://img.shields.io/badge/R8%20Release%20APK-1.97%20MB%20(1.88%20MiB)-1E88E5)](https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v1.0.1)
+[![APK Size](https://img.shields.io/badge/R8%20Release%20APK-2.56%20MB%20(2.44%20MiB)-1E88E5)](https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v1.0.1)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
 <p align="center">
@@ -30,7 +30,7 @@ Budget Android TVs, Google TV dongles, and Fire TV sticks (1–2 GB RAM) punish 
 **StreamSurf TV** (`dev.veyra.tv.browser`) solves this with strict hardware-first engineering:
 
 - **Zero Google Play Services (GMS):** No Firebase, Crashlytics, or Play Core dependencies—runs cleanly on Fire OS 6+ and AOSP TV boxes.
-- **1.84 MiB / 1.92 MB R8 APK:** Pure Kotlin and native Android Views (`1,924,353` bytes; zero GMS/Firebase dependencies).
+- **2.44 MiB / 2.56 MB R8 APK:** Pure Kotlin and native Android Views (`2,563,493` bytes; zero GMS/Firebase dependencies).
 - **75.0 MiB Cold-Start Host Total PSS:** Uses a single active browser engine (`0` Home WebViews, `sandboxed_process0` absent on cold start, `14.2 MiB` Graphics) and reclaims `68.0 MB` (`-24.3%`) after 80 s idle on Home.
 - **870 ms Cold Start (3-Run Median):** `speed-profile` + binary `RuleIndex` snapshot (`rule_index.bin`) with `907 ms` WaitTime and `0` Missed Vsync / `0` Slow UI thread on 15 Home D-pad scroll events (`30 ms` `p50`).
 
@@ -62,7 +62,7 @@ Budget Android TVs, Google TV dongles, and Fire TV sticks (1–2 GB RAM) punish 
 1. **Single-Engine Low-RAM Design:** Keeps one active browser engine instead of per-tab processes, dropping renderer priority on Home and tearing down idle sessions after 75–80 s (`75.0 MiB` cold-start Home Host PSS, reclaiming `68.0 MB` / `-24.3%` combined PSS vs. active YouTube TV).
 2. **Hybrid D-Pad + Virtual Pointer Switching:** Uses native D-pad navigation on Home and 10-foot TV apps, and switches to a smooth virtual cursor on desktop sites—with per-host manual overrides remembered.
 3. **Built-In Stream-Safe Ad Shield v5:** Blocks ad networks, VAST/VMAP XML, trackers, and SSAI ad segments across HLS `.m3u8` + MPEG-DASH `.mpd` while leaving media chunks untouched.
-4. **Lazy-Loaded 10-Foot UI:** Defers inflation of drawers, modals, History, and Tabs until opened, keeping the R8-minified APK at **1.84 MiB / 1.92 MB** (`870 ms` cold-start median) with `0` Missed Vsync on Home D-pad scroll.
+4. **Lazy-Loaded 10-Foot UI:** Defers inflation of drawers, modals, History, and Tabs until opened, keeping the R8-minified APK at **2.44 MiB / 2.56 MB** (`870 ms` cold-start median) with `0` Missed Vsync on Home D-pad scroll.
 
 <details>
 <summary>For Developers: Architecture &amp; Codebase Map</summary>
