@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/demo_streamsurf_v03.gif" width="100%" alt="StreamSurf TV v0.3.0 Feature Demo" />
+  <img src="docs/assets/streamsurf-tv-v1-demo.gif" width="100%" alt="StreamSurf TV v1.0.0 Demo" />
 </p>
 
 ---

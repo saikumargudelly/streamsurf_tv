@@ -263,9 +263,7 @@ object BrowserPreferences {
         getPrefs(context).edit().putBoolean(KEY_HTTPS_FIRST_ENABLED, enabled).apply()
     }
 
-    fun isSponsorBlockEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_SPONSORBLOCK_ENABLED, false)
-    }
+    fun isSponsorBlockEnabled(context: Context): Boolean = true
 
     fun setSponsorBlockEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SPONSORBLOCK_ENABLED, enabled).apply()

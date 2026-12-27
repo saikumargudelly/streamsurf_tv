@@ -4541,26 +4541,6 @@ class MainActivity : AppCompatActivity() {
                     showHudToast(if (next) "Desktop Mode: ON" else "Desktop Mode: OFF")
                 },
                 TvSideDrawerController.DrawerItem.Action(
-                    iconRes = R.drawable.ic_ott_youtube,
-                    title = "YouTube SponsorBlock",
-                    badge = if (BrowserPreferences.isSponsorBlockEnabled(this)) "ON" else "OFF",
-                    badgeActive = BrowserPreferences.isSponsorBlockEnabled(this),
-                    dismissOnClick = false
-                ) { handle ->
-                    val next = !BrowserPreferences.isSponsorBlockEnabled(this)
-                    BrowserPreferences.setSponsorBlockEnabled(this, next)
-                    handle.updateBadge(if (next) "ON" else "OFF", next)
-                    showHudToast(
-                        if (next) "YouTube SponsorBlock: ON" else "YouTube SponsorBlock: OFF"
-                    )
-                    if (next && controller.currentUrl?.contains("youtube.com/tv", ignoreCase = true) == true) {
-                        controller.webView?.evaluateJavascript(
-                            dev.veyra.tv.browser.filter.SponsorBlockClient.buildYouTubeTvBridgeScript(),
-                            null
-                        )
-                    }
-                },
-                TvSideDrawerController.DrawerItem.Action(
                     iconRes = R.drawable.ic_nav_fullscreen,
                     title = "Video Quality",
                     subtitle = dev.veyra.tv.browser.media.MediaCapabilityProbe.getCapability(this).formatCapabilityBadge(),
