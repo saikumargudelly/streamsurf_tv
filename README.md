@@ -5,12 +5,12 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9%2B-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Min SDK](https://img.shields.io/badge/Min%20SDK-25%20(Android%207.1%2B)-3DDC84?logo=android&logoColor=white)](https://github.com/saikumargudelly/streamsurf_tv)
 [![Zero GMS](https://img.shields.io/badge/Google%20Play%20Services-None-00C853)](docs/adr/001-zero-gms-and-r8-full-mode.md)
-[![APK Size](https://img.shields.io/badge/R8%20Release%20APK-1.97%20MB%20(1.88%20MiB)-1E88E5)](https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v1.0.0)
+[![APK Size](https://img.shields.io/badge/R8%20Release%20APK-1.97%20MB%20(1.88%20MiB)-1E88E5)](https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v1.0.1)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
 <p align="center">
   <a href="https://streamsurftv.io/"><strong>streamsurftv.io</strong></a> •
-  <a href="https://github.com/saikumargudelly/streamsurf_tv/releases/download/v1.0.0/veyra-tv-v1.0.0-release.apk"><strong>Download Latest APK (v1.0.0)</strong></a> •
+  <a href="https://github.com/saikumargudelly/streamsurf_tv/releases/download/v1.0.1/veyra-tv-v1.0.1-release.apk"><strong>Download Latest APK (v1.0.1)</strong></a> •
   <a href="CHANGELOG.md"><strong>Changelog</strong></a>
 </p>
 
@@ -103,14 +103,14 @@ Budget Android TVs, Google TV dongles, and Fire TV sticks (1–2 GB RAM) punish 
 # Connect to your Android TV / Google TV / Fire TV over Wi-Fi or Ethernet
 adb connect <TV-IP-ADDRESS>:5555
 
-# Install the v1.0.0 release APK
-adb install -r veyra-tv-v1.0.0-release.apk
+# Install the v1.0.1 release APK
+adb install -r veyra-tv-v1.0.1-release.apk
 
 # Launch StreamSurf TV
 adb shell am start -W -n dev.veyra.tv.browser/.ui.MainActivity
 ```
 
-*(You can also download `https://github.com/saikumargudelly/streamsurf_tv/releases/download/v1.0.0/veyra-tv-v1.0.0-release.apk` directly on your TV using an app like Downloader by AFTVnews.)*
+*(You can also download `https://github.com/saikumargudelly/streamsurf_tv/releases/download/v1.0.1/veyra-tv-v1.0.1-release.apk` directly on your TV using an app like Downloader by AFTVnews.)*
 
 ### Build from Source
 

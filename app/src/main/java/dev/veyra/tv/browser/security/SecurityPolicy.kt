@@ -185,7 +185,9 @@ object SecurityPolicy {
 
                 // 1. YouTube TV & Desktop Cosmetic Ad Hiding CSS
                 var styleId = 'veyra-yt-tv-adblock-style';
-                if (!document.getElementById(styleId)) {
+                function injectYtAdStyle() {
+                    var target = document.head || document.documentElement;
+                    if (!target || document.getElementById(styleId)) return;
                     var st = document.createElement('style');
                     st.id = styleId;
                     st.textContent =
@@ -200,8 +202,19 @@ object SecurityPolicy {
                         '#player-ads, #masthead-ad, .masthead-ad ' +
                         '{ opacity: 0 !important; pointer-events: none !important; } ' +
                         '#movie_player.ad-showing video, #movie_player.ad-interrupting video { opacity: 0 !important; } ' +
+                        '@keyframes veyraSpin { from { transform: translate(-50%, -50%) rotate(0deg); } to { transform: translate(-50%, -50%) rotate(360deg); } } ' +
+                        'html[data-veyra-skip-profile="1"] { background: #0B0B0B !important; } ' +
+                        'html[data-veyra-skip-profile="1"] body { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; } ' +
+                        'html[data-veyra-skip-profile="1"]::before { content: ""; position: fixed; top: calc(50% - 14px); left: 50%; width: 44px; height: 44px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.14); border-top-color: #FFFFFF; box-sizing: border-box; transform: translate(-50%, -50%); animation: veyraSpin 0.78s linear infinite; z-index: 2147483647; pointer-events: none; will-change: transform; } ' +
+                        'html[data-veyra-skip-profile="1"]::after { content: "LOADING"; position: fixed; top: calc(50% + 34px); left: 50%; transform: translateX(-50%); font-family: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 13px; font-weight: 600; letter-spacing: 0.24em; color: rgba(255,255,255,0.62); z-index: 2147483647; pointer-events: none; } ' +
+                        'html[data-veyra-fade-in="1"] body { transition: opacity 240ms cubic-bezier(0.2, 0, 0, 1) !important; } ' +
+                        'html[data-veyra-skip-profile="1"] ytlr-who-is-watching, html[data-veyra-skip-profile="1"] ytlr-who-is-watching-renderer, html[data-veyra-skip-profile="1"] ytlr-account-selector, html[data-veyra-skip-profile="1"] ytlr-account-selector-renderer, html[data-veyra-skip-profile="1"] [class*="who-is-watching"], html[data-veyra-skip-profile="1"] [id*="who-is-watching"] { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; } ' +
                         '.ytp-cued-thumbnail-overlay, .ytp-cued-thumbnail-overlay-image, .ytp-spinner, .ytp-spinner-container { opacity: 1 !important; visibility: visible !important; }';
-                    (document.head || document.documentElement).appendChild(st);
+                    target.appendChild(st);
+                }
+                injectYtAdStyle();
+                if (!document.getElementById(styleId)) {
+                    document.addEventListener('DOMContentLoaded', injectYtAdStyle, { once: true });
                 }
 
                 // 8b. Hide Chromium's native shadow-DOM video play/loader overlay on OTT players
@@ -270,10 +283,22 @@ object SecurityPolicy {
                         }
                         for (var k in node) {
                             if (!Object.prototype.hasOwnProperty.call(node, k)) continue;
+                            if (k === 'adPlacements' || k === 'playerAds' || k === 'adSlots') {
+                                var adVal = node[k];
+                                if (adVal && (!Array.isArray(adVal) || adVal.length)) {
+                                    node[k] = [];
+                                    modified = true;
+                                }
+                                continue;
+                            }
                             if (k === 'adBreakParams' || k === 'adBreakHeartbeatParams' || k === 'adThrottles' || k === 'playerLegacyDesktopWatchAdsRenderer' || isSurveyRendererKey(k)) {
                                 delete node[k];
                                 modified = true;
                                 continue;
+                            }
+                            if (k === 'playerConfig' && node[k] && typeof node[k] === 'object' && node[k].adConfig) {
+                                delete node[k].adConfig;
+                                modified = true;
                             }
                             if (YOUTUBE_SKIP_WALK_KEYS[k]) continue;
                             var val = node[k];
@@ -291,7 +316,9 @@ object SecurityPolicy {
                         return !!(s && (
                             s.indexOf('/youtubei/v1/player') !== -1 ||
                             s.indexOf('/youtubei/v1/next') !== -1 ||
-                            s.indexOf('/youtubei/v1/ad_break') !== -1
+                            s.indexOf('/youtubei/v1/ad_break') !== -1 ||
+                            s.indexOf('/youtubei/v1/get_watch') !== -1 ||
+                            s.indexOf('/youtubei/v1/reel/reel_item_watch') !== -1
                         ));
                     }
 
@@ -330,6 +357,7 @@ object SecurityPolicy {
                             if (label.indexOf('switch account') !== -1 || (label.indexOf('accounts') !== -1 && !!item.closest('ytlr-guide, [id*="guide"]'))) {
                                 userRequestedAccountSwitch = true;
                                 window.__veyra_profile_auto_selected = false;
+                                clearSkipProfileMask();
                             }
                         } catch(e) {}
                     }
@@ -352,6 +380,7 @@ object SecurityPolicy {
                                     window.__veyraYtBridge.postMessage(JSON.stringify({ type: 'exitToBrowserHome' }));
                                     return true;
                                 }
+                                if (typeof setSkipProfileMask === 'function') setSkipProfileMask();
                             }
                             var h = (location.hash || '').toLowerCase();
                             if (h === '#/' || h.indexOf('#/browse') === 0 || h.indexOf('c=fewhat_to_watch') !== -1) {
@@ -387,12 +416,103 @@ object SecurityPolicy {
                     window.addEventListener('hashchange', scrubProfileHistory, true);
                     window.addEventListener('popstate', scrubProfileHistory, true);
 
+                    var skipProfileMaskTimer = null;
+                    var skipProfilePostClickAt = 0;
+                    var bootWantsWatch = (location.hash || '').toLowerCase().indexOf('#/watch') === 0;
+                    var PROFILE_PICKER_SEL = 'ytlr-who-is-watching, ytlr-who-is-watching-renderer, ytlr-account-selector, ytlr-account-selector-renderer, [class*="who-is-watching"], [id*="who-is-watching"]';
+                    function isWatchVideoPlaying() {
+                        try {
+                            var v = document.querySelector('video');
+                            return !!(v && !v.paused && v.readyState >= 2 && v.currentTime > 0);
+                        } catch(e) {
+                            return false;
+                        }
+                    }
+                    function setSkipProfileMask() {
+                        try {
+                            if (location.pathname.indexOf('/tv') !== 0) return;
+                            if (userRequestedAccountSwitch || window.__veyra_profile_auto_selected) return;
+                            var root = document.documentElement;
+                            if (!root) return;
+                            root.setAttribute('data-veyra-skip-profile', '1');
+                            if (skipProfileMaskTimer === null) {
+                                skipProfileMaskTimer = setTimeout(clearSkipProfileMask, bootWantsWatch ? 22000 : 10000);
+                            }
+                        } catch(e) {}
+                    }
+                    function clearSkipProfileMask() {
+                        try {
+                            if (skipProfileMaskTimer !== null) {
+                                clearTimeout(skipProfileMaskTimer);
+                                skipProfileMaskTimer = null;
+                            }
+                            var root = document.documentElement;
+                            if (root && root.getAttribute('data-veyra-skip-profile') === '1') {
+                                root.setAttribute('data-veyra-fade-in', '1');
+                                root.removeAttribute('data-veyra-skip-profile');
+                                setTimeout(function() {
+                                    try {
+                                        if (document.documentElement) {
+                                            document.documentElement.removeAttribute('data-veyra-fade-in');
+                                        }
+                                    } catch(e) {}
+                                }, 300);
+                            }
+                        } catch(e) {}
+                    }
+                    function maybeClearAfterProfileClick() {
+                        if (userRequestedAccountSwitch) {
+                            clearSkipProfileMask();
+                            return;
+                        }
+                        var pickerStillThere = !!document.querySelector(PROFILE_PICKER_SEL);
+                        var elapsed = Date.now() - skipProfilePostClickAt;
+                        if (bootWantsWatch && !isWatchVideoPlaying() && elapsed < 16000) {
+                            setTimeout(maybeClearAfterProfileClick, 100);
+                            return;
+                        }
+                        if (!pickerStillThere || elapsed >= 1800) {
+                            clearSkipProfileMask();
+                        } else {
+                            setTimeout(maybeClearAfterProfileClick, 100);
+                        }
+                    }
+
                     function tryAutoBypassProfilePicker() {
                         try {
-                            if (userRequestedAccountSwitch || window.__veyra_profile_auto_selected) return false;
+                            if (location.pathname.indexOf('/tv') !== 0) return false;
+                            if (userRequestedAccountSwitch) {
+                                clearSkipProfileMask();
+                                return false;
+                            }
+                            if (window.__veyra_profile_auto_selected) {
+                                // Keep the loader visible until picker unmounts (and video starts if resuming #/watch)
+                                if (skipProfilePostClickAt > 0 &&
+                                    document.documentElement &&
+                                    document.documentElement.getAttribute('data-veyra-skip-profile') === '1') {
+                                    var elapsed = Date.now() - skipProfilePostClickAt;
+                                    var readyToReveal = bootWantsWatch
+                                        ? (isWatchVideoPlaying() || elapsed >= 16000)
+                                        : (!document.querySelector(PROFILE_PICKER_SEL) || elapsed >= 1800);
+                                    if (readyToReveal) {
+                                        clearSkipProfileMask();
+                                    }
+                                }
+                                return false;
+                            }
                             var h = (location.hash || '').toLowerCase();
-                            var pickerRoot = document.querySelector('ytlr-who-is-watching, ytlr-account-selector');
-                            if (h.indexOf('who-is-watching') === -1 && !pickerRoot) return false;
+                            var pickerRoot = document.querySelector(PROFILE_PICKER_SEL);
+                            var hasHomeShell = !!document.querySelector('ytlr-pivot-bar-renderer, ytlr-guide, #movie_player');
+                            var looseAvatarPicker = !hasHomeShell && !!document.querySelector('ytlr-avatar-lockup-renderer');
+                            if (h.indexOf('who-is-watching') === -1 && !pickerRoot && !looseAvatarPicker) {
+                                if (bootWantsWatch) {
+                                    if (isWatchVideoPlaying()) clearSkipProfileMask();
+                                } else if (hasHomeShell) {
+                                    clearSkipProfileMask();
+                                }
+                                return false;
+                            }
+                            setSkipProfileMask();
                             var scope = pickerRoot || document;
                             var candidates = scope.querySelectorAll('ytlr-avatar-lockup-renderer, ytlr-button-renderer, [role="button"], button');
                             for (var i = 0; i < candidates.length; i++) {
@@ -411,31 +531,46 @@ object SecurityPolicy {
                                     el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
                                 } catch(e) {}
                                 try { el.click(); } catch(e) {}
+                                skipProfilePostClickAt = Date.now();
+                                setTimeout(maybeClearAfterProfileClick, 150);
                                 return true;
                             }
                         } catch(e) {}
                         return false;
                     }
 
-                    // Continuous MutationObserver + 500ms retry up to 8s on initial boot for async ytlr-who-is-watching
+                    // Continuous MutationObserver + 100ms retry up to 8s on initial boot for async profile picker
                     (function startProfileObserver() {
                         try {
+                            setSkipProfileMask();
                             var obsStopAt = Date.now() + 8000;
+                            var obsAttached = false;
                             var profileObs = new MutationObserver(function() {
+                                setSkipProfileMask();
                                 if (tryAutoBypassProfilePicker() || Date.now() > obsStopAt) {
                                     try { profileObs.disconnect(); } catch(e) {}
                                 }
                             });
-                            var rootTarget = document.documentElement || document.body;
-                            if (rootTarget) {
-                                profileObs.observe(rootTarget, { childList: true, subtree: true });
+                            function attachObs() {
+                                if (obsAttached) return;
+                                var rootTarget = document.documentElement || document.body;
+                                if (rootTarget) {
+                                    obsAttached = true;
+                                    setSkipProfileMask();
+                                    profileObs.observe(rootTarget, { childList: true, subtree: true });
+                                }
+                            }
+                            attachObs();
+                            if (!obsAttached) {
+                                document.addEventListener('DOMContentLoaded', attachObs, { once: true });
                             }
                             var retryTimer = setInterval(function() {
+                                attachObs();
                                 if (tryAutoBypassProfilePicker() || Date.now() > obsStopAt) {
                                     clearInterval(retryTimer);
                                     try { profileObs.disconnect(); } catch(e) {}
                                 }
-                            }, 500);
+                            }, 100);
                         } catch(e) {}
                     })();
 
@@ -523,8 +658,8 @@ object SecurityPolicy {
                                 }
                             }
                             return origFetch.apply(this, arguments).then(function(response) {
-                                var targetUrl = url || (response && response.url ? response.url : '');
-                                if (isYouTubeAdEndpoint(targetUrl)) {
+                                var respUrl = (response && response.url) ? response.url : '';
+                                if (isYouTubeAdEndpoint(url) || isYouTubeAdEndpoint(respUrl)) {
                                     return response.clone().text().then(function(text) {
                                         try {
                                             if (text && AD_OR_SURVEY_MARKER_RE.test(text)) {
@@ -556,61 +691,84 @@ object SecurityPolicy {
                         };
                     }
 
-                    // 2b. Intercept window.XMLHttpRequest for /youtubei/v1/player, /youtubei/v1/next, and /youtubei/v1/ad_break
-                    var OrigXHR = window.XMLHttpRequest;
-                    if (OrigXHR) {
-                        function WrappedXHR() {
-                            var xhr = new OrigXHR();
-                            var reqUrl = '';
-                            var origOpen = xhr.open;
-                            xhr.open = function(method, url) {
-                                reqUrl = (url && url.toString) ? url.toString() : (url || '');
-                                return origOpen.apply(xhr, arguments);
-                            };
-                            var origSend = xhr.send;
-                            xhr.send = function() {
-                                var checkUrl = reqUrl || (xhr.responseURL || '');
-                                if (isYouTubeAdEndpoint(checkUrl)) {
-                                    xhr.addEventListener('readystatechange', function() {
-                                        if (xhr.readyState === 4 && xhr.status === 200) {
-                                            try {
-                                                var isJsonType = xhr.responseType === 'json';
-                                                var isTextType = !xhr.responseType || xhr.responseType === 'text';
-                                                if (isJsonType) {
-                                                    var respObj = xhr.response;
-                                                    if (respObj && typeof respObj === 'object') {
-                                                        var respStr = '';
-                                                        try { respStr = JSON.stringify(respObj); } catch(e) {}
-                                                        if (!respStr || AD_OR_SURVEY_MARKER_RE.test(respStr)) {
-                                                            if (cleanPlayerDataWithFlag(respObj)) {
-                                                                Object.defineProperty(xhr, 'response', { value: respObj, configurable: true });
-                                                            }
-                                                        }
-                                                    }
-                                                } else if (isTextType) {
-                                                    var text = xhr.responseText;
-                                                    if (text && AD_OR_SURVEY_MARKER_RE.test(text)) {
-                                                        var data = JSON.parse(text);
-                                                        if (data) {
-                                                            var modified = cleanPlayerDataWithFlag(data);
-                                                            if (modified) {
-                                                                var cleaned = JSON.stringify(data);
-                                                                Object.defineProperty(xhr, 'responseText', { value: cleaned, configurable: true });
-                                                                Object.defineProperty(xhr, 'response', { value: cleaned, configurable: true });
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            } catch(e) {}
-                                        }
-                                    });
-                                }
-                                return origSend.apply(xhr, arguments);
-                            };
-                            return xhr;
+                    // 2b. Intercept XMLHttpRequest.prototype getters so pruning is independent of listener order
+                    if (window.XMLHttpRequest && XMLHttpRequest.prototype) {
+                        var xhrProto = XMLHttpRequest.prototype;
+                        var origXhrOpen = xhrProto.open;
+                        xhrProto.open = function(method, url) {
+                            this.__veyraYtAdReq = false;
+                            this.__veyraYtPrunedText = undefined;
+                            this.__veyraYtPrunedObj = false;
+                            try {
+                                this.__veyraYtAdReq = isYouTubeAdEndpoint(url && url.toString ? url.toString() : url);
+                            } catch(e) {}
+                            return origXhrOpen.apply(this, arguments);
+                        };
+
+                        function pruneXhrText(xhr, rawText) {
+                            if (typeof rawText !== 'string' || !rawText) return rawText;
+                            if (xhr.__veyraYtPrunedText !== undefined) return xhr.__veyraYtPrunedText;
+                            if (AD_OR_SURVEY_MARKER_RE.test(rawText)) {
+                                try {
+                                    var data = JSON.parse(rawText);
+                                    if (data && cleanPlayerDataWithFlag(data)) {
+                                        xhr.__veyraYtPrunedText = JSON.stringify(data);
+                                        return xhr.__veyraYtPrunedText;
+                                    }
+                                } catch(e) {}
+                            }
+                            xhr.__veyraYtPrunedText = rawText;
+                            return rawText;
                         }
-                        WrappedXHR.prototype = OrigXHR.prototype;
-                        window.XMLHttpRequest = WrappedXHR;
+
+                        var xhrRespTextDesc = Object.getOwnPropertyDescriptor(xhrProto, 'responseText');
+                        if (xhrRespTextDesc && xhrRespTextDesc.get && xhrRespTextDesc.configurable) {
+                            Object.defineProperty(xhrProto, 'responseText', {
+                                configurable: true,
+                                enumerable: xhrRespTextDesc.enumerable,
+                                get: function() {
+                                    var xhr = this;
+                                    var rt = xhr.responseType;
+                                    if (rt !== '' && rt !== 'text') return xhrRespTextDesc.get.call(xhr);
+                                    var val = xhrRespTextDesc.get.call(xhr);
+                                    try {
+                                        if (xhr.readyState === 4 && xhr.status === 200 &&
+                                            (xhr.__veyraYtAdReq || isYouTubeAdEndpoint(xhr.responseURL))) {
+                                            return pruneXhrText(xhr, val);
+                                        }
+                                    } catch(e) {}
+                                    return val;
+                                }
+                            });
+                        }
+
+                        var xhrRespDesc = Object.getOwnPropertyDescriptor(xhrProto, 'response');
+                        if (xhrRespDesc && xhrRespDesc.get && xhrRespDesc.configurable) {
+                            Object.defineProperty(xhrProto, 'response', {
+                                configurable: true,
+                                enumerable: xhrRespDesc.enumerable,
+                                get: function() {
+                                    var xhr = this;
+                                    var val = xhrRespDesc.get.call(xhr);
+                                    try {
+                                        if (xhr.readyState === 4 && xhr.status === 200 &&
+                                            (xhr.__veyraYtAdReq || isYouTubeAdEndpoint(xhr.responseURL))) {
+                                            if (xhr.responseType === 'json') {
+                                                if (!xhr.__veyraYtPrunedObj && val && typeof val === 'object') {
+                                                    xhr.__veyraYtPrunedObj = true;
+                                                    cleanPlayerDataWithFlag(val);
+                                                }
+                                                return val;
+                                            }
+                                            if (!xhr.responseType || xhr.responseType === 'text') {
+                                                return pruneXhrText(xhr, val);
+                                            }
+                                        }
+                                    } catch(e) {}
+                                    return val;
+                                }
+                            });
+                        }
                     }
 
                     // 2c. Intercept ytInitialPlayerResponse & ytInitialData on window
@@ -651,10 +809,36 @@ object SecurityPolicy {
                             return origDefine.apply(this, arguments);
                         };
                     } catch(e) {}
+                    // 2d. Fast-guarded JSON.parse hook on YouTube origins to catch embedded/worker-passed player payloads
+                    try {
+                        var origYtJsonParse = JSON.parse;
+                        JSON.parse = function(text, reviver) {
+                            var res = origYtJsonParse.call(this, text, reviver);
+                            try {
+                                if (typeof text === 'string' && res && typeof res === 'object' &&
+                                    (text.indexOf('adPlacements') !== -1 ||
+                                     text.indexOf('playerAds') !== -1 ||
+                                     text.indexOf('adSlots') !== -1 ||
+                                     text.indexOf('adBreakParams') !== -1 ||
+                                     text.indexOf('adBreakHeartbeatParams') !== -1 ||
+                                     text.indexOf('adThrottles') !== -1)) {
+                                    cleanPlayerDataWithFlag(res);
+                                }
+                            } catch(e) {}
+                            return res;
+                        };
+                    } catch(e) {}
                 }
-
-                // 5. Clean, Zero-Flicker TV Ad Skipper
                 var adWasPlaying = false;
+                var adFastPollTimer = null;
+
+                function scheduleAdFastPoll() {
+                    if (adFastPollTimer !== null) return;
+                    adFastPollTimer = setTimeout(function() {
+                        adFastPollTimer = null;
+                        scanAndSkipAds();
+                    }, 80);
+                }
 
                 function scanAndSkipAds() {
                     try {
@@ -662,6 +846,12 @@ object SecurityPolicy {
                         tryAutoBypassProfilePicker();
                         var video = document.querySelector('video');
                         if (!video) return;
+                        if (typeof bootWantsWatch !== 'undefined' && bootWantsWatch &&
+                            document.documentElement &&
+                            document.documentElement.getAttribute('data-veyra-skip-profile') === '1' &&
+                            !video.paused && video.readyState >= 2 && video.currentTime > 0) {
+                            clearSkipProfileMask();
+                        }
 
                         attachVideoTriggers(video);
                         setupPlayerObserver();
@@ -734,14 +924,15 @@ object SecurityPolicy {
                                 };
                             }
                             adWasPlaying = true;
+                            scheduleAdFastPoll();
                             if (typeof video.__veyraCancelReveal === 'function') {
                                 try { video.__veyraCancelReveal(); } catch(e) {}
                             }
                             video.style.setProperty('opacity', '0', 'important');
                             // Zero-blip mute immediately before skip/seek settles
                             video.muted = true;
-                            // Safe fast-forward fallback (16x, falling back to 4x if clamped/rejected)
-                            if (video.readyState >= 2) {
+                            // Safe fast-forward fallback as soon as metadata is ready (16x -> 4x)
+                            if (video.readyState >= 1) {
                                 try {
                                     video.playbackRate = 16;
                                 } catch(e) {
@@ -751,17 +942,32 @@ object SecurityPolicy {
 
                             // Clean ended event trigger (never override active SponsorBlock segment skips)
                             var sbSkipActive = Date.now() < (window.__veyra_sb_skip_until || 0);
-                            if (hasAdClass && !sbSkipActive && !video.seeking && video.readyState >= 2 && Number.isFinite(video.duration) && video.duration > 0) {
+                            if (hasAdClass && !sbSkipActive && !video.seeking && video.readyState >= 1 && Number.isFinite(video.duration) && video.duration > 0) {
                                 var adSig = (video.currentSrc || '') + '|' + Math.round(video.duration * 100);
                                 var targetTime = Math.max(0, video.duration - 0.05);
-                                if (video.__veyraLastAdSig !== adSig && video.currentTime < targetTime) {
+                                var now = Date.now();
+                                if (video.__veyraLastAdSig !== adSig) {
                                     video.__veyraLastAdSig = adSig;
-                                    video.currentTime = targetTime;
+                                    video.__veyraAdSeekTries = 0;
+                                    video.__veyraAdLastSeekAt = 0;
+                                }
+                                if (video.currentTime < targetTime - 0.25 &&
+                                    (video.__veyraAdSeekTries || 0) < 4 &&
+                                    (now - (video.__veyraAdLastSeekAt || 0)) >= 300) {
+                                    video.__veyraAdSeekTries = (video.__veyraAdSeekTries || 0) + 1;
+                                    video.__veyraAdLastSeekAt = now;
+                                    try { video.currentTime = targetTime; } catch(e) {}
                                 }
                             }
                         } else if (adWasPlaying) {
                             adWasPlaying = false;
+                            if (adFastPollTimer !== null) {
+                                clearTimeout(adFastPollTimer);
+                                adFastPollTimer = null;
+                            }
                             video.__veyraLastAdSig = null;
+                            video.__veyraAdSeekTries = 0;
+                            video.__veyraAdLastSeekAt = 0;
                             video.style.setProperty('opacity', '0', 'important');
                             var savedAudio = video.__veyraSavedAudio;
                             video.__veyraSavedAudio = null;
@@ -870,7 +1076,7 @@ object SecurityPolicy {
                 function attachVideoTriggers(v) {
                     if (!v || v.__veyra_triggers_attached) return;
                     v.__veyra_triggers_attached = true;
-                    var events = ['loadedmetadata', 'loadeddata', 'canplay', 'playing'];
+                    var events = ['durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'playing'];
                     for (var i = 0; i < events.length; i++) {
                         v.addEventListener(events[i], scanAndSkipAds, true);
                     }
