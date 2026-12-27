@@ -1,0 +1,71 @@
+name: Android CI (Tests, Lint & detekt)
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  quality:
+    name: Unit Tests, Android Lint & detekt
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests, Android Lint, and detekt
+        run: ./gradlew testDebugUnitTest lintDebug detekt
+
+      - name: Upload detekt SARIF report
+        if: always() && hashFiles('app/build/reports/detekt/detekt.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: app/build/reports/detekt/detekt.sarif
+          category: detekt
+
+      - name: Upload Android Lint SARIF report
+        if: always() && hashFiles('app/build/reports/lint-results-debug.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: app/build/reports/lint-results-debug.sarif
+          category: android-lint
+
+      - name: Upload HTML quality reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-html-reports
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            app/build/reports/detekt/detekt.html
+            app/build/reports/lint-results-debug.html

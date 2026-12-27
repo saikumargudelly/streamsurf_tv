@@ -1,0 +1,139 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:BrowserPreferences.kt$BrowserPreferences$trimmed.contains('{') || trimmed.contains('}') || trimmed.contains(';') || trimmed.contains('\n') || trimmed.contains('\r') || trimmed.contains('\u0000') || lower.contains("&lt;/style") || lower.contains("&lt;script")</ID>
+    <ID>ComplexCondition:ContentBlocker.kt$ContentBlocker$lower.contains("popunder") || lower.contains("/pop.php") || lower.contains("onclickperformance") || lower.contains("onclickalgo") || lower.contains("ad_type=pop") || lower.contains("target=_blank&amp;ad") || lower.contains("propellerclick") || lower.contains("/jump/next.php") || lower.contains("/pagead/") || lower.contains("/ads/vmap") || lower.contains("/ads/vast") || lower.contains("clicktag=") || lower.contains("zoneid=") || (lower.contains("track1=") &amp;&amp; (lower.contains("pid=") || lower.contains("_pop"))) || (lower.contains("pid=") &amp;&amp; lower.contains("lp=")) || (lower.contains("/cx/") &amp;&amp; lower.contains("md=")) || ((host.endsWith(".cfd") || host.endsWith(".cyou") || host.endsWith(".sbs")) &amp;&amp; (lower.contains("md=") || lower.contains("pmf=") || lower.contains("pmr=")))</ID>
+    <ID>ComplexCondition:ContentBlocker.kt$ContentBlocker$lowerMethod == "POST" || lowerUrl.contains("/beacon") || lowerUrl.contains("/ping") || lowerUrl.contains("/telemetry") || lowerUrl.contains("/stats/") || lowerUrl.contains("/log") || lowerUrl.contains("/events") || lowerUrl.contains("/action-impressions")</ID>
+    <ID>ComplexCondition:ContentBlocker.kt$ContentBlocker$lowerUrl.contains("/ads/vast") || lowerUrl.contains("/ads/vmap") || lowerUrl.contains("/api/stats/ads") || lowerUrl.contains("/api/stats/atr") || lowerUrl.contains("/pagead/") || lowerUrl.contains("/ptracking") || lowerUrl.contains("/get_midroll_info") || lowerUrl.contains("/youtubei/v1/player/ad_break")</ID>
+    <ID>ComplexCondition:ContentBlocker.kt$ContentBlocker$pathOnly.endsWith(".js") || lowerUrl.contains("/js/") || lowerUrl.contains("javascript") || lowerUrl.contains("adsbygoogle") || lowerUrl.contains("gpt.js")</ID>
+    <ID>ComplexCondition:ContentBlocker.kt$ContentBlocker$pathOnly.endsWith(".js") || pathOnly.endsWith(".css") || pathOnly.endsWith(".json") || pathOnly.endsWith(".png") || pathOnly.endsWith(".gif") || pathOnly.endsWith(".jpg") || pathOnly.endsWith(".jpeg") || pathOnly.endsWith(".webp") || pathOnly.endsWith(".m3u8") || pathOnly.endsWith(".mpd") || pathOnly.endsWith(".ts") || pathOnly.endsWith(".m4s") || pathOnly.endsWith(".mp4")</ID>
+    <ID>ComplexCondition:ContentBlocker.kt$ContentBlocker$pathOnly.endsWith(".m3u8") || pathOnly.endsWith("/master.m3u8") || pathOnly.endsWith(".mpd") || pathOnly.endsWith(".ts") || pathOnly.endsWith(".m4s") || pathOnly.endsWith(".mp4") || lowerUrl.contains("hesads.akamaized.net") || lowerUrl.contains("/sodar/") || lowerUrl.contains("/pagead/") || lowerUrl.contains("/youtubei/v1/player/ad_break") || isVastOrVmapXmlAdUrl(lowerUrl) || lowerUrl.contains("/settings") || lowerUrl.contains("/config")</ID>
+    <ID>ComplexCondition:ContentBlocker.kt$ContentBlocker$pathOnly.endsWith(".png") || pathOnly.endsWith(".gif") || pathOnly.endsWith(".jpg") || pathOnly.endsWith(".jpeg") || pathOnly.endsWith(".webp") || pathOnly.endsWith(".ico") || lowerUrl.contains("/image") || lowerUrl.contains("/pixel")</ID>
+    <ID>ComplexCondition:ContinueWatchingValidator.kt$ContinueWatchingValidator$addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress || addr.isSiteLocalAddress || addr.isMulticastAddress</ID>
+    <ID>ComplexCondition:ContinueWatchingValidator.kt$ContinueWatchingValidator$host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".home.arpa")</ID>
+    <ID>ComplexCondition:DashAdStripper.kt$DashAdStripper$lower.contains("contentprotection") || lower.contains(WIDEVINE_UUID) || lower.contains(PLAYREADY_UUID) || lower.contains("widevine") || lower.contains("playready") || lower.contains("fairplay") || lower.contains(":cenc") || lower.contains("mp4protection")</ID>
+    <ID>ComplexCondition:HlsAdStripper.kt$HlsAdStripper$upper.contains("SCTE35-IN") &amp;&amp; (activeDateRangeId == null || drId == null || activeDateRangeId.isEmpty() || activeDateRangeId == drId)</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity$!handled &amp;&amp; event.action == KeyEvent.ACTION_DOWN &amp;&amp; event.keyCode == KeyEvent.KEYCODE_DPAD_UP &amp;&amp; binding.browserContainer.visibility == View.VISIBLE &amp;&amp; !webChromeClient.isFullscreen &amp;&amp; !inTvApp &amp;&amp; !binding.navToolbar.hasFocus()</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity$binding.browserContainer.visibility == View.VISIBLE &amp;&amp; !webChromeClient.isFullscreen &amp;&amp; !isNavToolbarVisible &amp;&amp; !pointerController.isPointerModeActive &amp;&amp; !sideDrawerController.isOpen &amp;&amp; !isEditingText &amp;&amp; !isWebErrorOverlayVisible &amp;&amp; (event.isLongPress || event.repeatCount == 12) &amp;&amp; (isWebViewAtTop() || inTvApp)</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity$ev.actionMasked == android.view.MotionEvent.ACTION_DOWN &amp;&amp; binding.browserContainer.visibility == View.VISIBLE &amp;&amp; !isNavToolbarVisible &amp;&amp; (!::sideDrawerController.isInitialized || !sideDrawerController.isOpen) &amp;&amp; (!::searchModalController.isInitialized || !searchModalController.isOpen)</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity$event.action == KeyEvent.ACTION_DOWN &amp;&amp; !isEditingText &amp;&amp; !isWebErrorOverlayVisible &amp;&amp; binding.browserContainer.visibility == View.VISIBLE &amp;&amp; event.repeatCount == 12 &amp;&amp; (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity$event.action == KeyEvent.ACTION_DOWN &amp;&amp; (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || event.keyCode == KeyEvent.KEYCODE_BUTTON_A)</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity$isFinishing || isDestroyed || binding.browserContainer.visibility != View.VISIBLE || isNavToolbarVisible || webChromeClient.isFullscreen || pointerController.isPointerModeActive || sideDrawerController.isOpen || (::searchModalController.isInitialized &amp;&amp; searchModalController.isOpen) || activeRemoteDialog?.isShowing == true</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity$lastRenderedContinueWatchingHash == dataHash &amp;&amp; ((items.isEmpty() &amp;&amp; binding.layoutContinueWatchingSection.visibility == View.GONE) || (items.isNotEmpty() &amp;&amp; binding.containerContinueWatching.childCount == items.size))</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity$result?.trim('"') == "top_stuck" &amp;&amp; !isFinishing &amp;&amp; !isDestroyed &amp;&amp; binding.browserContainer.visibility == View.VISIBLE &amp;&amp; !isNavToolbarVisible &amp;&amp; !webChromeClient.isFullscreen &amp;&amp; !pointerController.isPointerModeActive &amp;&amp; !sideDrawerController.isOpen &amp;&amp; (!::searchModalController.isInitialized || !searchModalController.isOpen) &amp;&amp; activeRemoteDialog?.isShowing != true</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity$url.isNullOrBlank() || url == "about:blank" || url.startsWith("data:") || url.startsWith("javascript:") || controller.isAuthOrTrapUrl(url)</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity.&lt;no name provided&gt;$!completed &amp;&amp; !forceNavigate &amp;&amp; !LanRemoteServer.isExplicitHttpUrl(text) &amp;&amp; (remoteInputFocused || isRemoteMirroringCurrentWebPage())</ID>
+    <ID>ComplexCondition:OttScriptletEngine.kt$OttScriptletEngine$firstSeg.isNotEmpty() &amp;&amp; firstSeg != "*" &amp;&amp; firstSeg != "[]" &amp;&amp; firstSeg != "[-]" &amp;&amp; firstSeg != "{-}"</ID>
+    <ID>ComplexCondition:RuleIndexSnapshot.kt$RuleIndexSnapshot$schemaVersion != expectedFingerprint.schemaVersion || appVersionCode != expectedFingerprint.appVersionCode || essentialHash != expectedFingerprint.essentialRuleHash || assetLength != expectedFingerprint.assetLength || cachedCount != expectedFingerprint.cachedFiles.size</ID>
+    <ID>ComplexCondition:SecurityPolicy.kt$SecurityPolicy$lastQualityWebViewHash == wvHash &amp;&amp; lastQualityCap1080p == cap1080p &amp;&amp; lastQualityBlockAv1 == blockAv1 &amp;&amp; lastQualityBlurGuard == blurGuard &amp;&amp; lastQualityMode == mode</ID>
+    <ID>ComplexCondition:SpeculativeLoadManager.kt$SpeculativeLoadManager$uri.port &gt; 0 &amp;&amp; !((scheme == "https" &amp;&amp; uri.port == 443) || (scheme == "http" &amp;&amp; uri.port == 80))</ID>
+    <ID>ComplexCondition:TvSearchModalController.kt$TvSearchModalController$actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE || (event?.keyCode == KeyEvent.KEYCODE_ENTER &amp;&amp; event.action == KeyEvent.ACTION_DOWN)</ID>
+    <ID>ComplexCondition:UrlHandler.kt$UrlHandler$ipv6Host == "[::1]" || ipv6Host == "[::]" || ipv6Host.startsWith("[fe80:") || ipv6Host.startsWith("[fc") || ipv6Host.startsWith("[fd")</ID>
+    <ID>ComplexCondition:VeyraWebViewClient.kt$VeyraWebViewClient$host == "googlevideo.com" || host.endsWith(".googlevideo.com") || host == "ytimg.com" || host.endsWith(".ytimg.com") || host == "ggpht.com" || host.endsWith(".ggpht.com")</ID>
+    <ID>ComplexCondition:VeyraWebViewClient.kt$VeyraWebViewClient$isYoutubeHost &amp;&amp; !lowerUrl.contains("youtube.com/tv") &amp;&amp; !lowerUrl.contains("/signin") &amp;&amp; !lowerUrl.contains("/logout") &amp;&amp; !lowerUrl.contains("consent.youtube.com")</ID>
+    <ID>ComplexCondition:VeyraWebViewClient.kt$VeyraWebViewClient$lowerUrl.contains("youtube") || lowerUrl.contains("googlevideo") || lowerUrl.contains("doubleclick") || lowerUrl.contains("hotstar") || lowerUrl.contains("akamai") || lowerUrl.contains(".m3u8") || lowerUrl.contains(".mpd") || lowerUrl.contains(".ts") || lowerUrl.contains(".m4s")</ID>
+    <ID>ComplexCondition:VeyraWebViewClient.kt$VeyraWebViewClient$url?.contains("youtube.com/tv") == true || (isTvSession &amp;&amp; url?.contains("youtube.com") == true &amp;&amp; url.contains("/signin") != true &amp;&amp; url.contains("/logout") != true)</ID>
+    <ID>ComplexCondition:VirtualPointerController.kt$VirtualPointerController$(wasAtTop &amp;&amp; event.repeatCount == 0 &amp;&amp; atScrollTop) || (event.isLongPress &amp;&amp; atScrollTop)</ID>
+    <ID>CyclomaticComplexMethod:BackNavigationDecider.kt$BackNavigationDecider$fun findBackTarget( history: List&lt;HistoryEntry&gt;, currentIndex: Int, sessionStartIndex: Int, currentUrl: String? = null, sessionRedirectUrls: Set&lt;String&gt; = emptySet(), sessionRedirectIndices: Set&lt;Int&gt; = emptySet(), isAuthOrTrapUrl: (String) -&gt; Boolean = { false } ): HistoryEntry?</ID>
+    <ID>CyclomaticComplexMethod:ContentBlocker.kt$ContentBlocker$fun createSynthesizedBlockedResponse( url: String, method: String? = "GET", requestOrigin: String? = null ): WebResourceResponse</ID>
+    <ID>CyclomaticComplexMethod:ContentBlocker.kt$ContentBlocker$fun getSynthesizedResponseMimeType(url: String, method: String? = "GET"): String</ID>
+    <ID>CyclomaticComplexMethod:ContentBlocker.kt$ContentBlocker$fun getSynthesizedResponseStatusCode(url: String, method: String? = "GET"): Int</ID>
+    <ID>CyclomaticComplexMethod:ContentBlocker.kt$ContentBlocker$fun isRedirectOrPopupUrl(url: String?): Boolean</ID>
+    <ID>CyclomaticComplexMethod:ContentBlocker.kt$ContentBlocker$fun isVastOrVmapXmlAdUrl(url: String): Boolean</ID>
+    <ID>CyclomaticComplexMethod:ContinueWatchingValidator.kt$ContinueWatchingValidator$fun isPublicAddress(addr: InetAddress): Boolean</ID>
+    <ID>CyclomaticComplexMethod:DashAdStripper.kt$DashAdStripper$fun stripAds(manifestText: String): StripResult</ID>
+    <ID>CyclomaticComplexMethod:ExternalMediaLauncher.kt$ExternalMediaLauncher$private fun streamPriorityScore(url: String): Int</ID>
+    <ID>CyclomaticComplexMethod:FilterListAdBlockingEngine.kt$FilterListAdBlockingEngine$internal fun shouldBlockSubresource( url: String, requestHost: String, documentUrl: String?, headers: Map&lt;String, String&gt;?, request: WebResourceRequest? = null ): InterceptDecision</ID>
+    <ID>CyclomaticComplexMethod:FilterListAdBlockingEngine.kt$FilterListAdBlockingEngine.Companion$fun isMediaOrStreamingResource(url: String, host: String, request: WebResourceRequest? = null): Boolean</ID>
+    <ID>CyclomaticComplexMethod:FilterListAdBlockingEngine.kt$FilterListAdBlockingEngine.Companion$fun isSupportedRuleLine(rawLine: String): Boolean</ID>
+    <ID>CyclomaticComplexMethod:FilterListAdBlockingEngine.kt$FilterListAdBlockingEngine.RuleIndexBuilder$fun addRule(rawRule: String): Boolean</ID>
+    <ID>CyclomaticComplexMethod:FilterListUpdater.kt$FilterListUpdater$internal fun streamStripToFile( inputStream: InputStream, outFile: File, source: FilterListSource, scriptletOutFile: File? = null ): Int</ID>
+    <ID>CyclomaticComplexMethod:HlsAdStripper.kt$HlsAdStripper$fun stripAds(manifestText: String): StripResult</ID>
+    <ID>CyclomaticComplexMethod:LanRemoteServer.kt$LanRemoteServer$private fun handleClient(client: Socket)</ID>
+    <ID>CyclomaticComplexMethod:LanRemoteServer.kt$LanRemoteServer.Companion$fun resolveLanIpv4(): String?</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$override fun dispatchKeyEvent(rawEvent: KeyEvent): Boolean</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun buildRemoteStateJson(): String</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun handleRemoteAction(action: String)</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun scheduleTopUpToolbarCheck(pressElapsedMs: Long)</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun setupController()</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun showBrowserMoreDropdown()</ID>
+    <ID>CyclomaticComplexMethod:MediaCapabilityProbe.kt$MediaCapabilityProbe$private fun probeVideoMime(codecInfos: Array&lt;MediaCodecInfo&gt;, mimeType: String): VideoCodecProfile</ID>
+    <ID>CyclomaticComplexMethod:MediaPlayerHelper.kt$MediaPlayerHelper$fun selectAutoVideoFamily( candidates: List&lt;VideoTrackCandidate&gt;, caps: VideoFamilyCaps, excludedFamilies: Set&lt;VideoFamilyKey&gt; = emptySet(), preferSafer: Boolean = false ): AutoVideoSelection?</ID>
+    <ID>CyclomaticComplexMethod:PlayerActivity.kt$PlayerActivity$override fun dispatchKeyEvent(event: KeyEvent): Boolean</ID>
+    <ID>CyclomaticComplexMethod:PlayerActivity.kt$PlayerActivity$private fun findClickableAtPoint(x: Int, y: Int): View?</ID>
+    <ID>CyclomaticComplexMethod:PlayerActivity.kt$PlayerActivity$private fun initPlayer(streamUrl: String, startPositionOverrideMs: Long = -1L)</ID>
+    <ID>CyclomaticComplexMethod:PlayerActivity.kt$PlayerActivity$private fun populatePicker(mode: PickerMode)</ID>
+    <ID>CyclomaticComplexMethod:PlayerActivity.kt$PlayerActivity$private fun updateStatusPill(tracks: Tracks?)</ID>
+    <ID>CyclomaticComplexMethod:RedirectGuard.kt$RedirectGuard$fun shouldBlockNavigation( currentUrl: String?, targetUrl: String, isRedirect: Boolean, hasWebViewGesture: Boolean, nowMs: Long = System.currentTimeMillis(), isShieldActive: Boolean = true, navFilterMatches: (String) -&gt; Boolean = { ContentBlocker.shouldBlockNavigation(it) } ): Boolean</ID>
+    <ID>CyclomaticComplexMethod:RemoteDialog.kt$RemoteDialog$fun show( container: ViewGroup, info: LanRemoteServer.ServerInfo?, errorMessage: String?, previousFocusOverride: View? = null, onStopRequested: () -&gt; Unit, onNewQrRequested: (() -&gt; Unit)? = null, onRetryRequested: (() -&gt; Unit)? = null ): OverlayHandle</ID>
+    <ID>CyclomaticComplexMethod:ResourceType.kt$ResourceType.Companion$fun fromUrlPath(url: String?): ResourceType</ID>
+    <ID>CyclomaticComplexMethod:RuleIndexSnapshot.kt$RuleIndexSnapshot$fun loadIfValid( file: File, expectedFingerprint: Fingerprint ): FilterListAdBlockingEngine.RuleIndex?</ID>
+    <ID>CyclomaticComplexMethod:ScriptletRuleParser.kt$ScriptletRuleParser$fun decodeRulesJson(rawJson: String?): List&lt;ScriptletRule&gt;?</ID>
+    <ID>CyclomaticComplexMethod:ScriptletRuleParser.kt$ScriptletRuleParser$internal fun isValidPath(path: String): Boolean</ID>
+    <ID>CyclomaticComplexMethod:ScriptletRuleParser.kt$ScriptletRuleParser$internal fun validateUrlPattern(rawPattern: String): Pair&lt;String, Boolean&gt;?</ID>
+    <ID>CyclomaticComplexMethod:SponsorBlockClient.kt$SponsorBlockClient$fun parseSkipSegments(jsonBody: String, targetVideoId: String): List&lt;SkipSegment&gt;</ID>
+    <ID>CyclomaticComplexMethod:UrlHandler.kt$UrlHandler$fun shouldUpgradeToHttps(url: String?, httpFallbackHosts: Set&lt;String&gt; = emptySet()): Boolean</ID>
+    <ID>CyclomaticComplexMethod:UrlHandler.kt$UrlHandler$fun stripTrackingParams(url: String): String</ID>
+    <ID>CyclomaticComplexMethod:VeyraWebChromeClient.kt$VeyraWebChromeClient$override fun onCreateWindow( view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message? ): Boolean</ID>
+    <ID>CyclomaticComplexMethod:VeyraWebViewClient.kt$VeyraWebViewClient$override fun shouldInterceptRequest( view: WebView?, request: WebResourceRequest? ): WebResourceResponse?</ID>
+    <ID>CyclomaticComplexMethod:VeyraWebViewClient.kt$VeyraWebViewClient$private fun handleUrlNavigation(view: WebView?, url: String, request: WebResourceRequest? = null): Boolean</ID>
+    <ID>CyclomaticComplexMethod:VirtualPointerController.kt$VirtualPointerController$fun handleKeyEvent(rawEvent: KeyEvent): Boolean</ID>
+    <ID>CyclomaticComplexMethod:VirtualPointerController.kt$VirtualPointerController$private fun performClickAtCursor()</ID>
+    <ID>EmptyFunctionBlock:RemoteNsdAdvertiser.kt$RemoteNsdAdvertiser.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:TvSearchModalController.kt$TvSearchModalController.&lt;no name provided&gt;${}</ID>
+    <ID>LargeClass:BrowserPreferences.kt$BrowserPreferences</ID>
+    <ID>LargeClass:MainActivity.kt$MainActivity : AppCompatActivity</ID>
+    <ID>LargeClass:PlayerActivity.kt$PlayerActivity : AppCompatActivity</ID>
+    <ID>LargeClass:SecurityPolicy.kt$SecurityPolicy</ID>
+    <ID>LargeClass:VirtualPointerController.kt$VirtualPointerController</ID>
+    <ID>LongMethod:HlsAdStripper.kt$HlsAdStripper$fun stripAds(manifestText: String): StripResult</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$override fun dispatchKeyEvent(rawEvent: KeyEvent): Boolean</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$private fun createContinueWatchingCard( item: BrowserPreferences.ContinueWatchingItem, index: Int, widthPx: Int, heightPx: Int, marginEndPx: Int, isLast: Boolean ): FrameLayout</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$private fun injectRemoteText( text: String, submit: Boolean, onComplete: (String) -&gt; Unit )</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$private fun setupController()</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$private fun setupHomeActions()</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$private fun showBrowserMoreDropdown()</ID>
+    <ID>LongMethod:MediaCapabilityProbe.kt$MediaCapabilityProbe$private fun probeVideoMime(codecInfos: Array&lt;MediaCodecInfo&gt;, mimeType: String): VideoCodecProfile</ID>
+    <ID>LongMethod:PlayerActivity.kt$PlayerActivity$private fun initPlayer(streamUrl: String, startPositionOverrideMs: Long = -1L)</ID>
+    <ID>LongMethod:PlayerActivity.kt$PlayerActivity$private fun populatePicker(mode: PickerMode)</ID>
+    <ID>LongMethod:RemoteDialog.kt$RemoteDialog$fun show( container: ViewGroup, info: LanRemoteServer.ServerInfo?, errorMessage: String?, previousFocusOverride: View? = null, onStopRequested: () -&gt; Unit, onNewQrRequested: (() -&gt; Unit)? = null, onRetryRequested: (() -&gt; Unit)? = null ): OverlayHandle</ID>
+    <ID>LongMethod:SecurityPolicy.kt$SecurityPolicy$private fun buildMediaPlaybackScript(policyJson: String): String</ID>
+    <ID>LongMethod:TvSideDrawerController.kt$TvSideDrawerController$private fun buildDrawerRow(item: DrawerItem, density: Float, hasSubtitle: Boolean, minRowHeight: Int): View</ID>
+    <ID>LongMethod:VirtualPointerController.kt$VirtualPointerController$fun handleKeyEvent(rawEvent: KeyEvent): Boolean</ID>
+    <ID>LongMethod:VirtualPointerController.kt$VirtualPointerController$private fun performClickAtCursor()</ID>
+    <ID>LongParameterList:ContinueWatchingValidator.kt$ContinueWatchingValidator$( rawTitle: String?, currentTimeSec: Double, durationSec: Double, posterUrl: String?, relX: Double, relY: Double, relW: Double, relH: Double )</ID>
+    <ID>LongParameterList:MainActivity.kt$MainActivity.ContinueWatchingBridge$( rawTitle: String?, currentTimeSec: Double, durationSec: Double, posterUrl: String?, relX: Double, relY: Double, relW: Double, relH: Double )</ID>
+    <ID>LongParameterList:TvSideDrawerController.kt$TvSideDrawerController$( title: String, subtitle: String?, message: String, cancelLabel: String, confirmLabel: String, isDestructive: Boolean, showConfirmButton: Boolean, onCancel: () -&gt; Unit, onConfirm: () -&gt; Unit )</ID>
+    <ID>NestedBlockDepth:BrowserPreferences.kt$BrowserPreferences$internal fun decodeShieldBackupJson(rawJson: String?): ShieldBackup?</ID>
+    <ID>NestedBlockDepth:FilterListAdBlockingEngine.kt$FilterListAdBlockingEngine.RuleIndexBuilder$fun addRule(rawRule: String): Boolean</ID>
+    <ID>NestedBlockDepth:FilterListUpdater.kt$FilterListUpdater$internal fun streamStripToFile( inputStream: InputStream, outFile: File, source: FilterListSource, scriptletOutFile: File? = null ): Int</ID>
+    <ID>NestedBlockDepth:LanRemoteServer.kt$LanRemoteServer$private fun handleClient(client: Socket)</ID>
+    <ID>NestedBlockDepth:MainActivity.kt$MainActivity$override fun dispatchKeyEvent(rawEvent: KeyEvent): Boolean</ID>
+    <ID>NestedBlockDepth:MediaCapabilityProbe.kt$MediaCapabilityProbe$private fun probeVideoMime(codecInfos: Array&lt;MediaCodecInfo&gt;, mimeType: String): VideoCodecProfile</ID>
+    <ID>NestedBlockDepth:PlayerActivity.kt$PlayerActivity$override fun dispatchKeyEvent(event: KeyEvent): Boolean</ID>
+    <ID>NestedBlockDepth:PlayerActivity.kt$PlayerActivity$private fun applyContentFrameRate(tracks: Tracks)</ID>
+    <ID>NestedBlockDepth:PlayerActivity.kt$PlayerActivity$private fun findClickableAtPoint(x: Int, y: Int): View?</ID>
+    <ID>NestedBlockDepth:PlayerActivity.kt$PlayerActivity$private fun populatePicker(mode: PickerMode)</ID>
+    <ID>NestedBlockDepth:ScriptletRuleParser.kt$ScriptletRuleParser$fun decodeRulesJson(rawJson: String?): List&lt;ScriptletRule&gt;?</ID>
+    <ID>NestedBlockDepth:VeyraWebViewClient.kt$VeyraWebViewClient$@Deprecated("Deprecated in Java") override fun shouldInterceptRequest(view: WebView?, url: String?): WebResourceResponse?</ID>
+    <ID>NestedBlockDepth:VeyraWebViewClient.kt$VeyraWebViewClient$override fun shouldInterceptRequest( view: WebView?, request: WebResourceRequest? ): WebResourceResponse?</ID>
+    <ID>NestedBlockDepth:VirtualPointerController.kt$VirtualPointerController$fun handleKeyEvent(rawEvent: KeyEvent): Boolean</ID>
+    <ID>NestedBlockDepth:VirtualPointerController.kt$VirtualPointerController$private fun checkHoverTargetInternal()</ID>
+    <ID>NestedBlockDepth:VirtualPointerController.kt$VirtualPointerController$private fun performClickAtCursor()</ID>
+    <ID>SpreadOperator:PlayerActivity.kt$PlayerActivity$(*baseSources.toTypedArray())</ID>
+    <ID>SwallowedException:UrlHandler.kt$UrlHandler$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:CacheManager.kt$CacheManager$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:FilterListAdBlockingEngine.kt$FilterListAdBlockingEngine$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:FilterListUpdater.kt$FilterListUpdater$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:GitHubUpdateChecker.kt$GitHubUpdateChecker$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:LanRemoteServer.kt$LanRemoteServer$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:OttScriptletEngine.kt$OttScriptletEngine$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:SecurityPolicy.kt$SecurityPolicy$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:SpeculativeLoadManager.kt$SpeculativeLoadManager$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:UrlHandler.kt$UrlHandler$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:VeyraApplication.kt$VeyraApplication$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:VeyraWebChromeClient.kt$VeyraWebChromeClient$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:VeyraWebViewController.kt$VeyraWebViewController$t: Throwable</ID>
+  </CurrentIssues>
+</SmellBaseline>

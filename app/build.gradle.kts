@@ -1,8 +1,10 @@
+import io.gitlab.arturbosch.detekt.Detekt
 import java.util.Properties
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("io.gitlab.arturbosch.detekt")
 }
 
 val keystoreProperties = Properties().apply {
@@ -97,6 +99,16 @@ android {
         unitTests.isReturnDefaultValues = true
     }
 
+    lint {
+        lintConfig = rootProject.file("lint.xml")
+        baseline = file("lint-baseline.xml")
+        sarifReport = true
+        htmlReport = true
+        xmlReport = false
+        textReport = false
+        abortOnError = true
+    }
+
     packaging {
         resources {
             excludes += setOf(
@@ -109,6 +121,26 @@ android {
                 "DebugProbesKt.bin"
             )
         }
+    }
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    parallel = true
+    config.setFrom(files("$rootDir/config/detekt/detekt.yml"))
+    baseline = file("$rootDir/config/detekt/baseline.xml")
+    source.setFrom(files("src/main/java"))
+}
+
+tasks.withType<Detekt>().configureEach {
+    jvmTarget = "17"
+    exclude("**/build/**", "**/generated/**", "**/testFixtures/**")
+    reports {
+        sarif.required.set(true)
+        html.required.set(true)
+        xml.required.set(false)
+        txt.required.set(false)
+        md.required.set(false)
     }
 }
 
