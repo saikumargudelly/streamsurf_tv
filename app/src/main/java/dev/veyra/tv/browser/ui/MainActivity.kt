@@ -323,10 +323,15 @@ class MainActivity : AppCompatActivity() {
             wv.animate().cancel()
             wv.alpha = 0f
         }
-        binding.pageProgressBar.animate().cancel()
-        binding.pageProgressBar.isIndeterminate = true
-        binding.pageProgressBar.alpha = 1f
-        binding.pageProgressBar.visibility = View.VISIBLE
+        if (!isTvAppUrl(lastRequestedUrl ?: controller.currentUrl ?: "")) {
+            binding.pageProgressBar.animate().cancel()
+            binding.pageProgressBar.isIndeterminate = true
+            binding.pageProgressBar.alpha = 1f
+            binding.pageProgressBar.visibility = View.VISIBLE
+        } else {
+            binding.pageProgressBar.animate().cancel()
+            binding.pageProgressBar.visibility = View.GONE
+        }
         handler.postDelayed(revealWebViewFallbackRunnable, 1_500L)
     }
 
@@ -670,14 +675,19 @@ class MainActivity : AppCompatActivity() {
                     ) {
                         lastProgressUiValue = progress
                         lastProgressUiUpdateMs = now
-                        if (binding.pageProgressBar.visibility != View.VISIBLE) {
-                            binding.pageProgressBar.visibility = View.VISIBLE
-                            binding.pageProgressBar.alpha = 1f
+                        if (!isTvAppUrl(controller.currentUrl ?: lastRequestedUrl ?: "")) {
+                            if (binding.pageProgressBar.visibility != View.VISIBLE) {
+                                binding.pageProgressBar.visibility = View.VISIBLE
+                                binding.pageProgressBar.alpha = 1f
+                            }
+                            if (binding.pageProgressBar.isIndeterminate) {
+                                binding.pageProgressBar.isIndeterminate = false
+                            }
+                            binding.pageProgressBar.setProgress(progress, true)
+                        } else if (binding.pageProgressBar.visibility != View.GONE) {
+                            binding.pageProgressBar.animate().cancel()
+                            binding.pageProgressBar.visibility = View.GONE
                         }
-                        if (binding.pageProgressBar.isIndeterminate) {
-                            binding.pageProgressBar.isIndeterminate = false
-                        }
-                        binding.pageProgressBar.setProgress(progress, true)
                     }
                 } else {
                     lastProgressUiValue = -1
@@ -2090,9 +2100,13 @@ class MainActivity : AppCompatActivity() {
                     wv.alpha = 0f
                 }
                 binding.pageProgressBar.animate().cancel()
-                binding.pageProgressBar.isIndeterminate = true
-                binding.pageProgressBar.alpha = 1f
-                binding.pageProgressBar.visibility = View.VISIBLE
+                if (!isTvAppUrl(targetUrl ?: "")) {
+                    binding.pageProgressBar.isIndeterminate = true
+                    binding.pageProgressBar.alpha = 1f
+                    binding.pageProgressBar.visibility = View.VISIBLE
+                } else {
+                    binding.pageProgressBar.visibility = View.GONE
+                }
                 setPageLoadingState(true)
 
                 cancelPendingErrorRetry()
