@@ -8,7 +8,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9%2B-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Min SDK](https://img.shields.io/badge/Min%20SDK-25%20(Android%207.1%2B)-3DDC84?logo=android&logoColor=white)](https://github.com/saikumargudelly/streamsurf_tv)
 [![Zero GMS](https://img.shields.io/badge/Google%20Play%20Services-None-00C853)](docs/adr/001-zero-gms-and-r8-full-mode.md)
-[![APK Size](https://img.shields.io/badge/R8%20Release%20APK-2.56%20MB%20(2.44%20MiB)-1E88E5)](https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v1.0.1)
+[![APK Size](https://badgen.net/badge/R8%20Release%20APK/2.56%20MB%20(2.44%20MiB)/1E88E5)](https://github.com/saikumargudelly/streamsurf_tv/releases/tag/v1.0.1)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
 <p align="center">
