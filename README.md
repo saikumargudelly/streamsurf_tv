@@ -4,7 +4,7 @@
 
 [![Android CI](https://github.com/saikumargudelly/streamsurf_tv/actions/workflows/ci.yml/badge.svg)](https://github.com/saikumargudelly/streamsurf_tv/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/saikumargudelly/streamsurf_tv/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/saikumargudelly/streamsurf_tv/security/code-scanning)
-[![Latest Release](https://img.shields.io/github/v/release/saikumargudelly/streamsurf_tv)](https://github.com/saikumargudelly/streamsurf_tv/releases)
+[![Latest Release](https://badgen.net/github/release/saikumargudelly/streamsurf_tv)](https://github.com/saikumargudelly/streamsurf_tv/releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9%2B-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Min SDK](https://img.shields.io/badge/Min%20SDK-25%20(Android%207.1%2B)-3DDC84?logo=android&logoColor=white)](https://github.com/saikumargudelly/streamsurf_tv)
 [![Zero GMS](https://img.shields.io/badge/Google%20Play%20Services-None-00C853)](docs/adr/001-zero-gms-and-r8-full-mode.md)
